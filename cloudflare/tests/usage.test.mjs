@@ -133,6 +133,52 @@ test("/budget turns away bad reports", async () => {
   assert.equal((await get("/usage", { method: "POST", key: KEY })).status, 404);
 });
 
+const LINE = { service: "open-meteo", category: "club-48h", part: "used", requests: 2, failed: 0, points: 60, calls: 84, variables: "cape,temperature_2m" };
+
+test("/calls adds one run's lines by category, and a run sent twice only once", async () => {
+  const post = (body) => get("/calls", { method: "POST", key: KEY, body: JSON.stringify(body) });
+  const run = { run: "publish-20261128T120000Z-1", job: "publish", day: today(), lines: [LINE, { ...LINE, category: "sleet", requests: 0, calls: 1.2, variables: "rain,snowfall" }] };
+  assert.equal((await post(run)).status, 200);
+  assert.deepEqual(await (await post(run)).json(), { ok: true, again: true });
+  const next = { ...run, run: "publish-20261128T123000Z-1", lines: [{ ...LINE, failed: 1, offline: 1, variables: "" }, { service: "dwd", category: "radar", part: "all", requests: 10, failed: 0, points: 0, calls: 0 }] };
+  assert.equal((await post(next)).status, 200);
+  const { days, rows } = await (await get("/calls", { key: KEY })).json();
+  assert.equal(days, 35);
+  assert.deepEqual(rows, [
+    { day: today(), job: "publish", service: "dwd", category: "radar", part: "all", requests: 10, failed: 0, offline: 0, points: 0, calls: 0, variables: "" },
+    { day: today(), job: "publish", service: "open-meteo", category: "club-48h", part: "used", requests: 4, failed: 1, offline: 1, points: 120, calls: 168, variables: "cape,temperature_2m" },
+    { day: today(), job: "publish", service: "open-meteo", category: "sleet", part: "used", requests: 0, failed: 0, offline: 0, points: 60, calls: 1.2, variables: "rain,snowfall" },
+  ]);
+  assert.equal((await get("/calls", { key: "wrong" })).status, 401);
+});
+
+test("/calls turns away bad runs and keeps nothing of them", async () => {
+  const old = new Date(Date.now() - 121 * 86400000).toISOString().slice(0, 10);
+  const base = { run: "r-1", job: "publish", day: today(), lines: [LINE] };
+  const bad = [
+    "not json",
+    { ...base, run: "" },
+    { ...base, run: "a b" },
+    { ...base, job: "Publish" },
+    { ...base, day: old },
+    { ...base, day: "2026-1-1" },
+    { ...base, lines: [] },
+    { ...base, lines: Array(301).fill(LINE) },
+    { ...base, lines: [{ ...LINE, part: "some" }] },
+    { ...base, lines: [{ ...LINE, category: "Club 48h" }] },
+    { ...base, lines: [{ ...LINE, requests: 1.5 }] },
+    { ...base, lines: [{ ...LINE, calls: "5" }] },
+    { ...base, lines: [{ ...LINE, variables: "a;b" }] },
+    { ...base, lines: [null] },
+  ];
+  for (const body of bad) {
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    assert.equal((await get("/calls", { method: "POST", key: KEY, body: text })).status, 400, text);
+  }
+  assert.deepEqual(env.DB.rows("SELECT * FROM calls"), []);
+  assert.deepEqual(env.DB.rows("SELECT * FROM call_runs"), []);
+});
+
 test("the daily clean-up deletes counts older than 120 days", async () => {
   const old = new Date(Date.now() - 121 * 86400000).toISOString().slice(0, 10);
   const kept = new Date(Date.now() - 119 * 86400000).toISOString().slice(0, 10);
@@ -141,6 +187,15 @@ test("the daily clean-up deletes counts older than 120 days", async () => {
   await worker.scheduled({}, env);
   assert.deepEqual(env.DB.rows("SELECT id FROM hits"), [{ id: "b" }]);
   assert.deepEqual(env.DB.rows("SELECT calls FROM budget"), [{ calls: 2 }]);
+});
+
+test("the daily clean-up deletes call lines and run marks older than 120 days", async () => {
+  const old = new Date(Date.now() - 121 * 86400000).toISOString().slice(0, 10);
+  env.DB.db.exec(`INSERT INTO calls VALUES ('${old}', 'publish', 'dwd', 'radar', 'all', 1, 0, 0, 0, 0, ''), ('${today()}', 'publish', 'dwd', 'radar', 'all', 2, 0, 0, 0, 0, '');
+                  INSERT INTO call_runs VALUES ('a', '${old}'), ('b', '${today()}')`);
+  await worker.scheduled({}, env);
+  assert.deepEqual(env.DB.rows("SELECT requests FROM calls"), [{ requests: 2 }]);
+  assert.deepEqual(env.DB.rows("SELECT run FROM call_runs"), [{ run: "b" }]);
 });
 
 test("a file is tagged by its content, and an unchanged one answers 304", async () => {

@@ -16,15 +16,16 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from rowfrog import cloudflare_usage, limits, published_sizes, source_status, usage
+from rowfrog import call_costs, call_log, cloudflare_usage, limits, published_sizes, source_status, usage
 
 
 def main() -> int:
     # What the requests say about each service (sources-status.json, only where SOURCES_STATUS is set: the Pi).
     source_status.start("budget-check")
+    call_log.start("budget-check")
     out = Path(sys.argv[1])
     now = datetime.now(timezone.utc)
     today = now.date()
@@ -47,13 +48,24 @@ def main() -> int:
     published = published_sizes.folder()
     if published:
         text += published_sizes.report(published_sizes.measure(published))
+    # Calls by category (decision 0069): the jobs' lines from the counter, the app side from Cloudflare.
+    lines = usage.calls(days=8) if rows is not None else None
+    app = cloudflare_usage.app_requests(today - timedelta(days=1))
+    text += "\n" + call_costs.report(lines, today, app)
+    if app:
+        post = call_costs.app_post(app, today - timedelta(days=1))
+        if post["lines"]:
+            usage.report_lines(post)
     out.write_text(text + "\n", encoding="utf-8")
     write_json(out.with_suffix(".json"), limits.summary(findings, now))
+    # For the Pi's RowFrog tile, next to budget-latest.json (written whole).
+    write_json(out.parent / "call-costs-latest.json", call_costs.summary(lines, today, now, app))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(text + "\n")
     print(text)
+    call_log.finish()
     return 2 if level != "ok" else 0
 
 

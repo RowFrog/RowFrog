@@ -112,3 +112,82 @@ def daily(today: date, days: int = 14, client: httpx.Client | None = None) -> li
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         print(f"Cloudflare analytics: {e!r}")
         return None
+
+
+# The app side (decision 0069, option D): what phones, widgets and the website ask
+# api.rowfrog.com for, by kind, from Cloudflare's own request analytics. Nothing is
+# counted in the Worker for it, so it costs no D1 writes. Some paths match two
+# patterns ("%" spans folders): app_kinds() takes those apart.
+APP_HOST = "api.rowfrog.com"
+APP_PATHS = {
+    "v1": "/v1/%",
+    "club-forecast": "/v1/clubs/%/forecast",   # includes club-models' .../models/<m>/forecast
+    "club-models": "/v1/clubs/%/models/%",
+    "lake-view": "/v1/lakes/%/view",
+    "maps": "/v1/maps/%",
+    "pictures": "/v1/%.jpg",
+    "status": "/v1/status/%",
+}
+
+
+def app_query() -> str:
+    parts = [f'all: httpRequestsAdaptiveGroups(limit: 1, filter: {{datetime_geq: $s, datetime_lt: $e, clientRequestHTTPHost: "{APP_HOST}"}}) {{ count }}']
+    for kind, pattern in APP_PATHS.items():
+        alias = kind.replace("-", "_")
+        parts.append(
+            f'{alias}: httpRequestsAdaptiveGroups(limit: 1, filter: {{datetime_geq: $s, datetime_lt: $e, '
+            f'clientRequestHTTPHost: "{APP_HOST}", clientRequestPath_like: "{pattern}"}}) {{ count }}'
+        )
+    return "query($z: String!, $s: Time!, $e: Time!) { viewer { zones(filter: {zoneTag: $z}) {\n  " + "\n  ".join(parts) + "\n} } }"
+
+
+def app_kinds(answer: dict) -> dict[str, int]:
+    """Requests by kind for one day: club-forecast, club-models, lake-view, maps, pictures,
+    status, other-files (the rest of /v1) and backend (the jobs' /usage, /budget, /calls)."""
+    if answer.get("errors"):
+        raise ValueError(answer["errors"][0].get("message", "GraphQL error"))
+    zones = answer["data"]["viewer"]["zones"]
+    if not zones:
+        raise ValueError("zone not found")
+    zone = zones[0]
+
+    def n(alias: str) -> int:
+        groups = zone.get(alias) or []
+        return int(sum(g.get("count") or 0 for g in groups))
+
+    got = {kind: n(kind.replace("-", "_")) for kind in APP_PATHS}
+    total, v1 = n("all"), got.pop("v1")
+    got["club-forecast"] = max(got["club-forecast"] - got["club-models"], 0)
+    got["other-files"] = max(v1 - sum(got.values()), 0)
+    got["backend"] = max(total - v1, 0)
+    return got
+
+
+def zone_id(token: str, client: httpx.Client | None = None) -> str | None:
+    """CLOUDFLARE_ZONE_ID, else looked up by name (needs the token's Zone read right)."""
+    configured = os.environ.get("CLOUDFLARE_ZONE_ID", "").strip()
+    if configured:
+        return configured
+    c = client or httpx.Client()
+    resp = c.get("https://api.cloudflare.com/client/v4/zones", params={"name": "rowfrog.com"},
+                 headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    resp.raise_for_status()
+    found = resp.json().get("result") or []
+    return found[0]["id"] if found else None
+
+
+def app_requests(day: date, client: httpx.Client | None = None) -> dict[str, int] | None:
+    """The app side's requests on `day` (UTC) by kind; None when they cannot be read."""
+    token = os.environ.get("CLOUDFLARE_API_TOKEN")
+    if not token:
+        return None
+    try:
+        zone = zone_id(token, client)
+        if not zone:
+            raise ValueError("zone rowfrog.com not found")
+        start = f"{day.isoformat()}T00:00:00Z"
+        end = f"{(day + timedelta(days=1)).isoformat()}T00:00:00Z"
+        return app_kinds(_ask(app_query(), {"z": zone, "s": start, "e": end}, token, client))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as e:
+        print(f"Cloudflare request analytics (app side): {e!r}")
+        return None
