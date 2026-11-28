@@ -13,7 +13,8 @@
 - The app side (requests to api.rowfrog.com by kind) comes from Cloudflare's own request analytics once a day, not from a count in the Worker, so it costs no D1 writes.
 - The daily budget check shows "Calls by category" and writes `call-costs-latest.json` for the Pi's tile.
 - Used and other clubs and lakes are fetched in batches of their own, so their costs can be told apart. Open-Meteo counts per point, so the calls stay the same; at most a few more requests per run.
-- A Costs page behind Cloudflare Access follows in its own PR.
+- A Costs page at api.rowfrog.com/costs, behind Cloudflare Access (the Worker checks the Access token itself and answers 404 until Access is set up), shows the lines from D1.
+- Clubs that share a launch point share one Open-Meteo point: asked once per run; a club there that is not due yet comes along with a due one in the same cold band (part 3, the first saving after the logging; 611 clubs, 563 points).
 
 ## Why
 

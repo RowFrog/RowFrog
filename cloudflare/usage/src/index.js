@@ -13,6 +13,7 @@
 //   GET  /budget?days=35  calls per day and service                  (key needed)
 //   POST /budget          {"service", "job", "calls"} adds calls     (key needed)
 //   GET  /calls?days=35   calls by job, service, category and part   (key needed)
+//   GET  /costs           the Costs page, behind Cloudflare Access (costs.js)
 //   POST /calls           {"run", "job", "lines": [...]} one run's lines by category,
 //                         sent once per run (backend/rowfrog/call_log.py; key needed)
 //
@@ -36,6 +37,8 @@
 // header "X-RowFrog-Test" still get the file but are not counted. On 17 Nov
 // such requests made 37 clubs "used" instead of about 10.
 
+import { costs, isCostsPath } from "./costs.js";
+
 const COUNTED = /^\/v1\/(clubs|lakes)\/([a-z0-9][a-z0-9-]{0,79})\/(forecast|view)$/;
 const KEEP_DAYS = 120;
 
@@ -44,6 +47,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls") {
       return api(request, env, url);
+    }
+    if (isCostsPath(url.pathname)) {
+      return costs(request, env, url);
     }
     const response = await tagged(request, url, env);
     const match = url.pathname.match(COUNTED);

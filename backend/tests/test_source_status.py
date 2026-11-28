@@ -17,7 +17,7 @@ import pytest
 from rowfrog import source_status
 
 MODULE = Path(source_status.__file__)
-FIELDS = {"job", "last_try", "last_ok", "last_fail", "reason", "tries", "failed", "expect_min",
+FIELDS = {"job", "last_try", "last_ok", "last_fail", "reason", "tries", "failed", "retried", "expect_min",
           "bytes_in", "bytes_out", "bytes_in_total", "bytes_out_total", "bytes_since"}
 
 
@@ -417,3 +417,51 @@ def test_shell_jobs_can_give_bytes(tmp_path):
     github = read(status)["sources"]["github"]
     assert (github["bytes_in"], github["bytes_out"]) == (700, 90)
     assert (github["bytes_in_total"], github["bytes_out_total"]) == (5700, 90)
+
+
+def test_a_try_that_a_retry_fixes_counts_as_retried(fake_net, tmp_path, monkeypatch):
+    status = tmp_path / "s.json"
+    monkeypatch.setenv("SOURCES_STATUS", str(status))
+    source_status.start("publish")
+    radar = "https://maps.dwd.de/geoserver/dwd/wms?TIME=2026-11-28T17:00:00Z"
+    with httpx.Client() as client:
+        fake_net["maps.dwd.de"] = httpx.ReadTimeout("timed out")
+        for _ in range(2):  # two tries time out ...
+            with pytest.raises(httpx.ReadTimeout):
+                client.get(radar)
+        fake_net["maps.dwd.de"] = 200
+        client.get(radar)  # ... and the third gets the reading
+        client.get("https://maps.dwd.de/geoserver/dwd/wms?TIME=2026-11-28T17:15:00Z")
+    source_status.flush()
+    dwd = read(status)["sources"]["dwd"]
+    assert (dwd["tries"], dwd["failed"], dwd["retried"]) == (4, 0, 2)
+    assert dwd["last_ok"] == dwd["last_try"] and dwd["last_fail"] is None and dwd["reason"] == ""
+    assert "17:00" not in status.read_text()  # the request names stay in memory
+
+
+def test_a_request_that_stays_failed_still_counts(fake_net, tmp_path, monkeypatch):
+    status = tmp_path / "s.json"
+    monkeypatch.setenv("SOURCES_STATUS", str(status))
+    source_status.start("publish")
+    with httpx.Client() as client:
+        fake_net["maps.dwd.de"] = 503
+        for _ in range(3):
+            client.get("https://maps.dwd.de/geoserver/dwd/wms?TIME=a")  # all three tries fail
+        client.get("https://maps.dwd.de/geoserver/dwd/wms?TIME=b")  # another request fails once ...
+        fake_net["maps.dwd.de"] = 200
+        client.get("https://maps.dwd.de/geoserver/dwd/wms?TIME=b")  # ... and its retry works
+        client.get("https://maps.dwd.de/geoserver/dwd/wms?TIME=c")  # a success elsewhere fixes nothing
+    source_status.flush()
+    dwd = read(status)["sources"]["dwd"]
+    assert (dwd["tries"], dwd["failed"], dwd["retried"]) == (6, 3, 1)
+    assert dwd["reason"] == "http-503" and dwd["last_fail"] == dwd["last_try"] and dwd["last_ok"] is None
+
+
+def test_mixed_reasons_keep_the_one_that_stayed():
+    tally = source_status.Tally()
+    tally.add(False, "timeout", request="GET a")
+    tally.add(False, "timeout", request="GET b")
+    tally.add(False, "tls", request="GET c")
+    tally.add(True, request="GET a")
+    tally.add(True, request="GET b")
+    assert (tally.failed, tally.retried, tally.reason) == (1, 2, "tls")
