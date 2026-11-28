@@ -15,7 +15,7 @@ final class SwipeTests: XCTestCase {
     }
 
     private func launch() -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.quiet()
         app.launchArguments = [
             "-RWSavedClubs", "(" + Self.clubs.joined(separator: ",") + ")", "-RWHomeClub", "mrc-1880",
             "-RWTutorialSeen", "YES", "-RWNoTips", "YES",
