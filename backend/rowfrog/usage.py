@@ -86,3 +86,38 @@ def budget(days: int = 35, client: httpx.Client | None = None) -> list[dict] | N
     except (httpx.HTTPError, ValueError, KeyError) as e:
         log.warning("usage counter: %s", e)
         return None
+
+
+def has_key() -> bool:
+    return _key() is not None
+
+
+def report_lines(post: dict, client: httpx.Client | None = None) -> bool:
+    """One run's call lines by category (call_log.py) in one POST to /calls.
+    False when the counter did not take them (the caller keeps them for the next run)."""
+    key = _key()
+    if not key:
+        return False
+    try:
+        c = client or httpx.Client()
+        resp = c.post(f"{BASE_URL}/calls", json=post, headers={"Authorization": f"Bearer {key}"}, timeout=20)
+        resp.raise_for_status()
+        return True
+    except httpx.HTTPError as e:
+        log.warning("usage counter: %s", e)
+        return False
+
+
+def calls(days: int = 35, client: httpx.Client | None = None) -> list[dict] | None:
+    """Rows of {day, job, service, category, part, requests, failed, offline, points, calls, variables}."""
+    key = _key()
+    if not key:
+        return None
+    try:
+        c = client or httpx.Client()
+        resp = c.get(f"{BASE_URL}/calls", params={"days": days}, headers={"Authorization": f"Bearer {key}"}, timeout=20)
+        resp.raise_for_status()
+        return list(resp.json()["rows"])
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        log.warning("usage counter: %s", e)
+        return None

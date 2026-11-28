@@ -25,6 +25,7 @@ Nov 2026; its tables keep about a week, so once a day loses nothing).
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -34,7 +35,7 @@ import httpx
 
 from rowfrog import app_check
 from rowfrog import model_check as mc
-from rowfrog import source_status
+from rowfrog import call_log, source_status
 from rowfrog import usage
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,6 +53,9 @@ def main() -> None:
 
     # What the requests say about each service (sources-status.json, only where SOURCES_STATUS is set: the Pi).
     source_status.start("gkd-log" if args.gkd == "only" else "model-check")
+    # The same requests by category, sent once at the end (decision 0069).
+    call_log.start("gkd-log" if args.gkd == "only" else "model-check")
+    atexit.register(call_log.finish)
     now = datetime.now(timezone.utc)
     points = mc.load_points(ROOT / "data" / "model-check" / "points.json", args.stage)
     if args.gkd == "only":

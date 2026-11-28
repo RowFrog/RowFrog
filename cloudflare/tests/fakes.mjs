@@ -40,6 +40,10 @@ class FakeStatement {
   async all() {
     return { results: this.db.prepare(this.sql).all(...this.args).map((r) => ({ ...r })) };
   }
+  async first() {
+    const row = this.db.prepare(this.sql).get(...this.args);
+    return row ? { ...row } : null;
+  }
 }
 
 export function fakeCtx() {

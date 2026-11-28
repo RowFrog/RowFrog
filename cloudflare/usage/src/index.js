@@ -12,6 +12,9 @@
 //   GET  /usage?days=7    clubs and lakes loaded in the last days    (key needed)
 //   GET  /budget?days=35  calls per day and service                  (key needed)
 //   POST /budget          {"service", "job", "calls"} adds calls     (key needed)
+//   GET  /calls?days=35   calls by job, service, category and part   (key needed)
+//   POST /calls           {"run", "job", "lines": [...]} one run's lines by category,
+//                         sent once per run (backend/rowfrog/call_log.py; key needed)
 //
 // The key is the Worker secret USAGE_KEY, sent as "Authorization: Bearer <key>".
 //
@@ -39,7 +42,7 @@ const KEEP_DAYS = 120;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/usage" || url.pathname === "/budget") {
+    if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls") {
       return api(request, env, url);
     }
     const response = await tagged(request, url, env);
@@ -56,6 +59,8 @@ export default {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM hits WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM budget WHERE day < ?").bind(oldest),
+      env.DB.prepare("DELETE FROM calls WHERE day < ?").bind(oldest),
+      env.DB.prepare("DELETE FROM call_runs WHERE day < ?").bind(oldest),
     ]);
   },
 };
@@ -223,5 +228,70 @@ async function api(request, env, url) {
     return json({ ok: true });
   }
 
+  if (url.pathname === "/calls" && request.method === "GET") {
+    const n = days(url, 35);
+    const { results } = await env.DB.prepare(
+      "SELECT day, job, service, category, part, requests, failed, offline, points, calls, variables FROM calls WHERE day >= ? ORDER BY day, job, service, category, part"
+    )
+      .bind(day(-(n - 1)))
+      .all();
+    return json({ days: n, rows: results });
+  }
+
+  if (url.pathname === "/calls" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "JSON body needed" }, 400);
+    }
+    const checked = callLines(body);
+    if (typeof checked === "string") return json({ error: checked }, 400);
+    const seen = await env.DB.prepare("SELECT run FROM call_runs WHERE run = ?").bind(checked.run).first();
+    if (seen) return json({ ok: true, again: true });
+    // One transaction: the lines and the run's mark together, or nothing.
+    const statements = checked.lines.map((l) =>
+      env.DB.prepare(
+        "INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT (day, job, service, category, part) DO UPDATE SET requests = requests + excluded.requests, " +
+          "failed = failed + excluded.failed, offline = offline + excluded.offline, points = points + excluded.points, " +
+          "calls = calls + excluded.calls, variables = CASE WHEN excluded.variables = '' THEN variables ELSE excluded.variables END"
+      ).bind(checked.day, checked.job, l.service, l.category, l.part, l.requests, l.failed, l.offline, l.points, l.calls, l.variables)
+    );
+    statements.push(env.DB.prepare("INSERT INTO call_runs (run, day) VALUES (?, ?)").bind(checked.run, checked.day));
+    await env.DB.batch(statements);
+    return json({ ok: true, lines: checked.lines.length });
+  }
+
   return json({ error: "not found" }, 404);
+}
+
+const NAME = /^[a-z0-9-]{1,40}$/;
+const RUN = /^[A-Za-z0-9-]{1,80}$/;
+const VARIABLES = /^[a-z0-9_,]{0,600}$/;
+const PARTS = new Set(["used", "other", "all"]);
+const MAX_LINES = 300;
+
+function whole(value, most) {
+  return Number.isInteger(value) && value >= 0 && value <= most;
+}
+
+// The checked run, or what is wrong with it. A line's day may be up to KEEP_DAYS back
+// (lines the Pi could not send at once) and never after tomorrow (clocks differ a little).
+function callLines(body) {
+  const { run, job, lines } = body || {};
+  const when = body && body.day;
+  if (!RUN.test(run || "") || !NAME.test(job || "")) return "run and job needed";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(when || "") || when < day(-KEEP_DAYS) || when > day(1)) return "day needed (within the kept days)";
+  if (!Array.isArray(lines) || lines.length === 0 || lines.length > MAX_LINES) return `1 to ${MAX_LINES} lines needed`;
+  const out = [];
+  for (const l of lines) {
+    if (!l || !NAME.test(l.service || "") || !NAME.test(l.category || "") || !PARTS.has(l.part)) return "service, category and part needed";
+    if (!whole(l.requests, 1e6) || !whole(l.failed, 1e6) || !whole(l.offline ?? 0, 1e6) || !whole(l.points, 1e8)) return "counts needed";
+    if (!(typeof l.calls === "number" && l.calls >= 0 && l.calls < 1e7)) return "calls needed";
+    const variables = l.variables ?? "";
+    if (typeof variables !== "string" || !VARIABLES.test(variables)) return "variables: names with commas";
+    out.push({ ...l, offline: l.offline ?? 0, variables });
+  }
+  return { run, job, day: when, lines: out };
 }
