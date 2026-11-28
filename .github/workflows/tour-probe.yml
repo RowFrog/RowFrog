@@ -25,32 +25,30 @@ jobs:
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcodebuild -version
           xcodebuild build-for-testing -project RowFrog.xcodeproj -scheme RowFrog -destination "id=$DEVICE" CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Repeat the search keyboard step 3 times
+      - name: Repeat the search keyboard step 2 times
         timeout-minutes: 50
         run: |
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b
-          # Samples of the app's threads every 4 s while the tests run (simulator apps are Mac processes).
-          mkdir -p "$RUNNER_TEMP/samples"
-          ( while true; do
-              pid=$(pgrep -x RowFrog | head -1)
-              [ -n "$pid" ] && sample "$pid" 2 -file "$RUNNER_TEMP/samples/$(date -u +%H%M%S)-$pid.txt" >/dev/null 2>&1
-              sleep 2
-            done ) &
+          # Whole-system spindump for 150 s from the first launch, covering the first (slow) tap:
+          # shows whether the app, the keyboard or the machine is busy. Started when the app appears.
+          ( for i in $(seq 1 120); do pgrep -x RowFrog >/dev/null && break; sleep 1; done
+            sudo spindump -notarget 150 10 -file "$RUNNER_TEMP/spindump.txt" -noProcessingWhileSampling >/dev/null 2>&1 ) &
           SAMPLER=$!
           set +e
           xcodebuild test-without-building -project RowFrog.xcodeproj -scheme RowFrog -destination "id=$DEVICE" \
             -only-testing:RowFrogUITests/TourKeyboardProbe/testSearchGetsTheKeyboard \
-            -test-iterations 3 -collect-test-diagnostics on-failure \
+            -test-iterations 2 -collect-test-diagnostics on-failure \
             -resultBundlePath "$RUNNER_TEMP/probe.xcresult" 2>&1 | tee probe.log
           status=${PIPESTATUS[0]}
-          kill $SAMPLER || true
-          # The main thread of the first 25 samples (the slow first tap) into the log: artifact
-          # downloads are not reachable from the cloud session that reads this.
-          for f in $(ls "$RUNNER_TEMP/samples" | head -25); do
-            echo "===== SAMPLE $f"
-            awk '/^Call graph:/{on=1} on&&/^    [0-9]+ Thread_/{n++} n>=2{exit} on' "$RUNNER_TEMP/samples/$f" | cut -c1-200 | head -120
-          done
+          wait $SAMPLER || true
+          echo "===== SPINDUMP heaviest processes"
+          sudo chmod a+r "$RUNNER_TEMP/spindump.txt" || true
+          grep -E "^Process: |^  *Num samples:|^Footprint|^Time Awake|^Duration:" "$RUNNER_TEMP/spindump.txt" | head -5
+          # Per process: name and CPU time, highest first.
+          awk '/^Process: /{p=$0} /^CPU Time:/{print $3, p}' "$RUNNER_TEMP/spindump.txt" | sort -rn | head -25
+          echo "===== SPINDUMP RowFrog main thread"
+          awk '/^Process: +RowFrog /{on=1} on&&/^Process: /&&!/RowFrog /{exit} on' "$RUNNER_TEMP/spindump.txt" | cut -c1-220 | head -250
           echo "### Probe" >> "$GITHUB_STEP_SUMMARY"
           grep "PROBE" probe.log | sed 's/^.*PROBE /- /' >> "$GITHUB_STEP_SUMMARY"
           exit $status
@@ -60,6 +58,6 @@ jobs:
           name: probe-xcresult
           path: |
             ${{ runner.temp }}/probe.xcresult
-            ${{ runner.temp }}/samples
+            ${{ runner.temp }}/spindump.txt
             ios/probe.log
           retention-days: 7
