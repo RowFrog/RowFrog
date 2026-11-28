@@ -1,0 +1,47 @@
+# PROBE ONLY (never merged): repeats the tour search keyboard step to find why
+# TapTests.swift:237 times out on the newest-Xcode job (Nov 2026).
+name: Tour keyboard probe
+on:
+  push:
+    branches: [claude/tour-hang-probe]
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen
+      - name: Build
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = sorted((r for r in json.load(sys.stdin)["devices"].items() if "iOS-" in r[0]),
+                            key=lambda r: [int(n) for n in r[0].rsplit("iOS-", 1)[-1].split("-") if n.isdigit()])
+          print([d["udid"] for _, ds in runtimes for d in ds if d["name"].startswith("iPhone") and "Duo" not in d["name"]][-1])')
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcodebuild build-for-testing -project RowFrog.xcodeproj -scheme RowFrog -destination "id=$DEVICE" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Repeat the search keyboard step 20 times
+        timeout-minutes: 50
+        run: |
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          set +e
+          xcodebuild test-without-building -project RowFrog.xcodeproj -scheme RowFrog -destination "id=$DEVICE" \
+            -only-testing:RowFrogUITests/TourKeyboardProbe/testSearchGetsTheKeyboard \
+            -test-iterations 20 -collect-test-diagnostics on-failure \
+            -resultBundlePath "$RUNNER_TEMP/probe.xcresult" 2>&1 | tee probe.log
+          status=${PIPESTATUS[0]}
+          echo "### Probe" >> "$GITHUB_STEP_SUMMARY"
+          grep "PROBE " probe.log | sed 's/^.*PROBE /- /' >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: probe-xcresult
+          path: ${{ runner.temp }}/probe.xcresult
+          retention-days: 7
