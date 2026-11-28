@@ -29,5 +29,13 @@ final class TourKeyboardProbe: XCTestCase {
         shot.name = "after-tap"; shot.lifetime = .keepAlways; add(shot)
         XCTAssertTrue(keyboard, "No keyboard 20 s after tapping the search")
         search.typeText("MRC")
+        // Second focus in the same app: dismiss by dragging the list, tap again.
+        app.swipeDown()
+        _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 10)
+        let again = Date()
+        search.tap()
+        let tapped2 = Date().timeIntervalSince(again)
+        let keyboard2 = app.keyboards.firstMatch.waitForExistence(timeout: 20)
+        print("PROBE2 tap=\(String(format: "%.1f", tapped2))s keyboard=\(keyboard2)")
     }
 }
