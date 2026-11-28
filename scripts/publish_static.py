@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextvars
 import dataclasses
 import gzip
 import hashlib
@@ -69,7 +70,7 @@ import httpx
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, ice, lake_view, locations, outlines, sleet, source_status, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, ice, lake_view, locations, outlines, sleet, source_status, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -526,12 +527,18 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
         # Clubs in the cold band also get rain and snowfall, for Schneeregen (sleet.py); the others cost nothing extra.
         cold = [c for c in stale if sleet.in_cold_band(state.clubs.get(c.id, (None, None))[1], now)]
         warm = [c for c in stale if c not in cold]
-        stale = cold + warm
+        # Used and other clubs in batches of their own, so the call log can tell their costs apart
+        # (decision 0069); Open-Meteo counts per point, so the calls stay the same.
+        groups = [(g, hourly, in_use) for g, hourly in ((cold, open_meteo.HOURLY + sleet.HOURLY), (warm, open_meteo.HOURLY))
+                  for in_use in (True, False)]
+        groups = [([c for c in g if (c.id in used) == in_use], hourly, in_use) for g, hourly, in_use in groups]
+        stale = [c for g, _, _ in groups for c in g]
         forecasts: list[list | None] = []
         problems: list[str] = []
-        for group, hourly in ((cold, open_meteo.HOURLY + sleet.HOURLY), (warm, open_meteo.HOURLY)):
+        for group, hourly, in_use in groups:
             if group:
-                loaded, trouble = asyncio.run(_batched([(c.launch_point.lat, c.launch_point.lon) for c in group], hourly))
+                with call_log.part(in_use):
+                    loaded, trouble = asyncio.run(_batched([(c.launch_point.lat, c.launch_point.lon) for c in group], hourly))
                 forecasts += loaded
                 problems += trouble
         count_sleet(cold, FETCH_HOURS)
@@ -632,7 +639,8 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                 state.outlooks[club.id] = (now, hours)
 
     stale = [c for c in clubs if c.id in used and due(state.outlooks.get(c.id, (None,))[0], now, OUTLOOK_HOURS)]
-    asyncio.run(load(stale))
+    with call_log.part(True):
+        asyncio.run(load(stale))
     print(f"  outlook loaded for {len(stale)} clubs")
     for club in clubs:
         saved = state.outlooks.get(club.id) if club.id in used else None
@@ -688,6 +696,8 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
         hours, offset = (WEATHER_HOURS["used"], timedelta()) if lake_id in used else (LAKE_OTHER_HOURS, LAKE_OTHER_OFFSET)
         if points != len(grid.samples) or due(loaded, now, hours, offset):
             stale.append((lake_id, grid))
+    # Used lakes first, in batches of their own (see club_weather).
+    stale.sort(key=lambda s: s[0] not in used)
     owners, points = [], []
     for lake_id, grid in stale:
         for lon, lat in grid.samples:
@@ -695,7 +705,14 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
             points.append((lat, lon))
     fresh: set[str] = set()
     if points:
-        forecasts, problems = asyncio.run(_batched(points, open_meteo.LAKE_HOURLY))
+        forecasts, problems = [], []
+        n_used = sum(1 for o in owners if o in used)
+        for in_use, some in ((True, points[:n_used]), (False, points[n_used:])):
+            if some:
+                with call_log.part(in_use):
+                    loaded, trouble = asyncio.run(_batched(some, open_meteo.LAKE_HOURLY))
+                forecasts += loaded
+                problems += trouble
         for line in problems:
             print("  lake weather", line)
         per_lake: dict[str, list] = {}
@@ -939,6 +956,7 @@ def publish_pictures(
             checked = None if version != PICTURE_SEARCH_VERSION or "checkedAt" not in old else datetime.fromisoformat(old["checkedAt"])
             refresh = PICTURE_REFRESH["used" if lake_id in used else "other"]
             sharp_ok = lake_id in used
+            call_log.set_part(lake_id in used)
             if sharp_ok and rings and checked and now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
                 checked = None  # look again until every picture has its tiles
             if not rings or (checked and now - checked < refresh) or looked >= PICTURES_PER_RUN:
@@ -968,6 +986,7 @@ def publish_pictures(
             shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
             print(f"  picture {lake_id}: latest {shown['latest']}, clearest {shown['clearest']}")
     finally:
+        call_log.set_part(None)
         if client is not None:
             client.close()
 
@@ -1496,7 +1515,8 @@ def inputs_line() -> str:
 CLUB_POOL_FROM = 30
 
 
-def club_forecasts(part: list[locations.Club], workers: int | None = None, kept: dict[str, dict[str, str]] | None = None):
+def club_forecasts(part: list[locations.Club], workers: int | None = None, kept: dict[str, dict[str, str]] | None = None,
+                   used: set[str] | None = None):
     """(club, body, problem) for every club of the part, lake by lake. The inputs are loaded
     here, one club after another (network, shared caches); each lake's clubs are then built in
     one of `workers` processes while the next lake's inputs load. CLUB_WORKERS=1 builds them
@@ -1517,7 +1537,8 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
                 results[club.id] = (None, "no forecast loaded")
                 continue
             try:
-                inputs, at = asyncio.run(api.club_inputs(club))
+                with call_log.part(None if used is None else club.id in used):
+                    inputs, at = asyncio.run(api.club_inputs(club))
                 task.append((club.id, inputs, at))
                 if kept is not None:
                     try:
@@ -1603,8 +1624,10 @@ def radar_started(points: dict[str, tuple[float, float]]) -> Future | None:
     if not points:
         return None
     pool = ThreadPoolExecutor(1, thread_name_prefix="radar")
+    with call_log.part(True):  # radar only for used clubs; a thread takes no context by itself
+        context = contextvars.copy_context()
     try:
-        return pool.submit(asyncio.run, dwd_radar.nowcasts(points))
+        return pool.submit(context.run, asyncio.run, dwd_radar.nowcasts(points))
     finally:
         pool.shutdown(wait=False)
 
@@ -1660,6 +1683,8 @@ def main() -> int:
     # all-clubs runs only (every 6 hours; a regular run's 30 minutes stays while it lasts).
     every = {k: source_status.ALL_CLUBS_EVERY for k in source_status.CLUB_DEPENDENT} if args.clubs == "all" else None
     source_status.start("publish", args.state.parent if args.state else None, expect=every)
+    # The same requests by category, sent to the usage counter at the end (decision 0069).
+    call_log.start("publish", args.state.parent if args.state else None)
     global UPLOADER
     UPLOADER = start_uploader(args.out)
     try:
@@ -1670,6 +1695,7 @@ def main() -> int:
             UPLOADER.close()
             UPLOADER = None
         source_status.flush()
+        call_log.finish()
 
 
 def publish(args, now: datetime, state: "State") -> int:
@@ -1714,7 +1740,7 @@ def publish(args, now: datetime, state: "State") -> int:
             print(f"Radar for {len(radar)} clubs, {dwd_radar.requests_made} DWD requests so far")
         lake_count += len([i for i in part_lakes if i not in viewed])
         part_failed = []
-        for club, body, problem in club_forecasts(part, kept=state.club_inputs):
+        for club, body, problem in club_forecasts(part, kept=state.club_inputs, used=used_clubs):
             if problem:
                 part_failed.append(f"{club.id}: {problem}")
                 continue

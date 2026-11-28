@@ -1,0 +1,418 @@
+"""What each outside call of a job run costs, by category (decision 0069, option D).
+
+Every request to an outside service is already seen by the httpx hook in
+source_status.py. This module listens to that hook and adds each request to a
+line per service, category and part ("used" for the clubs and lakes people
+load, "other" for the rest, "all" where a request serves both or nobody
+said). For Open-Meteo a line also has the points, the variables asked for and
+Open-Meteo's own count (open_meteo.params_weight: 1.0 per point up to 10
+variables, more above); Schneeregen's extra rain and snowfall get their own
+line ("sleet"), as in decision 0042.
+
+At the end of a run, finish() sends all lines in one POST to the usage counter
+(/calls on api.rowfrog.com, D1 table "calls"). Where a folder is known (the
+Pi: CALL_LOG_DIR, else the folder of SOURCES_STATUS), the run is also
+appended to a day file there (one line per run, never rewritten), lines the
+counter did not take go to outbox.json (written whole, removed when empty)
+and are sent again by the next run, and day files of past months are packed
+into <archive>/<year>/call-log-YYYY-MM.jsonl.gz (CALL_LOG_ARCHIVE, else
+../archive next to the folder's parent).
+
+No request is made for counting: only the POST to our own counter, once per run.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import gzip
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from . import source_status
+
+# Open-Meteo's answer when an IP address has used up its day (seen 16 Nov 2026 on a shared cloud IP).
+LIMIT_TEXT = "limit exceeded"
+SLEET_VARIABLES = ("rain", "snowfall")  # sleet.HOURLY; here to keep this module free of imports
+OUTBOX_MAX_DAYS = 100  # the counter keeps 120 days; older lines are dropped from the outbox
+POST_MAX_LINES = 300   # the counter takes at most this many lines in one POST
+
+# Which part a request serves: "used", "other" or "all" (the default).
+_PART: contextvars.ContextVar[str] = contextvars.ContextVar("call_log_part", default="all")
+
+
+@contextlib.contextmanager
+def part(used: bool | None):
+    """Requests inside count as "used" (True), "other" (False) or "all" (None).
+    asyncio tasks started inside take it along; threads do not (they count as "all")."""
+    token = _PART.set("all" if used is None else "used" if used else "other")
+    try:
+        yield
+    finally:
+        _PART.reset(token)
+
+
+def set_part(used: bool | None) -> None:
+    """The same as part() for a loop that changes it each time (reset with set_part(None))."""
+    _PART.set("all" if used is None else "used" if used else "other")
+
+
+# Category by service: (text in host + path, category); the first match wins.
+RULES: dict[str, tuple[tuple[str, str], ...]] = {
+    "dwd": (
+        ("maps.dwd.de/geoserver/dwd/wms", "radar"),
+        ("maps.dwd.de/geoserver/dwd/ows", "warnings"),
+        ("/weather/alerts/", "warnings"),
+        ("/weather/nwp/", "weather-maps"),
+        ("/climate_environment/", "observations"),
+    ),
+    "copernicus": (
+        ("identity.dataspace", "token"),
+        ("/oauth/", "token"),
+        ("sh.dataspace.copernicus.eu/api/v1/catalog", "picture-search"),
+        ("sh.dataspace.copernicus.eu", "pictures"),
+        ("catalogue.dataspace", "ice-search"),
+        ("download.dataspace", "ice-download"),
+    ),
+    "planetary": (
+        ("/api/stac/", "landsat-search"),
+        ("/api/sas/", "token"),
+        ("blob.core.windows.net", "landsat-download"),
+    ),
+    "gkd": (
+        ("/watertemperature/", "water-temperature"),
+        ("/waterlevel/", "water-level"),
+        ("/wind/", "wind"),
+        ("/air-temperature/", "air-temperature"),
+    ),
+    "pegelonline": (
+        ("/WT/", "water-temperature"),
+        ("/measurements", "water-level"),
+    ),
+    "bafu": (("/hydro/", "water-stations"),),
+    "meteoalarm": (("/warnings/", "warnings"),),
+    "geosphere": (("", "warnings"),),
+    "rowfrogapi": (
+        ("/usage", "usage-read"),
+        ("/budget", "usage-report"),
+        ("/calls", "usage-report"),
+    ),
+    "cloudflare": (("/graphql", "analytics"),),
+    "github": (("", "follow"),),
+}
+# The services' names in the counter (as in limits.LIMITS where they have a limit).
+SERVICE_NAMES = {"openmeteo": "open-meteo", "rowfrogapi": "rowfrog-api"}
+
+
+def category_for(source: str, host: str, path: str) -> str:
+    where = f"{host}{path}"
+    for text, category in RULES.get(source, ()):
+        if text in where:
+            return category
+    return "other"
+
+
+def open_meteo_category(host: str, path: str, params: dict[str, str]) -> str:
+    """The category of one Open-Meteo request, from what it asks for."""
+    if path.startswith("/data/"):
+        return "model-run-check"  # meta.json: free
+    if host.startswith("archive-api"):
+        return "archive"
+    if "daily" in params:
+        return "daily-mean"
+    hourly = [v for v in (params.get("hourly") or "").split(",") if v]
+    if hourly == ["uv_index"]:
+        return "uv"
+    if "past_hours" in params or int(params.get("forecast_hours") or 0) >= 7 * 24:
+        return "outlook"
+    if (params.get("models") or "icon_seamless") != "icon_seamless":
+        return "other-models"
+    if "temperature_2m" not in hourly:
+        return "lake-views"  # open_meteo.LAKE_HOURLY: wind, fog and thunderstorms only
+    return "club-48h"
+
+
+@dataclass
+class Line:
+    requests: int = 0
+    failed: int = 0
+    points: int = 0
+    calls: float = 0.0
+    variables: set[str] = field(default_factory=set)
+
+    def body(self) -> dict:
+        return {"requests": self.requests, "failed": self.failed, "points": self.points,
+                "calls": round(self.calls, 2), "variables": ",".join(sorted(self.variables))}
+
+
+class Log:
+    """One job run's lines, by (service, category, part)."""
+
+    def __init__(self) -> None:
+        self.lines: dict[tuple[str, str, str], Line] = {}
+        self.lock = threading.Lock()
+
+    def add(self, service: str, category: str, part_: str, requests: int = 1, failed: bool = False,
+            points: int = 0, calls: float = 0.0, variables=()) -> None:
+        with self.lock:
+            line = self.lines.setdefault((service, category, part_), Line())
+            line.requests += requests
+            line.failed += 1 if failed else 0
+            line.points += points
+            line.calls += calls
+            line.variables.update(variables)
+
+    def rows(self) -> list[dict]:
+        with self.lock:
+            return [{"service": s, "category": c, "part": p, **line.body()}
+                    for (s, c, p), line in sorted(self.lines.items())]
+
+
+LOG: Log | None = None
+JOB: str | None = None
+_PID: int | None = None
+_DEFAULT_DIR: Path | None = None
+
+
+def _params(request) -> dict[str, str]:
+    return {k: v for k, v in request.url.params.multi_items()}
+
+
+def _failed(response, error) -> bool:
+    return error is not None or source_status.status_failed(response.status_code)
+
+
+def listen(source: str, request, response=None, error=None) -> None:
+    """source_status's hook calls this for every outside request (also on worker processes,
+    which never send: see finish)."""
+    log = LOG
+    if log is None:
+        return
+    service = SERVICE_NAMES.get(source, source)
+    where = _PART.get()
+    failed = _failed(response, error)
+    host, path = request.url.host, request.url.path
+    if source != "openmeteo":
+        log.add(service, category_for(source, host, path), where, failed=failed)
+        return
+    params = _params(request)
+    category = open_meteo_category(host, path, params)
+    if category == "model-run-check":
+        log.add(service, category, where, failed=failed)
+        return
+    from .sources import open_meteo  # here: open_meteo imports nothing from this module
+
+    names = [v for v in (params.get("hourly") or params.get("daily") or "").split(",") if v]
+    models = max(1, len([m for m in (params.get("models") or "").split(",") if m]))
+    points = params.get("latitude", "").count(",") + 1
+    weight = open_meteo.params_weight(params) * models
+    sleet = [v for v in names if v in SLEET_VARIABLES]
+    base = [v for v in names if v not in SLEET_VARIABLES]
+    if sleet and base:
+        # The extra rain and snowfall are Schneeregen's: what the request costs above the same without them.
+        without = open_meteo.params_weight({**params, "hourly": ",".join(base)}) * models
+        log.add(service, category, where, failed=failed, points=points, calls=without, variables=base)
+        log.add(service, "sleet", where, requests=0, points=points, calls=weight - without, variables=sleet)
+    else:
+        log.add(service, category, where, failed=failed, points=points, calls=weight, variables=names)
+
+
+def limit_hit(service: str = "open-meteo") -> None:
+    """An answer that says the day's limit is used up (Open-Meteo: "Daily API request limit exceeded")."""
+    if LOG is not None:
+        LOG.add(service, "limit-exceeded", _PART.get(), calls=0.0)
+
+
+def start(job: str, default_dir: Path | None = None) -> Log:
+    """Starts this run's lines for `job`; finish() sends them. `default_dir`: where
+    sources-status.json goes without SOURCES_STATUS (the publisher: next to its state)."""
+    global LOG, JOB, _PID, _DEFAULT_DIR
+    LOG, JOB, _PID, _DEFAULT_DIR = Log(), job, os.getpid(), default_dir
+    source_status.hook_httpx()
+    if listen not in source_status.LISTENERS:
+        source_status.LISTENERS.append(listen)
+    return LOG
+
+
+# --- where the lines go -------------------------------------------------------------------
+
+def folder() -> Path | None:
+    """The Pi's folder for the day files and the outbox; None: nothing kept locally."""
+    configured = os.environ.get("CALL_LOG_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    status = source_status.status_path(_DEFAULT_DIR)
+    return status.parent / "call-log" if status else None
+
+
+def archive_folder(base: Path) -> Path:
+    configured = os.environ.get("CALL_LOG_ARCHIVE", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return base.parent.parent / "archive"  # STATE/call-log -> ../archive next to STATE
+
+
+def net_state(now: datetime) -> str | None:
+    """pi-connection's view of the network ("down" or "lan") when it is at most 10 minutes old.
+    Only those two of its own probes are used; "ok" and "partial" (a service down) say nothing new."""
+    path = Path(os.environ.get("SERVICES_STATE", "~/data/connection/services-state.json")).expanduser()
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+        state = str(body.get("state", "")).lower()
+        when = datetime.fromisoformat(str(body.get("time")).replace("Z", "+00:00"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    if when.tzinfo is None or abs((now - when).total_seconds()) > 600:
+        return None
+    return state if state in ("down", "lan") else None
+
+
+def _write_whole(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def _append(path: Path, entry: dict) -> None:
+    """One line per run, written in one go (readers skip a half last line)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, separators=(",", ":")) + "\n")
+
+
+def read_outbox(base: Path) -> list[dict]:
+    try:
+        posts = json.loads((base / "outbox.json").read_text(encoding="utf-8"))
+        return [p for p in posts if isinstance(p, dict) and p.get("lines")]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def write_outbox(base: Path, posts: list[dict], before: list[dict]) -> None:
+    """Whole or not at all; removed when nothing waits, and left alone when nothing changed."""
+    path = base / "outbox.json"
+    if posts == before:
+        return
+    if not posts:
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+        return
+    _write_whole(path, json.dumps(posts, separators=(",", ":")) + "\n")
+
+
+DAY_FILE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.jsonl$")
+
+
+def pack_months(base: Path, today: date) -> list[Path]:
+    """Packs the day files of past months into one .jsonl.gz per month; returns the packs written."""
+    months: dict[tuple[int, int], list[Path]] = {}
+    try:
+        names = sorted(p.name for p in base.iterdir())
+    except OSError:
+        return []
+    for name in names:
+        m = DAY_FILE.match(name)
+        if m and (int(m[1]), int(m[2])) < (today.year, today.month):
+            months.setdefault((int(m[1]), int(m[2])), []).append(base / name)
+    written = []
+    for (year, month), files in sorted(months.items()):
+        pack = archive_folder(base) / f"{year}" / f"call-log-{year}-{month:02d}.jsonl.gz"
+        pack.parent.mkdir(parents=True, exist_ok=True)
+        data = b"".join(f.read_bytes() for f in files)
+        # A pack already there (a month's late day file) gets a second gzip member; gzip reads both.
+        with open(pack, "ab") as out:
+            out.write(gzip.compress(data))
+            out.flush()
+            os.fsync(out.fileno())
+        for f in files:
+            f.unlink()
+        written.append(pack)
+    return written
+
+
+def send(posts: list[dict], client=None) -> list[dict]:
+    """Sends the posts oldest first; returns those the counter did not take."""
+    from . import usage
+
+    left = []
+    for n, post in enumerate(posts):
+        if not usage.report_lines(post, client):
+            left = posts[n:]
+            break
+    return left
+
+
+def finish(job: str | None = None, client=None, now: datetime | None = None) -> dict | None:
+    """Sends this run's lines (and any waiting ones), keeps them on the Pi. Never raises."""
+    global LOG
+    log, LOG = LOG, None
+    if log is None or os.getpid() != _PID:
+        return None
+    try:
+        return _finish(job or JOB or "run", log, client, now or datetime.now(timezone.utc))
+    except Exception as e:  # bookkeeping must never stop a job
+        print(f"  call log not sent: {e!r}", file=sys.stderr)
+        return None
+
+
+def _finish(job: str, log: Log, client, now: datetime) -> dict | None:
+    lines = log.rows()
+    if not lines:
+        return None
+    net = net_state(now)
+    day = now.astimezone(timezone.utc).date().isoformat()
+    stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    post = {"run": f"{job}-{stamp}-{os.getpid()}", "job": job, "day": day,
+            "lines": [{**line, "offline": line["failed"] if net else 0} for line in lines]}
+    base = folder()
+    if base is not None:
+        _append(base / f"{day}.jsonl", {"time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                        "net": net or "ok", **post})
+    from . import usage
+
+    if not usage.has_key():
+        if base is not None:
+            pack_months(base, now.date())
+        return post
+    before = read_outbox(base) if base is not None else []
+    oldest = (now.date() - timedelta(days=OUTBOX_MAX_DAYS)).isoformat()
+    # The counter takes at most POST_MAX_LINES lines at a time: a bigger run goes in parts.
+    parts = [{**post, "run": f"{post['run']}-{n // POST_MAX_LINES + 1}" if n else post["run"],
+              "lines": post["lines"][n:n + POST_MAX_LINES]} for n in range(0, len(post["lines"]), POST_MAX_LINES)]
+    waiting = [p for p in before if str(p.get("day", "")) >= oldest] + parts
+    left = send(waiting, client)
+    if base is not None:
+        write_outbox(base, left, before)
+        pack_months(base, now.date())
+    if left:
+        print(f"  call log: {len(left)} runs wait for the usage counter", file=sys.stderr)
+    return post
+
+
+def summary_lines(rows: list[dict]) -> list[dict]:
+    """Adds rows of the same day, job, service, category and part (outbox resends may split them)."""
+    out: dict[tuple, dict] = {}
+    for r in rows:
+        key = (r["day"], r["job"], r["service"], r["category"], r["part"])
+        line = out.setdefault(key, {"day": r["day"], "job": r["job"], "service": r["service"],
+                                    "category": r["category"], "part": r["part"], "requests": 0, "failed": 0,
+                                    "offline": 0, "points": 0, "calls": 0.0, "variables": ""})
+        for k in ("requests", "failed", "offline", "points"):
+            line[k] += int(r.get(k) or 0)
+        line["calls"] += float(r.get("calls") or 0)
+        line["variables"] = r.get("variables") or line["variables"]
+    return list(out.values())

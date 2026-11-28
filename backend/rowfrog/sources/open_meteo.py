@@ -25,7 +25,7 @@ from pathlib import Path
 
 import httpx
 
-from .. import sleet
+from .. import call_log, sleet
 
 BASE_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
@@ -328,6 +328,8 @@ async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str])
                     _down_until = time.monotonic() + DOWN_SECONDS
                 raise
     _failed_in_row = 0
+    if resp.status_code in (400, 429) and call_log.LIMIT_TEXT in resp.text.lower():
+        call_log.limit_hit()  # "Daily API request limit exceeded": logged on its own line
     resp.raise_for_status()
     return resp.json()
 

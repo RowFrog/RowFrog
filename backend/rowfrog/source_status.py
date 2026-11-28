@@ -402,6 +402,14 @@ def flush() -> None:
 
 
 _HOOKED = False
+# Functions called with (source, request, response, error) for every counted request, also
+# when no status file is set; call_log.py adds one. Installed with hook_httpx().
+LISTENERS: list = []
+
+
+def hook_httpx() -> None:
+    """Wraps httpx's transports (once) without starting a status file, for LISTENERS."""
+    _hook_httpx()
 
 
 def _hook_httpx() -> None:
@@ -417,10 +425,15 @@ def _hook_httpx() -> None:
     async_send = httpx.AsyncHTTPTransport.handle_async_request
 
     def counted(request, response=None, error=None):
-        if RECORDER is None:
-            return
         source = source_for(request.url.host)
         if source is None:
+            return
+        for listener in list(LISTENERS):  # call_log.py: the same request by category
+            try:
+                listener(source, request, response, error)
+            except Exception as e:  # bookkeeping must never stop a job
+                print(f"  request listener: {e!r}", file=sys.stderr)
+        if RECORDER is None:
             return
         if error is not None:
             RECORDER.note(source, False, reason_for_error(error))

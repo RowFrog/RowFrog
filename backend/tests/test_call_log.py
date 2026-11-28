@@ -1,0 +1,289 @@
+"""Calls by category (rowfrog.call_log, call_costs, decision 0069)."""
+
+from __future__ import annotations
+
+import asyncio
+import gzip
+import json
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import httpx
+import pytest
+
+from rowfrog import call_costs, call_log, cloudflare_usage, source_status, usage
+from rowfrog.sources import open_meteo
+
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def net(monkeypatch, tmp_path):
+    """httpx's real transports answered without a network; the counter's POSTs collected."""
+    answers: dict[str, object] = {}
+    posts: list[dict] = []
+
+    def answer(request):
+        if request.url.host == "api.rowfrog.com" and request.url.path == "/calls":
+            what = answers.get("calls", 200)
+            if what == 200:
+                posts.append(json.loads(request.content))
+            return httpx.Response(what, json={"ok": True}, request=request)
+        what = answers.get(request.url.host, 200)
+        if isinstance(what, Exception):
+            raise what
+        if isinstance(what, str):
+            return httpx.Response(429, text=what, request=request)
+        return httpx.Response(what, json={}, request=request)
+
+    async def answer_async(self, request):
+        return answer(request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda self, request: answer(request))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer_async)
+    monkeypatch.setattr(source_status, "_HOOKED", False)
+    monkeypatch.setattr(source_status, "RECORDER", None)
+    monkeypatch.setattr(source_status, "LISTENERS", [])
+    monkeypatch.setattr(call_log, "LOG", None)
+    monkeypatch.delenv("SOURCES_STATUS", raising=False)
+    monkeypatch.setenv("CALL_LOG_DIR", str(tmp_path / "state" / "call-log"))
+    monkeypatch.setenv("CALL_LOG_ARCHIVE", str(tmp_path / "archive"))
+    monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "services-state.json"))
+    monkeypatch.setenv("RW_USAGE_KEY", "secret")
+    return answers, posts
+
+
+def by_key(post: dict) -> dict[tuple[str, str, str], dict]:
+    return {(l["service"], l["category"], l["part"]): l for l in post["lines"]}
+
+
+def test_every_open_meteo_request_gets_its_category():
+    def cat(params, url=open_meteo.BASE_URL):
+        u = httpx.URL(url)
+        return call_log.open_meteo_category(u.host, u.path, params)
+
+    club = open_meteo.request_params(47.9, 11.1, 60)
+    lake = open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.LAKE_HOURLY)
+    outlook = open_meteo.request_params(47.9, 11.1, open_meteo.OUTLOOK_HOURS, open_meteo.OUTLOOK_PAST_HOURS)
+    uv = {**{k: v for k, v in outlook.items() if k != "models"}, "hourly": "uv_index"}
+    assert cat(club) == "club-48h"
+    assert cat(lake) == "lake-views"
+    assert cat(outlook) == "outlook"
+    assert cat(uv) == "uv"
+    assert cat(open_meteo.request_params(47.9, 11.1, 60, models="ecmwf_ifs025")) == "other-models"
+    assert cat(open_meteo.daily_params(47.9, 11.1)) == "daily-mean"
+    assert cat({"daily": "temperature_2m_mean"}, open_meteo.ARCHIVE_URL) == "archive"
+    assert cat({}, open_meteo.META_URL.format(model="dwd_icon_d2")) == "model-run-check"
+
+
+@pytest.mark.parametrize("source,url,category", [
+    ("dwd", "https://maps.dwd.de/geoserver/dwd/wms?x=1", "radar"),
+    ("dwd", "https://maps.dwd.de/geoserver/dwd/ows", "warnings"),
+    ("dwd", "https://opendata.dwd.de/weather/alerts/cap/COMMUNEUNION_DWD_STAT/x.zip", "warnings"),
+    ("dwd", "https://opendata.dwd.de/weather/nwp/icon-d2/grib/09/t_2m/x.grib2.bz2", "weather-maps"),
+    ("dwd", "https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/10_minutes/x", "observations"),
+    ("copernicus", "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token", "token"),
+    ("copernicus", "https://sh.dataspace.copernicus.eu/api/v1/catalog/1.0.0/search", "picture-search"),
+    ("copernicus", "https://sh.dataspace.copernicus.eu/api/v1/process", "pictures"),
+    ("copernicus", "https://catalogue.dataspace.copernicus.eu/odata/v1/Products", "ice-search"),
+    ("copernicus", "https://download.dataspace.copernicus.eu/odata/v1/Products(1)/$value", "ice-download"),
+    ("planetary", "https://planetarycomputer.microsoft.com/api/stac/v1/search", "landsat-search"),
+    ("planetary", "https://planetarycomputer.microsoft.com/api/sas/v1/token/landsat-c2-l2", "token"),
+    ("planetary", "https://landsateuwest.blob.core.windows.net/x.tif", "landsat-download"),
+    ("gkd", "https://www.gkd.bayern.de/en/lakes/watertemperature/bayern/1/current-values/table", "water-temperature"),
+    ("gkd", "https://www.gkd.bayern.de/en/lakes/waterlevel/bayern/1/current-values/table", "water-level"),
+    ("gkd", "https://www.gkd.bayern.de/en/meteo/wind/isar/1/current-values/table", "wind"),
+    ("gkd", "https://www.gkd.bayern.de/en/meteo/air-temperature/isar/1/current-values/table", "air-temperature"),
+    ("pegelonline", "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations/x/WT/measurements.json", "water-temperature"),
+    ("pegelonline", "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations/x/W/measurements.json", "water-level"),
+    ("bafu", "https://api.existenz.ch/apiv1/hydro/latest", "water-stations"),
+    ("meteoalarm", "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland", "warnings"),
+    ("geosphere", "https://warnungen.zamg.at/wsapp/api/getWarningsForCoords", "warnings"),
+    ("rowfrogapi", "https://api.rowfrog.com/usage", "usage-read"),
+    ("cloudflare", "https://api.cloudflare.com/client/v4/graphql", "analytics"),
+])
+def test_other_services_by_address(source, url, category):
+    u = httpx.URL(url)
+    assert source_status.source_for(u.host) == source
+    assert call_log.category_for(source, u.host, u.path) == category
+
+
+def test_a_run_sends_its_lines_once_and_keeps_them_on_the_pi(net, tmp_path):
+    answers, posts = net
+    call_log.start("publish")
+
+    async def go():
+        async with httpx.AsyncClient() as client:
+            with call_log.part(True):
+                # 2 used clubs in the cold band: 16 variables, Schneeregen's 2 on a line of their own.
+                await open_meteo._get(client, open_meteo.BASE_URL, {
+                    **open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.HOURLY + ["rain", "snowfall"]),
+                    "latitude": "47.9,47.8", "longitude": "11.1,11.2"})
+            with call_log.part(False):
+                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.LAKE_HOURLY))
+
+    asyncio.run(go())
+    with httpx.Client() as client:
+        client.get("https://maps.dwd.de/geoserver/dwd/wms")
+        client.get("http://localhost:8000/v1/clubs")  # local: never counted
+    post = call_log.finish(now=NOW)
+
+    lines = by_key(post)
+    assert set(lines) == {("open-meteo", "club-48h", "used"), ("open-meteo", "sleet", "used"),
+                          ("open-meteo", "lake-views", "other"), ("dwd", "radar", "all")}
+    club = lines[("open-meteo", "club-48h", "used")]
+    assert club["requests"] == 1 and club["points"] == 2 and club["calls"] == 2.8
+    assert club["variables"] == ",".join(sorted(open_meteo.HOURLY))
+    sleet = lines[("open-meteo", "sleet", "used")]
+    assert sleet["requests"] == 0 and sleet["calls"] == 0.4 and sleet["variables"] == "rain,snowfall"
+    assert lines[("open-meteo", "lake-views", "other")]["calls"] == 1.0
+    assert lines[("dwd", "radar", "all")] == {**lines[("dwd", "radar", "all")], "requests": 1, "calls": 0, "points": 0}
+    assert posts == [post] and post["job"] == "publish" and post["day"] == "2026-11-28"
+
+    day_file = tmp_path / "state" / "call-log" / "2026-11-28.jsonl"
+    kept = [json.loads(l) for l in day_file.read_text().splitlines()]
+    assert len(kept) == 1 and kept[0]["run"] == post["run"] and kept[0]["net"] == "ok"
+    assert not (tmp_path / "state" / "call-log" / "outbox.json").exists()
+    assert call_log.finish(now=NOW) is None  # finished: nothing more to send
+
+
+def test_unsent_lines_wait_in_the_outbox_and_go_with_the_next_run(net, tmp_path):
+    answers, posts = net
+    answers["calls"] = 503
+    answers["www.gkd.bayern.de"] = httpx.ConnectError("no network")
+    (tmp_path / "services-state.json").write_text(json.dumps({"state": "down", "time": "2026-11-28T11:58:00Z"}))
+    call_log.start("publish")
+    with httpx.Client() as client, pytest.raises(httpx.ConnectError):
+        client.get("https://www.gkd.bayern.de/en/lakes/watertemperature/bayern/1/current-values/table")
+    first = call_log.finish(now=NOW)
+    gkd = by_key(first)[("gkd", "water-temperature", "all")]
+    assert gkd["failed"] == 1 and gkd["offline"] == 1
+    outbox = tmp_path / "state" / "call-log" / "outbox.json"
+    assert json.loads(outbox.read_text()) == [first] and posts == []
+
+    answers["calls"] = 200
+    call_log.start("publish")
+    with httpx.Client() as client:
+        client.get("https://api.existenz.ch/apiv1/hydro/latest")
+    second = call_log.finish(now=NOW.replace(minute=30))
+    assert [p["run"] for p in posts] == [first["run"], second["run"]]
+    assert by_key(second)[("bafu", "water-stations", "all")]["offline"] == 0  # pi-connection's state is too old now
+    assert not outbox.exists()
+    assert len((tmp_path / "state" / "call-log" / "2026-11-28.jsonl").read_text().splitlines()) == 2
+
+
+def test_without_a_key_the_lines_stay_on_the_pi(net, tmp_path, monkeypatch):
+    monkeypatch.delenv("RW_USAGE_KEY")
+    answers, posts = net
+    call_log.start("model-check")
+    with httpx.Client() as client:
+        client.get("https://api.open-meteo.com/v1/forecast", params={
+            "latitude": "47.9", "longitude": "11.1", "hourly": "wind_speed_10m,temperature_2m",
+            "models": "icon_d2,ecmwf_ifs025", "forecast_hours": "48"})
+    post = call_log.finish(now=NOW)
+    assert by_key(post)[("open-meteo", "other-models", "all")]["calls"] == 2.0  # 2 models count twice
+    assert posts == [] and not (tmp_path / "state" / "call-log" / "outbox.json").exists()
+
+
+def test_the_daily_limit_answer_gets_a_line(net):
+    answers, posts = net
+    answers["api.open-meteo.com"] = '{"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."}'
+    call_log.start("publish")
+
+    async def go():
+        async with httpx.AsyncClient() as client:
+            with pytest.raises(httpx.HTTPStatusError):
+                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params(47.9, 11.1, 60))
+
+    asyncio.run(go())
+    lines = by_key(call_log.finish(now=NOW))
+    assert lines[("open-meteo", "limit-exceeded", "all")]["requests"] == 1
+    assert lines[("open-meteo", "club-48h", "all")]["failed"] == 1
+
+
+def test_past_months_are_packed(tmp_path, monkeypatch):
+    base = tmp_path / "state" / "call-log"
+    base.mkdir(parents=True)
+    monkeypatch.setenv("CALL_LOG_ARCHIVE", str(tmp_path / "archive"))
+    (base / "2026-10-30.jsonl").write_text('{"run":"a"}\n')
+    (base / "2026-10-31.jsonl").write_text('{"run":"b"}\n')
+    (base / "2026-11-01.jsonl").write_text('{"run":"c"}\n')
+    packs = call_log.pack_months(base, date(2026, 11, 28))
+    assert packs == [tmp_path / "archive" / "2026" / "call-log-2026-10.jsonl.gz"]
+    assert gzip.decompress(packs[0].read_bytes()).decode() == '{"run":"a"}\n{"run":"b"}\n'
+    assert sorted(p.name for p in base.iterdir()) == ["2026-11-01.jsonl"]
+    # A late day file of a packed month goes into the same pack.
+    (base / "2026-10-29.jsonl").write_text('{"run":"z"}\n')
+    call_log.pack_months(base, date(2026, 11, 28))
+    assert gzip.decompress(packs[0].read_bytes()).decode().splitlines() == ['{"run":"a"}', '{"run":"b"}', '{"run":"z"}']
+
+
+def test_the_archive_sits_next_to_the_state(monkeypatch):
+    monkeypatch.delenv("CALL_LOG_ARCHIVE", raising=False)
+    assert call_log.archive_folder(Path("/home/rowfrog/data/rowfrog/state/call-log")) == Path("/home/rowfrog/data/rowfrog/archive")
+
+
+ROWS = [
+    {"day": "2026-11-27", "job": "publish", "service": "open-meteo", "category": "club-48h", "part": "used",
+     "requests": 40, "failed": 1, "offline": 0, "points": 400, "calls": 560.0, "variables": "cape,temperature_2m"},
+    {"day": "2026-11-27", "job": "publish", "service": "open-meteo", "category": "lake-views", "part": "other",
+     "requests": 80, "failed": 0, "offline": 0, "points": 4000, "calls": 4000.0, "variables": "cape"},
+    {"day": "2026-11-27", "job": "publish", "service": "dwd", "category": "radar", "part": "used",
+     "requests": 960, "failed": 2, "offline": 2, "points": 0, "calls": 0.0, "variables": ""},
+    {"day": "2026-11-26", "job": "publish", "service": "open-meteo", "category": "club-48h", "part": "used",
+     "requests": 40, "failed": 0, "offline": 0, "points": 400, "calls": 440.0, "variables": "cape,temperature_2m"},
+]
+
+
+def test_report_and_summary():
+    app = {"club-forecast": 120, "lake-view": 30, "maps": 900, "backend": 60}
+    text = call_costs.report(ROWS, date(2026, 11, 28), app)
+    assert "## Calls by category, 2026-11-27" in text
+    assert "| open-meteo | lake-views | other | publish | 4,000.0 | 80 | 0 | 4,000 | 2,000.0 | cape |" in text
+    assert "| dwd | radar | used | publish | 0.0 | 960 | 2 (2 offline) |" in text
+    assert "12% for used clubs and lakes" in text
+    assert "| maps | 900 |" in text
+    body = call_costs.summary(ROWS, date(2026, 11, 28), NOW, app)
+    assert body["day"] == "2026-11-27" and body["ok"] and body["app"] == app
+    assert body["services"][0] == {"key": "open-meteo", "calls": 4560.0, "requests": 120, "failed": 1}
+    assert body["open_meteo"]["top"][0] == {"category": "lake-views", "calls": 4000.0, "share": 0.8772}
+    assert body["open_meteo"]["used_share"] == 0.1228
+    assert call_costs.summary(None, date(2026, 11, 28), NOW)["ok"] is False
+    assert "could not be read" in call_costs.report(None, date(2026, 11, 28))
+    post = call_costs.app_post(app, date(2026, 11, 27))
+    assert post["run"] == "app-2026-11-27" and post["job"] == "app" and len(post["lines"]) == 4
+
+
+def test_app_side_from_cloudflare_analytics():
+    answer = {"data": {"viewer": {"zones": [{
+        "all": [{"count": 1100}], "v1": [{"count": 1000}], "club_forecast": [{"count": 150}],
+        "club_models": [{"count": 30}], "lake_view": [{"count": 40}], "maps": [{"count": 600}],
+        "pictures": [{"count": 20}], "status": [{"count": 10}]}]}}}
+    assert cloudflare_usage.app_kinds(answer) == {
+        "club-forecast": 120, "club-models": 30, "lake-view": 40, "maps": 600, "pictures": 20,
+        "status": 10, "other-files": 180, "backend": 100}
+    query = cloudflare_usage.app_query()
+    assert 'clientRequestPath_like: "/v1/lakes/%/view"' in query and "zoneTag: $z" in query
+    with pytest.raises(ValueError):
+        cloudflare_usage.app_kinds({"errors": [{"message": "no access"}]})
+
+
+def test_app_side_without_a_token_is_none(monkeypatch):
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    assert cloudflare_usage.app_requests(date(2026, 11, 27)) is None
+
+
+def test_report_lines_and_calls(monkeypatch):
+    monkeypatch.setenv("RW_USAGE_KEY", "secret")
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        if request.method == "GET":
+            return httpx.Response(200, json={"days": 8, "rows": ROWS})
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert usage.report_lines({"run": "r", "job": "publish", "day": "2026-11-28", "lines": []}, client)
+    assert usage.calls(8, client) == ROWS
+    assert seen == [("POST", "/calls"), ("GET", "/calls")]
