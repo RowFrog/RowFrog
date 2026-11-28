@@ -11,7 +11,7 @@ final class TapTests: XCTestCase {
     /// MRC 1880's page, as the only club, over a background picture with
     /// frosted cards, with the published forecasts (the Debug build otherwise asks the backend on the Mac).
     private func launchClubPage(_ extra: [String] = []) -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.quiet()
         app.launchArguments = [
             // MRC 1880 alone: with the demo's three clubs the pages beside it
             // made the page's accessibility tree too big to read in time on CI.
@@ -73,7 +73,7 @@ final class TapTests: XCTestCase {
     /// The first start of a new install: the safety notice, the tour with the
     /// home base picked by search, then the home base's page.
     func testFirstStartLeadsToTheHomeBasePage() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.quiet()
         app.launchArguments = [
             "-RWFreshStart", "YES", "-RWNoTips", "YES",
             "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
@@ -131,7 +131,7 @@ final class TapTests: XCTestCase {
     /// The tour fits the screen both ways (owner's pick A + C, 17 Nov 2026): Next stays in sight, and
     /// turning the device keeps the page, the search and the club picked.
     func testTourKeepsItsPageAndNextWhenTurned() {
-        let app = XCUIApplication()
+        let app = XCUIApplication.quiet()
         app.launchArguments = [
             "-RWFreshStart", "YES", "-RWSafetyAccepted", "YES", "-RWNoTips", "YES",
             "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
