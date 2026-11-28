@@ -8,7 +8,7 @@ requests the jobs make anyway.
     {"version": 1, "updated": "2026-11-21T18:00:12Z",
      "sources": {"openmeteo": {"job": "publish", "last_try": "...Z", "last_ok": "...Z",
                                "last_fail": null, "reason": "", "tries": 14, "failed": 0,
-                               "expect_min": 30, "bytes_in": 81234, "bytes_out": 5120,
+                               "retried": 0, "expect_min": 30, "bytes_in": 81234, "bytes_out": 5120,
                                "bytes_in_total": 912345678, "bytes_out_total": 40960000,
                                "bytes_since": "...Z"}, ...}}
 
@@ -17,6 +17,10 @@ requests the jobs make anyway.
 - last_fail / reason: the last run in which a request failed, and why (timeout, dns,
   tls, refused, network, http-503, http-429, firewall, ...; the most frequent one).
 - tries / failed: requests to the source in that run (counts only: no URLs, keys or clubs).
+  failed counts the requests that stayed failed. A try that failed and that a later try of
+  the same request (same method and URL) in the same run fixed counts under retried
+  instead, so a job's own retries (DWD's radar asks each reading up to 3 times) don't show
+  as outages; tries includes every try.
 - expect_min: how often the source is normally fetched (minutes), null when irregular.
 - bytes_in / bytes_out: data received from / sent to the source in that run, null when unknown.
   HTTP (httpx): the status line, headers and body as they cross the network, so compressed
@@ -113,7 +117,7 @@ ALL_CLUBS_EVERY = 360
 
 FAILING_STATUS = {401, 403, 407, 408, 429}
 # Every source entry, in this order.
-FIELDS = ("job", "last_try", "last_ok", "last_fail", "reason", "tries", "failed", "expect_min",
+FIELDS = ("job", "last_try", "last_ok", "last_fail", "reason", "tries", "failed", "retried", "expect_min",
           "bytes_in", "bytes_out", "bytes_in_total", "bytes_out_total", "bytes_since")
 
 
@@ -173,7 +177,9 @@ class Tally:
     def __init__(self) -> None:
         self.tries = 0
         self.failed = 0
+        self.retried = 0                   # failed tries a later try of the same request fixed
         self.reasons: Counter[str] = Counter()
+        self.open: dict[str, list[str]] = {}  # request -> reasons of its failed tries not fixed yet (memory only)
         self.last: datetime | None = None
         self.bytes_in: int | None = None   # this run so far; None: nothing measured
         self.bytes_out: int | None = None
@@ -190,12 +196,24 @@ class Tally:
         """The totals in the file now hold this run's bytes so far."""
         self.added_in, self.added_out = self.bytes_in or 0, self.bytes_out or 0
 
-    def add(self, ok: bool, reason: str = "", when: datetime | None = None) -> None:
+    def add(self, ok: bool, reason: str = "", when: datetime | None = None, request: str | None = None) -> None:
+        """One try. `request` names the request (method and URL), so that a later try of it
+        that succeeds turns its earlier failed tries into retried ones."""
         self.tries += 1
         self.last = when or datetime.now(timezone.utc)
         if not ok:
             self.failed += 1
-            self.reasons[reason or "error"] += 1
+            reason = reason or "error"
+            self.reasons[reason] += 1
+            if request is not None:
+                self.open.setdefault(request, []).append(reason)
+        elif request is not None and request in self.open:
+            for old in self.open.pop(request):
+                self.failed -= 1
+                self.retried += 1
+                self.reasons[old] -= 1
+                if self.reasons[old] <= 0:
+                    del self.reasons[old]
 
     def reject(self, reason: str) -> None:
         """A request already counted as answered turned out to be a refusal (GKD's 200 "Request Rejected" page)."""
@@ -251,6 +269,7 @@ def merge(old: dict | None, job: str, tallies: dict[str, Tally], now: datetime,
             entry["reason"] = tally.reason
         entry["tries"] = tally.tries
         entry["failed"] = tally.failed
+        entry["retried"] = tally.retried
         minutes = (expect or {}).get(key, EXPECT.get(job, {}).get(key))
         if isinstance(old_min, int) and (minutes is None or old_min < minutes) and old_try is not None \
                 and (now - old_try).total_seconds() < 1.5 * 60 * old_min:
@@ -315,11 +334,11 @@ class Recorder:
         self.lock = threading.Lock()
         self.pid = os.getpid()  # worker processes (fork) never write
 
-    def note(self, source: str | None, ok: bool, reason: str = "") -> None:
+    def note(self, source: str | None, ok: bool, reason: str = "", request: str | None = None) -> None:
         if source is None:
             return
         with self.lock:
-            self.tallies.setdefault(source, Tally()).add(ok, reason)
+            self.tallies.setdefault(source, Tally()).add(ok, reason, request=request)
 
     def add_bytes(self, source: str | None, received: int | None = None, sent: int | None = None) -> None:
         if source is None:
@@ -435,12 +454,13 @@ def _hook_httpx() -> None:
                 print(f"  request listener: {e!r}", file=sys.stderr)
         if RECORDER is None:
             return
+        name = f"{request.method} {request.url}"  # kept in memory only, never written
         if error is not None:
-            RECORDER.note(source, False, reason_for_error(error))
+            RECORDER.note(source, False, reason_for_error(error), name)
         elif status_failed(response.status_code):
-            RECORDER.note(source, False, reason_for_status(response.status_code))
+            RECORDER.note(source, False, reason_for_status(response.status_code), name)
         else:
-            RECORDER.note(source, True)
+            RECORDER.note(source, True, request=name)
         RECORDER.add_bytes(source, None if response is None else _head_bytes(response), _request_bytes(request))
         if response is not None:
             try:
