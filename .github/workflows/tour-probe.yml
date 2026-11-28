@@ -48,7 +48,10 @@ jobs:
           # Per process: name and CPU time, highest first.
           awk '/^Process: /{p=$0} /^CPU Time:/{print $3, p}' "$RUNNER_TEMP/spindump.txt" | sort -rn | head -25
           echo "===== SPINDUMP RowFrog main thread"
-          awk '/^Process: +RowFrog /{on=1} on&&/^Process: /&&!/RowFrog /{exit} on' "$RUNNER_TEMP/spindump.txt" | cut -c1-220 | head -250
+          # Every RowFrog process, all its threads, only frames with 15+ samples that have a name.
+          awk '/^Process: /{on=($0 ~ /^Process: +RowFrog /)} on' "$RUNNER_TEMP/spindump.txt" \
+            | awk '/^Process:|^ *Thread |^End time|^Num samples|^CPU Time|^Time Since/{print; next}
+                   {c=$1; sub(/^\*/,"",c)} c+0>=15 && !/^ *\*?[0-9]+ +\?\?\? /' | cut -c1-240 | head -900
           echo "### Probe" >> "$GITHUB_STEP_SUMMARY"
           grep "PROBE" probe.log | sed 's/^.*PROBE /- /' >> "$GITHUB_STEP_SUMMARY"
           exit $status
