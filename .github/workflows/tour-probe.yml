@@ -35,6 +35,11 @@ jobs:
           ( for i in $(seq 1 120); do pgrep -x RowFrog >/dev/null && break; sleep 1; done
             sudo spindump -notarget 150 10 -file "$RUNNER_TEMP/spindump.txt" -noProcessingWhileSampling >/dev/null 2>&1 ) &
           SAMPLER=$!
+          # Where the app's output goes (the spindump shows it waiting in writev) and its environment.
+          ( for i in $(seq 1 120); do P=$(pgrep -x RowFrog | head -1); [ -n "$P" ] && break; sleep 1; done
+            sleep 3
+            { echo "pid $P"; sudo lsof -p "$P" -a -d 0-9 2>&1; echo "--- character devices"; sudo lsof -p "$P" 2>&1 | awk '$5=="CHR"';
+              echo "--- environment"; sudo ps eww -p "$P" -o command= | tr ' ' '\n' | grep -E "^(OS_ACTIVITY|IDE_|NSUnbuffered|DYLD_|XCTest|CFLOG|LOG_)" ; } > "$RUNNER_TEMP/fds.txt" 2>&1 ) &
           set +e
           xcodebuild test-without-building -project RowFrog.xcodeproj -scheme RowFrog -destination "id=$DEVICE" \
             -only-testing:RowFrogUITests/TourKeyboardProbe/testSearchGetsTheKeyboard \
@@ -42,6 +47,8 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/probe.xcresult" 2>&1 | tee probe.log
           status=${PIPESTATUS[0]}
           wait $SAMPLER || true
+          echo "===== APP OUTPUT FILES"
+          cat "$RUNNER_TEMP/fds.txt" || true
           echo "===== SPINDUMP heaviest processes"
           sudo chmod a+r "$RUNNER_TEMP/spindump.txt" || true
           grep -E "^Process: |^  *Num samples:|^Footprint|^Time Awake|^Duration:" "$RUNNER_TEMP/spindump.txt" | head -5
