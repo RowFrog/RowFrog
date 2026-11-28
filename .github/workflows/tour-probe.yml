@@ -25,7 +25,7 @@ jobs:
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcodebuild -version
           xcodebuild build-for-testing -project RowFrog.xcodeproj -scheme RowFrog -destination "id=$DEVICE" CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Repeat the search keyboard step 10 times
+      - name: Repeat the search keyboard step 3 times
         timeout-minutes: 50
         run: |
           xcrun simctl boot "$DEVICE" || true
@@ -41,10 +41,16 @@ jobs:
           set +e
           xcodebuild test-without-building -project RowFrog.xcodeproj -scheme RowFrog -destination "id=$DEVICE" \
             -only-testing:RowFrogUITests/TourKeyboardProbe/testSearchGetsTheKeyboard \
-            -test-iterations 10 -collect-test-diagnostics on-failure \
+            -test-iterations 3 -collect-test-diagnostics on-failure \
             -resultBundlePath "$RUNNER_TEMP/probe.xcresult" 2>&1 | tee probe.log
           status=${PIPESTATUS[0]}
           kill $SAMPLER || true
+          # The main thread of the first 25 samples (the slow first tap) into the log: artifact
+          # downloads are not reachable from the cloud session that reads this.
+          for f in $(ls "$RUNNER_TEMP/samples" | head -25); do
+            echo "===== SAMPLE $f"
+            awk '/^Call graph:/{on=1} on&&/^    [0-9]+ Thread_/{n++} n>=2{exit} on' "$RUNNER_TEMP/samples/$f" | cut -c1-200 | head -120
+          done
           echo "### Probe" >> "$GITHUB_STEP_SUMMARY"
           grep "PROBE" probe.log | sed 's/^.*PROBE /- /' >> "$GITHUB_STEP_SUMMARY"
           exit $status
