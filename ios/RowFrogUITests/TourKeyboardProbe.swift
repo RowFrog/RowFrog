@@ -13,6 +13,10 @@ final class TourKeyboardProbe: XCTestCase {
             "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
             "-RWLanguage", "en", "-RWTutorialPage", "1",
         ]
+        // Probe 7: do not mirror the app's log to the terminal (probe 6: stdout/stderr = /dev/ttys001,
+        // OS_ACTIVITY_DT_MODE=YES, main thread waiting in writev).
+        app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
+        app.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
         app.launch()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let no = springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
