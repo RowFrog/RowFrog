@@ -523,28 +523,47 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
     stale = [
         c for c in clubs if due(state.clubs.get(c.id, (None,))[0], now, WEATHER_HOURS["used"] if c.id in used else other)
     ]
+    points = 0
     if stale:
         # Clubs in the cold band also get rain and snowfall, for Schneeregen (sleet.py); the others cost nothing extra.
-        cold = [c for c in stale if sleet.in_cold_band(state.clubs.get(c.id, (None, None))[1], now)]
-        warm = [c for c in stale if c not in cold]
-        # Used and other clubs in batches of their own, so the call log can tell their costs apart
-        # (decision 0069); Open-Meteo counts per point, so the calls stay the same.
-        groups = [(g, hourly, in_use) for g, hourly in ((cold, open_meteo.HOURLY + sleet.HOURLY), (warm, open_meteo.HOURLY))
-                  for in_use in (True, False)]
-        groups = [([c for c in g if (c.id in used) == in_use], hourly, in_use) for g, hourly, in_use in groups]
-        stale = [c for g, _, _ in groups for c in g]
-        forecasts: list[list | None] = []
+        def cold_(c: locations.Club) -> bool:
+            return sleet.in_cold_band(state.clubs.get(c.id, (None, None))[1], now)
+
+        # Clubs that share a launch point share one forecast: each point is asked once, and a club
+        # that is not due yet comes along with a due one at its point (same cold band), for free.
+        def spot(c: locations.Club) -> tuple[float, float, bool]:
+            return (c.launch_point.lat, c.launch_point.lon, cold_(c))
+
+        at: dict[tuple[float, float, bool], list[locations.Club]] = {}
+        for c in clubs:
+            at.setdefault(spot(c), []).append(c)
+        due_spots = list(dict.fromkeys(spot(c) for c in stale))
+        riders = {c.id for s in due_spots for c in at[s]} - {c.id for c in stale}
+        # Used and other points in batches of their own, so the call log can tell their costs apart
+        # (decision 0069); a point counts as used when any club there is used.
+        groups = []
+        for cold in (True, False):
+            for in_use in (True, False):
+                group = [s for s in due_spots if s[2] == cold and any(c.id in used for c in at[s]) == in_use]
+                groups.append((group, open_meteo.HOURLY + sleet.HOURLY if cold else open_meteo.HOURLY, in_use))
+        forecasts: dict[tuple[float, float, bool], list | None] = {}
         problems: list[str] = []
         for group, hourly, in_use in groups:
             if group:
                 with call_log.part(in_use):
-                    loaded, trouble = asyncio.run(_batched([(c.launch_point.lat, c.launch_point.lon) for c in group], hourly))
-                forecasts += loaded
+                    loaded, trouble = asyncio.run(_batched([(s[0], s[1]) for s in group], hourly))
+                forecasts.update(zip(group, loaded))
                 problems += trouble
-        count_sleet(cold, FETCH_HOURS)
+        points = len(due_spots)
+        count_sleet([at[s][0] for s in due_spots if s[2]], FETCH_HOURS)
+        RUN.sleet_clubs.update(c.id for s in due_spots if s[2] for c in at[s])
         for line in problems:
             print("  weather", line)
-        for club, weather in zip(stale, forecasts):
+        if riders:
+            print(f"  club weather: {len(riders)} not yet due came along with a club at the same launch point")
+        stale = [c for s in due_spots for c in at[s]]
+        for club in stale:
+            weather = forecasts.get(spot(club))
             if weather is not None:
                 state.clubs[club.id] = (now, weather)
                 # Which model run this is, for the app's "Forecast from" line (unknown when Open-Meteo was not asked).
@@ -555,7 +574,7 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
                     state.club_runs.pop(club.id, None)
     fresh = {c.id for c in stale if state.clubs.get(c.id, (None,))[0] == now}
     ids = [c.id for c in clubs]
-    print(weather_line("club", [c.id for c in stale], fresh, len(stale), state.clubs, ids))
+    print(weather_line("club", [c.id for c in stale], fresh, points, state.clubs, ids))
     for i in ids:
         RUN.clubs[i] = "fresh" if i in fresh else "kept" if i in state.clubs else "none"
     for club in clubs:

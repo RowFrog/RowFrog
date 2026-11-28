@@ -631,7 +631,7 @@ def test_weather_lines_say_what_was_due_fresh_failed_kept_and_missing(monkeypatc
 
     from rowfrog import api
 
-    clubs = [SimpleNamespace(id=i, launch_point=SimpleNamespace(lat=47.9, lon=11.3)) for i in ("a", "b", "c", "d")]
+    clubs = [SimpleNamespace(id=i, launch_point=SimpleNamespace(lat=47.9 + n / 10, lon=11.3)) for n, i in enumerate("abcd")]
     state = publish.State(None)
     now = utc(23, 14, 0)  # the 09 UTC run has been there since 11:30
     state.clubs = {"b": (utc(23, 2), []), "c": (utc(22, 23), []), "d": (utc(23, 13), [])}
@@ -645,6 +645,39 @@ def test_weather_lines_say_what_was_due_fresh_failed_kept_and_missing(monkeypatc
     publish.club_weather(state, clubs, used={"a", "b", "c", "d"}, with_usage=True, now=now)
     out = capsys.readouterr().out
     assert "club weather: 3 due, 1 loaded fresh (3 points), 2 failed, 3 kept from earlier (oldest 22 Oct 23:00 UTC), 0 with none" in out
+    for i in "abcd":
+        api.prepared.weather.pop(i, None)
+
+
+def test_clubs_at_one_launch_point_share_one_forecast(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from rowfrog import api
+
+    def club(i, lat):
+        return SimpleNamespace(id=i, launch_point=SimpleNamespace(lat=lat, lon=11.3))
+
+    # a and b share a point; c (not due) shares it too and comes along; d has a point of its own.
+    clubs = [club("a", 47.9), club("b", 47.9), club("c", 47.9), club("d", 48.0)]
+    state = publish.State(None)
+    now = utc(23, 14, 0)
+    state.clubs = {"c": (utc(23, 13), [])}
+    asked = []
+
+    async def fetch(points, hourly):
+        asked.append(list(points))
+        return [[("forecast", p)] for p in points], []
+
+    monkeypatch.setattr(publish, "_batched", fetch)
+    monkeypatch.setattr(publish, "RUN", publish.RunCounts())
+    # Only d is used, so its point goes in the used batch, the shared point in the other one.
+    publish.club_weather(state, clubs, used={"d"}, with_usage=True, now=now)
+    out = capsys.readouterr().out
+    assert asked == [[(48.0, 11.3)], [(47.9, 11.3)]]
+    assert state.clubs["a"][1] == state.clubs["b"][1] == state.clubs["c"][1] == [("forecast", (47.9, 11.3))]
+    assert state.clubs["c"][0] == now
+    assert "4 due, 4 loaded fresh (2 points)" in out
+    assert "1 not yet due came along" in out
     for i in "abcd":
         api.prepared.weather.pop(i, None)
 
