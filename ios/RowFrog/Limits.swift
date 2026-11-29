@@ -235,7 +235,7 @@ enum RowingLimit: String, CaseIterable, Identifiable {
 }
 
 /// The limits for one boat: the app's for its type, with the user's own changes.
-struct RowingLimits: Equatable {
+struct RowingLimits: Hashable {
     var boat: Boat = .small
     var custom: [RowingLimit: Double] = [:]
     /// Taken off the app's wind and gust limits in cold water; the user's own stay.
