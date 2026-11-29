@@ -1,7 +1,10 @@
 #!/bin/bash
-# Refreshes inbox/main.bundle once a push or fetch has moved refs/remotes/pi/main or
-# refs/remotes/origin/main (GitHub, since 29 Nov 2026). Never fails the git command.
+# Refreshes inbox/main.bundle once a push or fetch has moved main's upstream (the remote main
+# it follows: refs/remotes/origin/main today, refs/remotes/pi/main while GitHub is out of reach;
+# owner, 29 Nov 2026). Never fails the git command.
 [ "$1" = committed ] || exit 0
-grep -qE ' refs/remotes/(pi|origin)/main$' || exit 0
+up=$(git rev-parse -q --symbolic-full-name 'main@{upstream}' 2>/dev/null) || exit 0
+[ -n "$up" ] || exit 0
+grep -qF " $up" || exit 0
 "$(git rev-parse --path-format=absolute --git-common-dir)/hooks/write-main-bundle" >/dev/null 2>&1 &
 exit 0
