@@ -93,3 +93,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 75 | 2026-11-29 | [Costs data kept 25 months; periods, comparison, filters and limits over time](0075-costs-retention-periods-filters.md) |
 | 76 | 2026-11-29 | [What each club and lake costs, per UTC day](0076-costs-per-club-and-lake.md) |
 | 77 | 2026-11-29 | [Limits kept under 70 %, Open-Meteo also by any 60 minutes and 24 hours, R2 by its billing period](0077-limit-margin-windows-r2-period.md) |
+| 78 | 2026-11-29 | [The Worker tags /v1 files with R2's own tag](0078-r2-tag-for-v1-files.md) |
