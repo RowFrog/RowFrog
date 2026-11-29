@@ -6,8 +6,9 @@ waited for DWD's warnings on its own. With this rule a run that meets an outage
 builds from the data it kept and ends in a minute or two. Agreed with the owner in the
 outage doc (27-29 Nov 2026):
 
-1. Connect timeout CONNECT_TIMEOUT (3 s) on every outside request; a European host
-   normally connects in under 0.1 s from the Pi. Read timeouts stay as each source
+1. Connect timeout CONNECT_TIMEOUT (10 s) on every outside request; a European host
+   normally connects in under 0.1 s from the Pi, but DWD's map server took over 3 s
+   at the start of the 29 Nov 10:00 UTC all-clubs radar burst (a false alarm at 3 s). Read timeouts stay as each source
    sets them, until the timing logs give each source's slowest normal answer.
 2. A source is down after DOWN_AFTER_CONNECT failed connects or DNS failures in a row,
    or DOWN_AFTER_TIMEOUT timeouts or 5xx answers in a row. A 4xx or 429 never counts.
@@ -42,8 +43,8 @@ from pathlib import Path
 
 import httpx
 
-CONNECT_TIMEOUT = 3.0
-DOWN_AFTER_CONNECT = 2
+CONNECT_TIMEOUT = 10.0  # was 3 s until 29 Nov 2026: DWD's slow connects in a radar burst counted as down
+DOWN_AFTER_CONNECT = 3  # was 2
 DOWN_AFTER_TIMEOUT = 3
 TEST_AFTER = (30.0, 60.0, 120.0)
 RETRY_AFTER = 0.5

@@ -28,18 +28,19 @@ def guard(**kw):
     return outage.Guard(checker=lambda: (True, "router ok, DNS ok, tcp ok"), **kw)
 
 
-def test_connect_timeout_is_capped_at_3_s(clock):
+def test_connect_timeout_is_capped_at_10_s(clock):
     g = guard()
     r = httpx.Request("GET", "https://maps.dwd.de/x", extensions={"timeout": {"connect": 30, "read": 30, "write": 30, "pool": 30}})
     g.before("dwd", r)
-    assert r.extensions["timeout"]["connect"] == 3.0
+    assert r.extensions["timeout"]["connect"] == 10.0
     assert r.extensions["timeout"]["read"] == 30
 
 
-def test_down_after_two_failed_connects_and_test_calls_after_30_60_120_s(clock):
+def test_down_after_three_failed_connects_and_test_calls_after_30_60_120_s(clock):
     g = guard()
-    g.after("dwd", req(), None, httpx.ConnectError("no"))
-    g.before("dwd", req())  # one failure: still sent
+    for _ in range(2):  # 29 Nov 2026: two slow connects in DWD's radar burst were a false alarm
+        g.after("dwd", req(), None, httpx.ConnectError("no"))
+        g.before("dwd", req())  # still sent
     g.after("dwd", req(), None, httpx.ConnectError("no"))
     with pytest.raises(outage.SourceDown):
         g.before("dwd", req())
@@ -57,7 +58,7 @@ def test_down_after_two_failed_connects_and_test_calls_after_30_60_120_s(clock):
     g.before("dwd", req())
     g.after("dwd", req(), ok(), None)
     g.before("dwd", req())  # up again
-    assert "dwd down" in g.line() and "2 failed connects" in g.line() and "5 test calls" in g.line()
+    assert "dwd down" in g.line() and "3 failed connects" in g.line() and "5 test calls" in g.line()
 
 
 def test_three_timeouts_or_5xx_take_a_source_down_but_4xx_and_429_never(clock):
@@ -181,11 +182,11 @@ def test_the_request_hook_skips_a_down_source_without_sending(monkeypatch):
     seen = []
     monkeypatch.setattr(source_status, "TIMERS", [lambda *a: seen.append(a[3])])
     with httpx.Client() as client:
-        for _ in range(2):
+        for _ in range(3):
             with pytest.raises(httpx.ConnectError) as e:
                 client.get(f"http://127.0.0.1:{port}/x")
             assert not isinstance(e.value, outage.SourceDown)
         with pytest.raises(outage.SourceDown):
             client.get(f"http://127.0.0.1:{port}/x")
-    assert len(seen) == 2  # the third was never sent
+    assert len(seen) == 3  # the fourth was never sent
     assert isinstance(outage.SourceDown("x"), httpx.ConnectError)  # callers handle it as a failed connect

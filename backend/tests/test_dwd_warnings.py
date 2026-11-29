@@ -275,6 +275,38 @@ def test_last_good_check_is_not_kept_for_ever(monkeypatch):
     assert body["warnings"]["status"] == "unavailable"
 
 
+def test_a_club_checked_every_6_h_keeps_its_last_check_until_an_hour_past_the_next(monkeypatch):
+    """29 Nov 2026 10:00 UTC: a failed DWD check in an all-clubs run left 606 clubs without warnings,
+    their last check being 6 h old; a club checked every 6 h now keeps it up to 7 h."""
+    from datetime import timedelta
+
+    _fake_weather(monkeypatch)
+    monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
+    monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(503)))
+    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)  # the test's "now"
+    block = {"status": "ok", "lakeArea": None, "items": [], "local": {}}
+    for age, every, status in ((6, 6, "ok"), (7.5, 6, "unavailable"), (6, 0.5, "unavailable"), (9, 12, "unavailable")):
+        api.prepared.last_warnings["mrc-1880"] = (now - timedelta(hours=age), block, [], timedelta(hours=every))
+        _reset()
+        body = TestClient(api.app).get("/clubs/mrc-1880/forecast").json()
+        _reset()
+        assert body["warnings"]["status"] == status, (age, every)
+
+
+def test_a_new_check_keeps_the_time_since_the_one_before(monkeypatch):
+    from datetime import timedelta
+
+    _fake_weather(monkeypatch)
+    monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(200, json={"features": []})))
+    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    api.prepared.last_warnings["mrc-1880"] = (now - timedelta(hours=6), {"status": "ok", "items": []}, [])
+    _reset()
+    TestClient(api.app).get("/clubs/mrc-1880/forecast")
+    _reset()
+    kept = api.prepared.last_warnings["mrc-1880"]
+    assert len(kept) == 4 and kept[3] == kept[0] - (now - timedelta(hours=6))
+
+
 def test_geoserver_error_report_is_asked_again(monkeypatch):
     """GeoServer can answer 200 with an XML error report; that is asked again, not taken as a failure."""
     monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
