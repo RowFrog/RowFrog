@@ -1926,12 +1926,15 @@ def publish(args, now: datetime, state: "State") -> int:
     sleet_calls = round(RUN.sleet_calls, 1)
     calls = round(open_meteo.calls_counted - RUN.sleet_calls, 1)
     copernicus = sentinel2.requests_made + lake_ice_satellite.requests_made
+    # Processing units: only Sentinel Hub (sentinel2) spends them; lake_ice_satellite downloads files.
+    copernicus_units = round(sentinel2.units_spent, 2)
     print(sleet_line())
-    print(f"Open-Meteo calls: {calls} + {sleet_calls} for Schneeregen, Copernicus requests: {copernicus}")
+    print(f"Open-Meteo calls: {calls} + {sleet_calls} for Schneeregen, Copernicus requests: {copernicus}, units: {copernicus_units}")
     if usage:
         usage.report_calls("open-meteo", calls, "publish")
         usage.report_calls("open-meteo", sleet_calls, "sleet")
         usage.report_calls("copernicus", copernicus, "publish")
+        usage.report_calls("copernicus-units", copernicus_units, "publish")
     for line in failed:
         print("  failed", line)
     # Fail the run only when nothing could be written, so one flaky club does not raise alarms.
