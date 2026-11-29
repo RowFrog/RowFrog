@@ -30,7 +30,7 @@ import { suggestRow, openSuggestLaunchPoint } from "./suggest.js";
 import { osmPlaceCard } from "./osmplace.js";
 import { currentTile, currentBody } from "./river.js";
 import { isLowered, waterLevelTile, waterLevelBody } from "./lakelevel.js";
-import { satelliteCard } from "./satellite.js";
+import { satelliteCard, forgetPasses } from "./satellite.js";
 import { renderAddPlace } from "./addplace.js";
 import { isOwn } from "./ownplace.js";
 import { loadCountries, inCountry, countryChips, resultRow, wireResults, renderCountries, renderCountry, renderWater } from "./countries.js";
@@ -678,7 +678,8 @@ function keepAboveKeyboard(bar) {
 /** Counts club page renders, so the radar of a page left behind stops refreshing. */
 let clubRenders = 0;
 
-async function renderClub(id) {
+/** A club's page; `fresh` asks the server even for a forecast loaded a moment ago ("Try again"). */
+async function renderClub(id, fresh = false) {
   let shown = ++clubRenders;
   setPageClub(id);
   noteShown(id, store.clubs.map((c) => c.id));
@@ -717,11 +718,16 @@ async function renderClub(id) {
   };
   // Screenshots (?stayLoading): the stand-in cards of a first visit stay.
   if (stayLoading()) return;
-  const pending = loadForecast(id, true).catch(() => {});
+  // As LocationPageView's .task in the app: a forecast this visit loaded in the last 5 minutes (the list's row,
+  // the page before) is not asked for again, and one on its way is waited for (app #723, 29 Nov 2026).
+  const pending = loadForecast(id, fresh).catch(() => {});
+  const before = forecasts.get(id);
   // The kept forecast is drawn in the same task as the frame above, so the browser never paints the stand-ins.
-  if (forecasts.get(id)?.value) draw();
+  if (before?.value) draw();
   await pending;
   if (shown !== clubRenders) return;
+  // Nothing new came (no download was needed): the page as drawn stays, without drawing its cards twice.
+  if (before?.value && forecasts.get(id) === before) return;
   // Drawn again with what came (or the kept one with the reason); the first drawing's radar stops.
   if (forecasts.get(id)?.value && root.querySelector("main.club .card.now")) shown = ++clubRenders;
   draw();
@@ -768,7 +774,7 @@ function drawClubPage(id, club, saved, name, isHome, alive) {
     root.querySelector(".club-head .loading-line")?.remove();
     root.querySelector(".loading").outerHTML = `<section class="card loading"><p><strong>${icon("cloud-off")} ${h(t("No forecast"))}</strong>: ${h(failure[0])}</p>
       <p class="small sub">${h(failure[1])}</p><button class="primary" id="retry">${h(t("Try again"))}</button></section>`;
-    root.querySelector("#retry").addEventListener("click", () => renderClub(id));
+    root.querySelector("#retry").addEventListener("click", () => renderClub(id, true));
     return;
   }
   const forecast = forBoat(raw);
@@ -827,6 +833,7 @@ function drawClubPage(id, club, saved, name, isHome, alive) {
   followRadar(club?.launchPoint, () => alive() && root.querySelector("main.club") != null, () => showRadar(club, forecast, hour));
   const satelliteBox = root.querySelector("#satellite");
   if (forecast.lakeId && satelliteBox) satelliteCard(satelliteBox, forecast.lakeId, id, balanceCards);
+  followWarningLine(forecast, club, alive);
   if (showWarnings) followWarningsClock(() => warningsCard(forecast.warnings, club, warningsCheckedAt(warnings, forecast), isEarlierCheck(warnings, forecast)), alive);
   // A Home Screen menu item for the lake view or the radar opens it over the page, once (openQuick).
   if (quickReady && quickPart?.id === id) {
@@ -1391,6 +1398,9 @@ function refreshOnReturn() {
   const lakeId = shown ? forecasts.get(shown)?.value?.lakeId : null;
   if (!first.length) return reloadOthers(shown, true);
   if (lakeId) forgetView(lakeId);
+  // The lake's passes (or, by a river, the club's square) are asked for again with it.
+  if (lakeId) forgetPasses(lakeId);
+  if (shown) forgetPasses(`club-${shown}`);
   Promise.resolve(route(false)).finally(() => reloadOthers(shown, true));
 }
 
@@ -1507,7 +1517,7 @@ function forecastLines(club, forecast, status) {
 function wireClubPage(id, club, raw, forecast) {
   wireLaunchOpen(club);
   root.querySelector("#failed")?.addEventListener("click", (e) => openSheet(t("Could not update"), `<p>${h(e.currentTarget.dataset.why)}</p>
-    <button class="primary wide" id="retry">${h(t("Try again"))}</button>`, (sheet) => sheet.querySelector("#retry").addEventListener("click", () => { sheet.close(); renderClub(id); })));
+    <button class="primary wide" id="retry">${h(t("Try again"))}</button>`, (sheet) => sheet.querySelector("#retry").addEventListener("click", () => { sheet.close(); renderClub(id, true); })));
   root.querySelector("#arrange").addEventListener("click", () => openArrange(club ?? { id }, () => renderClub(id)));
   root.querySelector("#updates")?.addEventListener("click", () => openSheet(t("Updates"), updateCyclesBody(forecast, forecasts.get(club?.id ?? id)?.loadedAt)));
   root.querySelector(".hourly-card .fold")?.addEventListener("click", (e) => foldHourly(e.currentTarget));
@@ -1520,9 +1530,7 @@ function wireClubPage(id, club, raw, forecast) {
     const part = b.dataset.legend;
     openSheet({ lights: t("Rowing light"), conditions: t("Weather symbols"), hourly: t("The columns") }[part], legendBody(part));
   }));
-  root.querySelector("#no-warning")?.addEventListener("click", () => {
-    openSheet(t("Official warnings"), warningsBody(forecast.warnings, club, warningsCheckedAt(forecast.warnings, forecast), true));
-  });
+  wireWarningLine(forecast, club);
   root.querySelectorAll("[data-tile]").forEach((b) => b.addEventListener("click", () => {
     location.hash = `#/club/${encodeURIComponent(id)}/value/${b.dataset.tile}`;
   }));
@@ -1678,9 +1686,7 @@ function nowCard(forecast, hour, { stale = false, at = null, radar = null, radar
       ${steadier ? `<li class="tint">${icon("rower")}<span>${h(steadier.light === "green"
         ? t("A steadier boat helps: %@ would be green now.", boatTitle(steadier.boat))
         : t("A steadier boat helps: %@ would only need care now.", boatTitle(steadier.boat)))}</span></li>` : ""}
-      ${!at && warnings?.status === "ok" && localChecked(warnings) && !currentWarnings(warnings).items?.length ? `<li><button class="no-warning" id="no-warning"><span class="green">${filledIcon("shield-check")} ${h(t("No official warning"))}</span>
-        <span class="checked"><span class="sub">· ${h(t("checked"))}</span> <span class="tint">${icon("info")}</span></span></button></li>` : ""}
-      ${!at && warnings?.status === "ok" ? laterWarningLine(warningHeadline(warnings)) : ""}
+      ${at ? "" : warningLines(warnings)}
     </ul>
     ${adviceOnly()}
     <hr>
@@ -1836,6 +1842,49 @@ function rainCell(d, cause = null) {
  * the light and the warnings card tell the same story. Counting warnings in force
  * are reasons already. Tapping it opens the warnings.
  */
+function wireWarningLine(forecast, club) {
+  root.querySelector("#no-warning")?.addEventListener("click", () => {
+    openSheet(t("Official warnings"), warningsBody(forecast.warnings, club, warningsCheckedAt(forecast.warnings, forecast), true));
+  });
+}
+
+let warningLineTick = null;
+/**
+ * The top tile's DWD line worked out again on every minute while the page stays open, so a warning that
+ * ended or began shows as in the app, whose line reads the clock each time it is drawn. Before, only a
+ * new drawing of the page did that (one came by chance with the second forecast download of a start).
+ */
+function followWarningLine(forecast, club, alive) {
+  clearTimeout(warningLineTick);
+  let last = warningLines(forecast.warnings);
+  const tick = () => {
+    const list = root.querySelector("main.club .card.now ul.reasons");
+    if (!alive() || !list) return void (warningLineTick = null);
+    const html = warningLines(forecast.warnings);
+    if (html !== last) {
+      last = html;
+      list.querySelectorAll(":scope > li.warn-line").forEach((li) => li.remove());
+      list.insertAdjacentHTML("beforeend", html);
+      wireWarningLine(forecast, club);
+      watchFitLines(list);
+      balanceCards();
+    }
+    warningLineTick = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+  };
+  warningLineTick = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+}
+
+/**
+ * The top tile's last line about DWD: "No official warning · checked", or a warning for later or one that
+ * only informs (laterWarningLine). Worked out with the clock, as the app's warningsLine at .now.
+ */
+function warningLines(warnings) {
+  if (warnings?.status !== "ok") return "";
+  return `${localChecked(warnings) && !currentWarnings(warnings).items?.length ? `<li class="warn-line"><button class="no-warning" id="no-warning"><span class="green">${filledIcon("shield-check")} ${h(t("No official warning"))}</span>
+        <span class="checked"><span class="sub">· ${h(t("checked"))}</span> <span class="tint">${icon("info")}</span></span></button></li>` : ""}
+      ${laterWarningLine(warningHeadline(warnings))}`;
+}
+
 function laterWarningLine(headline) {
   if (!headline || headline.urgency === "now") return "";
   const { warning, urgency } = headline;
@@ -1845,7 +1894,7 @@ function laterWarningLine(headline) {
   const text = warningInfoOnly(warning)
     ? `<span class="fit-line" data-short="${h(t("%@ · info only", warningLine(warning, new Date(), true)))}">${h(t("%@ · info only", warningLine(warning)))}</span>`
     : `<span>${h(warningLine(warning))}</span>`;
-  return `<li><button class="no-warning ${soon ? "orange" : "sub"}" id="no-warning" aria-description="${h(t("Opens the warnings"))}">${icon(soon ? "triangle-alert" : "info")}${text}</button></li>`;
+  return `<li class="warn-line"><button class="no-warning ${soon ? "orange" : "sub"}" id="no-warning" aria-description="${h(t("Opens the warnings"))}">${icon(soon ? "triangle-alert" : "info")}${text}</button></li>`;
 }
 
 /** When the warnings were checked: earlier than the forecast file when the last check failed and the

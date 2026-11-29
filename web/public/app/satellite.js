@@ -41,9 +41,29 @@ function switchLayer(id) {
   for (const f of redraws) f();
 }
 
-/** The lake's pictures and its lake view (for the layers), loaded once per page. */
+/**
+ * Each lake's list of passes, kept for half an hour as the app's SatelliteStore keeps it for the run:
+ * the club page draws its cards twice (kept forecast, then the new one), and each drawing asked again
+ * (web profile after app #723, 29 Nov 2026). Cards asking at once share one download. A lake without
+ * pictures (404, rivers: the club's square is asked for then) stays known as such; another failure is
+ * forgotten, so the next drawing tries again.
+ */
+const metas = new Map();
+function loadMeta(lakeId) {
+  const kept = metas.get(lakeId);
+  if (kept && Date.now() - kept.at < 30 * 60 * 1000) return kept.meta;
+  const meta = getJSON(`lakes/${encodeURIComponent(lakeId)}/satellite`);
+  metas.set(lakeId, { at: Date.now(), meta });
+  meta.catch((error) => error?.status !== 404 && metas.get(lakeId)?.meta === meta && metas.delete(lakeId));
+  return meta;
+}
+
+/** Coming back renews a lake's passes with its lake view (refreshOnReturn, SatelliteStore.refresh). */
+export const forgetPasses = (id) => metas.delete(id);
+
+/** The lake's pictures and its lake view (for the layers). */
 async function loadLake(lakeId) {
-  const meta = await getJSON(`lakes/${encodeURIComponent(lakeId)}/satellite`);
+  const meta = await loadMeta(lakeId);
   const view = lakeId.startsWith("club-") ? null : await viewForMap(lakeId).catch(() => null);
   return { lakeId, meta, view, kinds: pictureKinds(meta) };
 }
