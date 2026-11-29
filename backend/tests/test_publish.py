@@ -593,8 +593,10 @@ def test_a_failed_upload_is_left_to_the_copy_after_the_run(tmp_path, capsys):
     up = publish.Uploader(tmp_path, f"{sys.executable} -c 'raise SystemExit(2)' {{files}}", every=60)
     up.add(tmp_path / "clubs" / "a" / "forecast")
     up.close()
-    assert "upload of 1 files failed (exit 2)" in capsys.readouterr().out
-    assert up.sent == 0
+    out = capsys.readouterr().out
+    assert "upload of 1 files failed (exit 2): clubs/a/forecast; the copy after the run sends them" in out
+    assert "Uploaded 0 files while the run went on, in 0 batches; 1 failed, left to the copy after the run" in out
+    assert up.sent == 0 and up.failed == ["clubs/a/forecast"]
 
 
 def test_no_upload_without_the_setting_or_without_a_place_for_the_list(monkeypatch, tmp_path, capsys):

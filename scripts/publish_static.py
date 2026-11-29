@@ -1381,6 +1381,9 @@ class Uploader:
             raise ValueError("PUBLISH_UPLOAD needs {files} where the list of files goes")
         self.waiting: list[str] = []
         self.sent = self.batches = 0
+        # Files whose batch still failed after rclone's own retries (it repeats a refused request,
+        # e.g. R2's occasional 503, by itself): named in the log and counted in the run's info.
+        self.failed: list[str] = []
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._loop, name="upload", daemon=True)
@@ -1412,12 +1415,17 @@ class Uploader:
                 self.sent += len(names)
                 self.batches += 1
             else:
-                print(f"  upload of {len(names)} files failed (exit {result.returncode}); the copy after the run sends them", flush=True)
+                self._failed(names, f"exit {result.returncode}")
         except (OSError, subprocess.SubprocessError) as e:
             source_status.note_command(self.args, error=e)
-            print(f"  upload of {len(names)} files failed: {e!r}; the copy after the run sends them", flush=True)
+            self._failed(names, repr(e))
         finally:
             os.unlink(f.name)
+
+    def _failed(self, names: list[str], why: str) -> None:
+        self.failed += names
+        shown = ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+        print(f"  upload of {len(names)} files failed ({why}): {shown}; the copy after the run sends them", flush=True)
 
     def _size(self, names: list[str]) -> int:
         """The bytes of the files in one upload (for the status file's bytes_out)."""
@@ -1433,7 +1441,9 @@ class Uploader:
         self.stop.set()
         self.thread.join()
         self.send()
-        print(f"Uploaded {self.sent} files while the run went on, in {self.batches} batches", flush=True)
+        failed = len(dict.fromkeys(self.failed))
+        print(f"Uploaded {self.sent} files while the run went on, in {self.batches} batches"
+              + (f"; {failed} failed, left to the copy after the run" if failed else ""), flush=True)
 
 
 UPLOADER: Uploader | None = None
@@ -1819,6 +1829,9 @@ def main() -> int:
         place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(timezone.utc))
         if UPLOADER is not None:
             UPLOADER.close()
+            # In the run's info (Costs page, Job runs): uploads that failed even after retries.
+            call_log.run_info(uploads={"sent": UPLOADER.sent, "batches": UPLOADER.batches,
+                                       "failed": len(dict.fromkeys(UPLOADER.failed))})
             UPLOADER = None
         source_status.flush()
         call_log.finish()
