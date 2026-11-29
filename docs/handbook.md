@@ -469,7 +469,7 @@ Each run logs one line: space freed, RowFrog folder size, `~/Library/Developer` 
 
 Every PR runs them (CI and Website workflows); locally:
 
-Test coverage: each run's summary page (the run's "Summary" on GitHub) shows how many lines the tests run, with the files tested least: backend (pytest-cov), Cloudflare Workers and website (Node's `--experimental-test-coverage`), and the app's unit tests in the **ios (newest Xcode)** job (`-enableCodeCoverage`, per target; the tap tests are not counted). `scripts/coverage_summary.py` writes these tables. The numbers only inform; no threshold fails a run. Locally: `pytest --cov=rowfrog` in `backend/`, or `node --test --experimental-test-coverage …`.
+Test coverage: each run's summary page (the run's "Summary" on GitHub) shows how many lines the tests run, with the files tested least: backend (pytest-cov) and, as its own table, the scripts folder (research probes, backtests and surveys left out in `backend/pyproject.toml`), Cloudflare Workers and website (Node's `--experimental-test-coverage`), and the app's unit tests in the **ios (newest Xcode)** job (`-enableCodeCoverage`, per target; the tap tests are not counted). `scripts/coverage_summary.py` writes these tables. The numbers only inform; no threshold fails a run. Locally: `pytest --cov=rowfrog --cov=../scripts` in `backend/`, or `node --test --experimental-test-coverage …`.
 
 | Part | Command (from the repo root) | Where |
 |---|---|---|
