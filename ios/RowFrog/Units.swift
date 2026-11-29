@@ -287,11 +287,18 @@ enum DateFormat: String, CaseIterable, Identifiable {
     }
 
     private static func fixed(_ pattern: String, _ date: Date) -> String {
+        fixedFormatters[pattern]!.string(from: date)
+    }
+
+    /// Made once per pattern instead of for every date (review of 29 Nov 2026). The time zone
+    /// follows the device's, as a formatter made at the moment of the call did.
+    private static let fixedFormatters: [String: DateFormatter] = Dictionary(uniqueKeysWithValues: ["dd.MM.yyyy", "MM/dd/yyyy", "yyyy-MM-dd"].map { pattern in
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .autoupdatingCurrent
         f.dateFormat = pattern
-        return f.string(from: date)
-    }
+        return (pattern, f)
+    })
 }
 
 /// Values in the user's units. Without a unit the number alone, for the
