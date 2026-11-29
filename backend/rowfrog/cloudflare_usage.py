@@ -32,10 +32,11 @@ R2_QUERY = """query($a: String!, $s: Date!, $e: Date!) { viewer { accounts(filte
   r2OperationsAdaptiveGroups(limit: 10000, filter: {date_geq: $s, date_leq: $e}) { sum { requests } dimensions { date actionType } }
 } } }"""
 
-# The bucket's stored bytes and objects (the newest day in the period), for R2's free 10 GB.
+# The buckets' stored bytes and objects per day and bucket, for R2's free 10 GB (query tried
+# on the Pi with its token on 29 Nov 2026: 1,898 files, 0.21 GB).
 R2_STORAGE_QUERY = """query($a: String!, $s: Date!, $e: Date!) { viewer { accounts(filter: {accountTag: $a}) {
-  r2StorageAdaptiveGroups(limit: 1, filter: {date_geq: $s, date_leq: $e}, orderBy: [date_DESC]) {
-    max { payloadSize metadataSize objectCount } dimensions { date } }
+  r2StorageAdaptiveGroups(limit: 1000, filter: {date_geq: $s, date_leq: $e}) {
+    max { payloadSize metadataSize objectCount } dimensions { date bucketName } }
 } } }"""
 
 # Cloudflare's R2 price list: class A changes or lists, class B reads; deletes are free.
@@ -108,18 +109,17 @@ def r2_daily(today: date, days: int = R2_MAX_DAYS, client: httpx.Client | None =
 
 
 def parse_r2_storage(answer: dict) -> dict | None:
-    """{"day", "bytes", "objects"} of all buckets on the newest day; None when there is no row."""
+    """{"day", "bytes", "objects"} of all buckets together on the newest day; None when there is no row."""
     if answer.get("errors"):
         raise ValueError(answer["errors"][0].get("message", "GraphQL error"))
-    best = None
+    days: dict[str, dict] = {}
     for account in answer["data"]["viewer"]["accounts"]:
         for r in account.get("r2StorageAdaptiveGroups") or []:
             m = r["max"]
-            row = {"day": r["dimensions"]["date"], "bytes": int(m.get("payloadSize") or 0) + int(m.get("metadataSize") or 0),
-                   "objects": int(m.get("objectCount") or 0)}
-            if best is None or row["day"] > best["day"]:
-                best = row
-    return best
+            d = days.setdefault(r["dimensions"]["date"], {"day": r["dimensions"]["date"], "bytes": 0, "objects": 0})
+            d["bytes"] += int(m.get("payloadSize") or 0) + int(m.get("metadataSize") or 0)
+            d["objects"] += int(m.get("objectCount") or 0)
+    return days[max(days)] if days else None
 
 
 def r2_storage(today: date, client: httpx.Client | None = None) -> dict | None:

@@ -279,7 +279,9 @@ def test_r2_storage_against_10_gb():
     from rowfrog import cloudflare_usage, limits
 
     answer = {"data": {"viewer": {"accounts": [{"r2StorageAdaptiveGroups": [
-        {"max": {"payloadSize": 205_000_000, "metadataSize": 950_000, "objectCount": 1900}, "dimensions": {"date": "2026-11-29"}}]}]}}}
+        {"max": {"payloadSize": 1, "metadataSize": 0, "objectCount": 1}, "dimensions": {"date": "2026-11-28", "bucketName": "rowfrog-api"}},
+        {"max": {"payloadSize": 205_000_000, "metadataSize": 950_000, "objectCount": 1890}, "dimensions": {"date": "2026-11-29", "bucketName": "rowfrog-api"}},
+        {"max": {"payloadSize": 0, "metadataSize": 0, "objectCount": 10}, "dimensions": {"date": "2026-11-29", "bucketName": "other"}}]}]}}}
     stored = cloudflare_usage.parse_r2_storage(answer)
     assert stored == {"day": "2026-11-29", "bytes": 205_950_000, "objects": 1900}
     f = limits.storage_finding(stored)
