@@ -13,19 +13,22 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 # Free limits: Open-Meteo's non-commercial API (open-meteo.com/en/pricing),
-# the free Copernicus Data Space account (about 10,000 Sentinel Hub requests a
-# month) and Cloudflare's free Workers plan (100,000 Worker requests a day for
+# the free Copernicus Data Space account (about 10,000 Sentinel Hub requests and
+# 10,000 processing units a month) and Cloudflare's free Workers plan (100,000 Worker requests a day for
 # the whole account; D1 100,000 rows written and 5 million read a day; R2
 # 1 million class A and 10 million class B operations a month).
 LIMITS = {
     "open-meteo": {"day": 10_000, "month": 300_000},
     "copernicus": {"month": 10_000},
+    "copernicus-units": {"month": 10_000},
     "cloudflare-workers": {"day": 100_000},
     "cloudflare-d1-writes": {"day": 100_000},
     "cloudflare-d1-reads": {"day": 5_000_000},
     "cloudflare-r2-writes": {"month": 1_000_000},
     "cloudflare-r2-reads": {"month": 10_000_000},
 }
+# Reported only since 29 Nov 2026 (#684): left out until the first run reports units.
+OPTIONAL = {"copernicus-units"}
 WARN = 0.70
 ALERT = 0.85
 LEVELS = ("ok", "warn", "alert")
@@ -35,6 +38,7 @@ LEVELS = ("ok", "warn", "alert")
 NAMES = {
     "open-meteo": "Weather API (Open-Meteo)",
     "copernicus": "Satellite pictures (Copernicus)",
+    "copernicus-units": "Satellite processing units (Copernicus)",
     "cloudflare-workers": "Worker requests",
     "cloudflare-d1-writes": "D1 rows written",
     "cloudflare-d1-reads": "D1 rows read",
@@ -72,8 +76,8 @@ def check(rows: list[dict], today: date) -> list[Finding]:
     findings = []
     for service, limits in LIMITS.items():
         totals = per_day(rows, service)
-        if service.startswith("cloudflare") and not totals:
-            continue  # read from Cloudflare, not reported by the jobs; budget_check says when it failed
+        if (service.startswith("cloudflare") or service in OPTIONAL) and not totals:
+            continue  # read from Cloudflare, or not reported yet; budget_check says when Cloudflare failed
         complete = [today - timedelta(days=i) for i in range(1, 8)]  # the last 7 full days
         last7 = [totals.get(d, 0.0) for d in complete]
         prev7 = [totals.get(today - timedelta(days=i), 0.0) for i in range(8, 15)]
