@@ -96,3 +96,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 78 | 2026-11-29 | [The Worker tags /v1 files with R2's own tag](0078-r2-tag-for-v1-files.md) |
 | 79 | 2026-11-29 | [Weather map files packed at zlib level 6](0079-map-files-zlib-level-6.md) |
 | 81 | 2026-11-29 | [The publisher lists the files gone since the last run](0081-deleted-files-list-for-the-last-copy.md) |
+| 82 | 2026-11-29 | [Swift lint fails CI one rule at a time](0082-swift-lint-one-rule-at-a-time.md) |
