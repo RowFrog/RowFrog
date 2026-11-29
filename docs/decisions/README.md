@@ -94,3 +94,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 76 | 2026-11-29 | [What each club and lake costs, per UTC day](0076-costs-per-club-and-lake.md) |
 | 77 | 2026-11-29 | [Limits kept under 70 %, Open-Meteo also by any 60 minutes and 24 hours, R2 by its billing period](0077-limit-margin-windows-r2-period.md) |
 | 78 | 2026-11-29 | [The Worker tags /v1 files with R2's own tag](0078-r2-tag-for-v1-files.md) |
+| 79 | 2026-11-29 | [Weather map files packed at zlib level 6](0079-map-files-zlib-level-6.md) |
