@@ -5,7 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import worker from "../usage/src/index.js";
 import { FakeD1, fakeCtx, fakeFetch } from "./fakes.mjs";
-import { DETAIL_DAYS } from "../usage/src/retention.js";
+import { DETAIL_DAYS, PLACE_DAYS } from "../usage/src/retention.js";
 
 const SCHEMA = fileURLToPath(new URL("../usage/schema.sql", import.meta.url));
 const KEY = "test-key";
@@ -375,4 +375,58 @@ test("/calls turns away a bad run info and keeps nothing of that run", async () 
   }
   assert.deepEqual(env.DB.rows("SELECT * FROM runs"), []);
   assert.deepEqual(env.DB.rows("SELECT * FROM calls"), []);
+});
+
+const place = (id, extra = {}) => ({ kind: "club", id, used: true, fresh: 3, points: 2.5, calls: 12.25, ...extra });
+
+test("/places keeps a finished day's clubs and lakes; sent again the day is replaced", async () => {
+  const yesterday = ago(1);
+  const many = Array.from({ length: 40 }, (_, i) => place(`club-${i}`, { used: i % 2 === 0 }));
+  const send = (places) => get("/places", { method: "POST", key: KEY, body: JSON.stringify({ day: yesterday, places }) });
+  let response = await send([...many, place("starnberger-see", { kind: "lake", used: false })]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, places: 41 });
+  assert.equal(env.DB.rows("SELECT COUNT(*) AS n FROM places")[0].n, 41);
+  assert.deepEqual(env.DB.rows("SELECT * FROM places WHERE kind = 'lake'"), [
+    { day: yesterday, kind: "lake", id: "starnberger-see", used: 0, fresh: 3, points: 2.5, calls: 12.25 },
+  ]);
+  response = await send([place("club-1", { calls: 1 })]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(env.DB.rows("SELECT id, calls FROM places"), [{ id: "club-1", calls: 1 }]);
+});
+
+test("/places needs the key and turns away bad days, keeping nothing of them", async () => {
+  const body = (b) => JSON.stringify(b);
+  assert.equal((await get("/places", { method: "POST", body: body({ day: ago(1), places: [] }) })).status, 401);
+  const bad = [
+    { day: ago(-1), places: [place("a")] },          // tomorrow: not finished
+    { day: ago(121), places: [place("a")] },          // older than kept
+    { day: ago(1), places: "x" },
+    { day: ago(1), places: [place("A")] },
+    { day: ago(1), places: [place("a", { kind: "spot" })] },
+    { day: ago(1), places: [place("a", { used: 1 })] },
+    { day: ago(1), places: [place("a", { calls: -1 })] },
+    { day: ago(1), places: [place("a", { points: "2" })] },
+    { day: ago(1), places: [place("a"), place("a")] },
+    { day: ago(1), places: Array.from({ length: 3001 }, (_, i) => place(`c${i}`)) },
+  ];
+  for (const b of bad) {
+    const response = await get("/places", { method: "POST", key: KEY, body: body(b) });
+    assert.equal(response.status, 400, JSON.stringify(b).slice(0, 80));
+  }
+  assert.equal((await get("/places", { method: "POST", key: KEY, body: "not json" })).status, 400);
+  assert.deepEqual(env.DB.rows("SELECT * FROM places"), []);
+});
+
+test("the daily clean-up keeps places 13 months and adds them up per month, kept for good", async () => {
+  const month = new Date().toISOString().slice(0, 7);
+  env.DB.db.exec(`INSERT INTO places VALUES ('${ago(PLACE_DAYS + 1)}', 'club', 'old', 1, 1, 1, 1),
+                    ('${month}-01', 'club', 'a', 1, 2, 1.5, 10), ('${month}-02', 'club', 'a', 0, 1, 0.5, 4);
+                  INSERT INTO place_months VALUES ('2020-01', 'lake', 'x', 0, 9, 9, 90, 31)`);
+  await worker.scheduled({}, env);
+  assert.deepEqual(env.DB.rows("SELECT id FROM places WHERE id = 'old'"), []);
+  assert.deepEqual(env.DB.rows("SELECT * FROM place_months WHERE id IN ('a', 'x') ORDER BY month"), [
+    { month: "2020-01", kind: "lake", id: "x", used: 0, fresh: 9, points: 9, calls: 90, days: 31 },
+    { month, kind: "club", id: "a", used: 1, fresh: 3, points: 2, calls: 14, days: 2 },
+  ]);
 });

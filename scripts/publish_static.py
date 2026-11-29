@@ -72,7 +72,7 @@ import httpx
 from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, ice, lake_view, locations, outage, outlines, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -584,10 +584,13 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
         if riders:
             print(f"  club weather: {len(riders)} not yet due came along with a club at the same launch point")
         stale = [c for s in due_spots for c in at[s]]
+        # Each club's share of its launch point's cost (decision 0076): clubs at one point share it.
+        point_share = {c.id: 1 / len(at[s]) for s in due_spots for c in at[s]}
         for club in stale:
             weather = forecasts.get(spot(club))
             if weather is not None:
                 state.clubs[club.id] = (now, weather)
+                place_log.note("club", club.id, club.id in used, point_share[club.id])
                 # Which model run this is, for the app's "Forecast from" line (unknown when Open-Meteo was not asked).
                 if MODEL_RUN and MODEL_RUN.available <= now:
                     state.club_runs[club.id] = {"started": MODEL_RUN.started.isoformat(),
@@ -763,6 +766,7 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
             if all(w is not None for w in weathers):
                 state.lakes[lake_id] = (now, len(weathers), weathers)
                 fresh.add(lake_id)
+                place_log.note("lake", lake_id, lake_id in used, len(weathers))
     print(weather_line("lake", [i for i, _ in stale], fresh, len(points), state.lakes, lake_ids))
     for i in lake_ids:
         RUN.lakes[i] = "fresh" if i in fresh else "kept" if i in state.lakes else "none"
@@ -1794,6 +1798,7 @@ def main() -> int:
     source_status.start("publish", args.state.parent if args.state else None, expect=every)
     # The same requests by category, sent to the usage counter at the end (decision 0069).
     call_log.start("publish", args.state.parent if args.state else None)
+    place_log.start()
     # The outage rule (outage.py): a source or the network that is down is not waited for.
     # Sources that failed in the last run (sources-status.json) start on trial.
     outage.start(source_status.RECORDER.path if source_status.RECORDER else None)
@@ -1810,6 +1815,8 @@ def main() -> int:
         print(run_summary(now, datetime.now(timezone.utc)))
         call_log.run_info("ok" if result == 0 else "error" if result is None else f"exit-{result}",
                           clubs_mode=args.clubs, **run_counts())
+        # Each club's and lake's share of the run's calls, added up per UTC day and sent once a day.
+        place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(timezone.utc))
         if UPLOADER is not None:
             UPLOADER.close()
             UPLOADER = None

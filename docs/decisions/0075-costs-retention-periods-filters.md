@@ -23,4 +23,4 @@ D1 free: 500 MB per database, 5 GB per account. Measured 29 Nov: 98.3 kB for 467
 
 ## Later
 
-- Per-place data (a single club or lake): the Pi adds up per place and UTC day and sends once a day (about 990 rows, never per run: about 47,000); daily rows 13 months, then monthly.
+- Per-place data (a single club or lake): done in decision 0076.

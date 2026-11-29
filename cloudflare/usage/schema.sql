@@ -87,3 +87,34 @@ CREATE TABLE IF NOT EXISTS call_months (
   days INTEGER NOT NULL,     -- days with lines
   PRIMARY KEY (month, job, service, category, part)
 );
+
+-- What each club and lake cost, per day (UTC), sent once by the Pi's forecast run after the day
+-- ended (backend/rowfrog/place_log.py, decision 0076): used (loaded in the app that day, as the
+-- run saw it), fresh (runs that loaded its weather new), points (its share of the launch points
+-- or its grid points, added up over those runs) and calls (its calculated share of the run's
+-- Open-Meteo calls for club weather or lake views; one request carries many points, so this is
+-- a share, not a measurement). Kept 13 months, then in place_months.
+CREATE TABLE IF NOT EXISTS places (
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,  -- 'club' or 'lake'
+  id TEXT NOT NULL,
+  used INTEGER NOT NULL,
+  fresh INTEGER NOT NULL,
+  points REAL NOT NULL,
+  calls REAL NOT NULL,
+  PRIMARY KEY (day, kind, id)
+);
+
+-- Monthly totals of places (decision 0076), kept for good; the nightly job adds up the current
+-- and the previous month again. used: days the place was used.
+CREATE TABLE IF NOT EXISTS place_months (
+  month TEXT NOT NULL,  -- YYYY-MM (UTC)
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  used INTEGER NOT NULL,
+  fresh INTEGER NOT NULL,
+  points REAL NOT NULL,
+  calls REAL NOT NULL,
+  days INTEGER NOT NULL,
+  PRIMARY KEY (month, kind, id)
+);

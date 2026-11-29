@@ -125,6 +125,22 @@ def report_budget(report: dict, client: httpx.Client | None = None) -> bool:
         return False
 
 
+def report_places(post: dict, client: httpx.Client | None = None) -> bool:
+    """One finished UTC day's calls per club and lake (place_log.py) in one POST to /places.
+    False when the counter did not take it (the day file stays unsent on the Pi)."""
+    key = _key()
+    if not key:
+        return False
+    try:
+        c = client or httpx.Client()
+        resp = c.post(f"{BASE_URL}/places", json=post, headers={"Authorization": f"Bearer {key}"}, timeout=30)
+        resp.raise_for_status()
+        return True
+    except httpx.HTTPError as e:
+        log.warning("usage counter: %s", e)
+        return False
+
+
 def calls(days: int = 35, client: httpx.Client | None = None) -> list[dict] | None:
     """Rows of {day, job, service, category, part, requests, failed, offline, points, calls, variables}."""
     key = _key()
