@@ -101,7 +101,9 @@ the ice line shows only when ice is reported or the water is 3 °C or colder
 5. Satellite picture.
 6. Forecast source, "How often data is updated" (a sheet with each value's
    source, how often that source updates and how often Row Frog fetches it)
-   and credits.
+   and credits. The forecast line and the credits sit on cards like the
+   others, on every background; the two buttons stay capsules
+   (`docs/decisions/0070`; the website's footer links too).
 
 The rain radar card is off by default (see Rain radar) and can be switched
 on in Arrange this page. The launch point lives in the club header (see
