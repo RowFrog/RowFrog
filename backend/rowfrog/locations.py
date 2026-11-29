@@ -146,9 +146,28 @@ def _distance_m(a: Point, b: Point) -> float:
     return math.hypot(dx, dy)
 
 
+class _Nearby:
+    """Launch points sorted into bands of latitude, so a duplicate check looks only at the
+    points in its own band and the two next to it, not at every club (review of 29 Nov 2026).
+    Two points closer than a band's height differ by at most one band, and the distance is
+    then worked out as before, so the same clubs count as duplicates."""
+
+    BAND_DEG = math.degrees(DUPLICATE_M / 6_371_000) * 1.01  # a little higher, so rounding never matters
+
+    def __init__(self, points):
+        self._bands: dict[int, list[Point]] = {}
+        for p in points:
+            self._bands.setdefault(math.floor(p.lat / self.BAND_DEG), []).append(p)
+
+    def any_within(self, point: Point, metres: float) -> bool:
+        assert metres <= DUPLICATE_M, "the bands are only as high as DUPLICATE_M"
+        band = math.floor(point.lat / self.BAND_DEG)
+        return any(_distance_m(point, o) < metres for b in (band - 1, band, band + 1) for o in self._bands.get(b, ()))
+
+
 def _parse(raw: dict, lakes: dict[str, Lake], clubs: dict[str, Club], source: str | None = None, country: str = "de") -> None:
     # Clubs in one file can share a boathouse or a town; only earlier files count as duplicates.
-    earlier = list(clubs.values()) if source is not None else []
+    earlier = _Nearby(c.launch_point for c in clubs.values()) if source is not None else None
     for l in raw.get("lakes", []):
         lakes.setdefault(
             l["id"],
@@ -176,7 +195,7 @@ def _parse(raw: dict, lakes: dict[str, Lake], clubs: dict[str, Club], source: st
             raise ValueError(f"club {c['id']} refers to unknown lake {c['lakeId']}")
         lp = c["launchPoint"]
         point = Point(lat=lp["lat"], lon=lp["lon"])
-        if source is not None and any(_distance_m(point, o.launch_point) < DUPLICATE_M for o in earlier):
+        if earlier is not None and earlier.any_within(point, DUPLICATE_M):
             continue
         clubs[c["id"]] = Club(
             id=c["id"],
