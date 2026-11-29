@@ -1,0 +1,51 @@
+{
+ "comment": "What the first-start gate shows, step by step: the app (ios/RowFrog/FirstStartGate.swift, read by ios/RowFrogTests/FirstStartGateTests.swift) and the website (web/public/app/firststart.js, read by web/tests/firststart.test.mjs) both run each case through the chart ios/RowFrog/Charts/first-start.json; change them together. 'start' is what the device has stored: safetyAccepted, tourSeen, whatsNewSeen (the current What's new) and clubs (how many). The test's actions change it as the app does: acceptSafety sets safetyAccepted; markTourSeen sets tourSeen and whatsNewSeen (the tour covers what is new); markWhatsNewSeen sets whatsNewSeen; a step's 'clubs' changes the count before the event. The guards: safetyNeeded = not safetyAccepted; tourNeeded = not tourSeen; whatsNewReady = tourSeen and not whatsNewSeen and clubs > 0. The website has no What's new page, so its app.js answers no to whatsNewReady; the tests use the guards above on both sides. Each step's 'expect' lists only what it checks: taken (false when nothing takes the event), page (the state) and actions (all actions run, in order, including those of the CHECK the gate sends itself).",
+ "cases": [
+  {
+   "name": "a new install: safety notice, then the tour, then the app",
+   "start": { "safetyAccepted": false, "tourSeen": false, "whatsNewSeen": false, "clubs": 0 },
+   "steps": [
+    { "send": "CHECK", "expect": { "page": "safety", "actions": [] } },
+    { "send": "TOUR_DONE", "expect": { "taken": false, "page": "safety" } },
+    { "send": "ACCEPT_SAFETY", "expect": { "page": "tour", "actions": ["acceptSafety"] } },
+    { "send": "TOUR_DONE", "clubs": 1, "expect": { "page": "open", "actions": ["markTourSeen"] } },
+    { "send": "CLUBS_CHANGED", "clubs": 2, "expect": { "page": "open", "actions": [] } }
+   ]
+  },
+  {
+   "name": "after an update: What's new once, when there is a club",
+   "start": { "safetyAccepted": true, "tourSeen": true, "whatsNewSeen": false, "clubs": 2 },
+   "steps": [
+    { "send": "CHECK", "expect": { "page": "whatsNew" } },
+    { "send": "WHATS_NEW_CLOSED", "expect": { "page": "open", "actions": ["markWhatsNewSeen"] } },
+    { "send": "CLUBS_CHANGED", "clubs": 3, "expect": { "page": "open", "actions": [] } }
+   ]
+  },
+  {
+   "name": "What's new waits until a club is saved",
+   "start": { "safetyAccepted": true, "tourSeen": true, "whatsNewSeen": false, "clubs": 0 },
+   "steps": [
+    { "send": "CHECK", "expect": { "page": "open" } },
+    { "send": "CLUBS_CHANGED", "clubs": 1, "expect": { "page": "whatsNew" } },
+    { "send": "CLUBS_CHANGED", "expect": { "taken": false, "page": "whatsNew" } }
+   ]
+  },
+  {
+   "name": "a changed safety notice comes before What's new",
+   "start": { "safetyAccepted": false, "tourSeen": true, "whatsNewSeen": false, "clubs": 1 },
+   "steps": [
+    { "send": "CHECK", "expect": { "page": "safety" } },
+    { "send": "ACCEPT_SAFETY", "expect": { "page": "whatsNew", "actions": ["acceptSafety"] } },
+    { "send": "WHATS_NEW_CLOSED", "expect": { "page": "open" } }
+   ]
+  },
+  {
+   "name": "everything seen: straight to the app",
+   "start": { "safetyAccepted": true, "tourSeen": true, "whatsNewSeen": true, "clubs": 1 },
+   "steps": [
+    { "send": "CHECK", "expect": { "page": "open", "actions": [] } },
+    { "send": "ACCEPT_SAFETY", "expect": { "taken": false, "page": "open" } }
+   ]
+  }
+ ]
+}

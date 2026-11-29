@@ -19,9 +19,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Set on leaving the app, so coming back loads new forecasts (not a pull-down of Control Center).
     @State private var wasInBackground = false
-    @State private var showingTour = !Tutorial.seen
-    @State private var showingSafety = SafetyNotice.needsAcceptance
-    @State private var showingWhatsNew = WhatsNew.needsShowing
+    /// The safety notice, the tour and What's new, in the order of Charts/first-start.json (decision 0084).
+    @State private var gate: FirstStartGate
     /// A row shared from another app, kept until the clubs and lakes have loaded.
     @State private var sharedRow: RowTrack?
     @State private var rowNote: String?
@@ -44,6 +43,9 @@ struct RootView: View {
         // Own places get their forecast on the phone; the store knows where they are.
         let forecasts = ForecastStore(api: api) { [weak store] id in store?.ownPlace(id) }
         _forecasts = State(initialValue: forecasts)
+        var gate = FirstStartGate()
+        gate.send("CHECK", allowed: { FirstStartGate.allows($0, hasClubs: !store.saved.isEmpty) }, perform: FirstStartGate.perform)
+        _gate = State(initialValue: gate)
         // What the last visit showed, read before the first frame (decision 0046).
         ColdStart.prime(locations: store, forecasts: forecasts, api: api)
     }
@@ -119,7 +121,7 @@ struct RootView: View {
             // question; it stays until it is accepted.
             if showingSafety {
                 SafetyNoticeView {
-                    withAnimation { showingSafety = false }
+                    withAnimation { sendGate("ACCEPT_SAFETY") }
                 }
                 // VoiceOver stays on the notice, as the page behind used to be hidden.
                 .accessibilityElement(children: .contain)
@@ -128,9 +130,8 @@ struct RootView: View {
             } else if showingTour {
                 // The first-start tour, over everything until it is finished or skipped.
                 TutorialView(locations: locations, reload: loadCatalog) {
-                    Tutorial.markSeen()
                     selection = locations.homeID ?? ""
-                    withAnimation { showingTour = false }
+                    withAnimation { sendGate("TOUR_DONE") }
                 }
                 .transition(.opacity)
             }
@@ -139,10 +140,12 @@ struct RootView: View {
         .environment(\.clubName, { locations.name(of: $0) })
         // Boats from before clubs were kept go to the home base, once there is one.
         .task(id: locations.homeID) { AppSettings.shared.keepUnplacedBoats(at: locations.homeID) }
+        // What's new waits for a club to show.
+        .onChange(of: locations.saved.isEmpty) { sendGate("CLUBS_CHANGED") }
         // Once after an update, when the safety notice was accepted and there are clubs to show.
         .sheet(isPresented: Binding(
-            get: { showingWhatsNew && !showingSafety && !showingTour && !locations.saved.isEmpty },
-            set: { if !$0 { showingWhatsNew = false; WhatsNew.markSeen() } }
+            get: { gate.page == .whatsNew },
+            set: { if !$0, gate.page == .whatsNew { sendGate("WHATS_NEW_CLOSED") } }
         )) {
             WhatsNewView().environment(\.locale, AppSettings.shared.locale)
         }
@@ -214,6 +217,15 @@ struct RootView: View {
         let ids = locations.saved.map(\.id)
         let first = showingList || !ids.contains(selection) ? ids : [selection]
         await forecasts.refreshOnReturn(first: first, then: ids)
+    }
+
+    private var showingSafety: Bool { gate.page == .safety }
+    private var showingTour: Bool { gate.page == .tour }
+
+    /// Sends an event to the first-start gate, with the app's guards and actions.
+    private func sendGate(_ event: String) {
+        let hasClubs = !locations.saved.isEmpty
+        gate.send(event, allowed: { FirstStartGate.allows($0, hasClubs: hasClubs) }, perform: FirstStartGate.perform)
     }
 
     /// A rowfrog:// link from the widget (club/<id>) or the Home Screen menu (also

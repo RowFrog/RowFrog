@@ -85,6 +85,10 @@ def main() -> int:
     shutil.copytree(Path("ios/RowFrog/Backgrounds"), OUT / "app" / "backgrounds")
     # The app's statecharts (the route editor), read by both (owner decision 12 Nov 2026, D-lite).
     shutil.copytree(Path("ios/RowFrog/Charts"), OUT / "app" / "charts")
+    # Each chart also as a JavaScript module, so a page can import it at load without waiting for a
+    # request of its own (the first-start gate, decision 0084).
+    for chart in sorted((OUT / "app" / "charts").glob("*.json")):
+        chart.with_suffix(".js").write_text(f"export default {chart.read_text(encoding='utf-8').strip()};\n", encoding="utf-8")
     table = german_table()
     # Only the texts the website uses, so the file stays small.
     used = {k: table[k] for k in sorted(web_keys())}
