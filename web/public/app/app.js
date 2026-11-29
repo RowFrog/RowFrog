@@ -45,8 +45,19 @@ import {
   openRadarMap,
 } from "./radar.js";
 import { quickClub, quickLink, noteShown, lastShown } from "./quickopen.js";
+import { firstStartPage } from "./firststart.js";
+// Written next to the chart by scripts/build_web.py, so the gate needs no request of its own.
+import firstStartChart from "./charts/first-start.js";
 
 const SAFETY_VERSION = 1;
+// The first-start chart's guards (decision 0084); the website has no What's new page.
+const FIRST_START_GUARDS = {
+  safetyNeeded: () => !store.safety || store.safety.version < SAFETY_VERSION,
+  tourNeeded: () => !tourSeen(),
+  whatsNewReady: () => false,
+};
+/** The page before the website itself: safety, tour or open (ios/RowFrog/Charts/first-start.json). */
+const firstStart = () => firstStartPage(firstStartChart, (name) => FIRST_START_GUARDS[name]());
 const root = document.getElementById("root");
 
 // ---- Safety notice -----------------------------------------------------------
@@ -902,7 +913,7 @@ function slideList(hide) {
 // portrait page, or a landscape page had neither list nor sidebar button).
 const onClubPage = () => location.hash === "" || location.hash === "#" || location.hash === "#/" || location.hash.startsWith("#/club/");
 // Not while the safety notice or the tour is up: drawn again, they would lose a tick or a search typed into them.
-const pastStart = () => store.safety?.version >= SAFETY_VERSION && tourSeen() && location.hash !== "#/tour";
+const pastStart = () => firstStart() === "open" && location.hash !== "#/tour";
 sideList.addEventListener("change", () => onClubPage() && pastStart() && route(false));
 
 /** From this page width, padding included and counted as if the list were shown, the cards go into two columns (LocationPageView.twoColumnWidth). */
@@ -3263,9 +3274,11 @@ function route(scroll = true) {
   // The pages the app shows as sheets look like one on a phone.
   document.body.classList.toggle("sheet-page", /^\/(club\/[^/]+\/value\/|settings|add-place|countries)/.test(location.hash.slice(1)));
   settingsOverPage(location.hash.startsWith("#/settings"));
-  if (!store.safety || store.safety.version < SAFETY_VERSION) return renderSafetyGate();
-  // The tour once, after the safety notice, and again from Settings › Help.
-  if (!tourSeen() || location.hash === "#/tour") {
+  // The safety notice until it is accepted, then the tour once (the first-start chart), and the
+  // tour again from Settings › Help.
+  const page = firstStart();
+  if (page === "safety") return renderSafetyGate();
+  if (page === "tour" || location.hash === "#/tour") {
     showBackground(null);
     const done = () => (location.hash === "#/tour" ? (location.hash = "#/settings") : route());
     // The club list, for the club choice on a first visit and the river page (TutorialView.hasRiver); null when it failed.

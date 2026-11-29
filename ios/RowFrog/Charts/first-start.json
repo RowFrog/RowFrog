@@ -1,0 +1,33 @@
+{
+ "comment": "The pages before the app itself, as a statechart (D-lite, docs/decisions/0021; this chart decision 0084): first the safety notice until it is accepted, then the tour once, then What's new once after an update (app only, and only when there is a club to show). The app (ios/RowFrog/FirstStartGate.swift, used by RootView) and the website (web/public/app/firststart.js, used by route() in app.js) both read this file; testdata/states/first-start.json checks that both behave alike. 'checking' is no page: the gate sends CHECK on its own whenever it lands there, and CHECK's list is tried in order. The tour from Settings › Help is not part of the gate.",
+ "id": "firstStart",
+ "initial": "checking",
+ "states": {
+  "checking": {
+   "on": {
+    "CHECK": [
+     { "target": "safety", "guard": "safetyNeeded" },
+     { "target": "tour", "guard": "tourNeeded" },
+     { "target": "whatsNew", "guard": "whatsNewReady" },
+     { "target": "open" }
+    ]
+   }
+  },
+  "safety": {
+   "comment": "The safety notice: no close button; the only way on is the tick and Continue.",
+   "on": { "ACCEPT_SAFETY": { "target": "checking", "actions": ["acceptSafety"] } }
+  },
+  "tour": {
+   "comment": "The first-start tour, finished or skipped. It covers what is new, so What's new is marked as seen too.",
+   "on": { "TOUR_DONE": { "target": "checking", "actions": ["markTourSeen"] } }
+  },
+  "whatsNew": {
+   "comment": "What's new after an update, for people who saw the tour before (app only).",
+   "on": { "WHATS_NEW_CLOSED": { "target": "checking", "actions": ["markWhatsNewSeen"] } }
+  },
+  "open": {
+   "comment": "The app itself. What's new waits for a club, so new clubs check again.",
+   "on": { "CLUBS_CHANGED": { "target": "checking" } }
+  }
+ }
+}
