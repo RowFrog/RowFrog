@@ -41,3 +41,19 @@ def test_without_a_folder_every_file_counts(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     total, _ = coverage_summary.pytest_report("coverage.json")
     assert total == 75
+
+
+def test_xccov_lists_targets_then_the_files_tested_least(tmp_path):
+    report = tmp_path / "xccov.json"
+    report.write_text(json.dumps([
+        {"name": "RowFrog.app", "lineCoverage": 0.5, "executableLines": 200, "coveredLines": 100, "files": [
+            {"name": "ConditionsCard.swift", "lineCoverage": 0.1, "executableLines": 120},
+            {"name": "ColdStart.swift", "lineCoverage": 0.9, "executableLines": 60},
+            {"name": "Tiny.swift", "lineCoverage": 0.0, "executableLines": 5}]},
+        {"name": "RowFrogWidgetExtension.appex", "lineCoverage": 1.0, "executableLines": 100, "coveredLines": 100},
+        {"name": "RowFrogTests.xctest", "lineCoverage": 1.0, "executableLines": 900, "coveredLines": 900},
+    ]))
+    total, rows = coverage_summary.xccov_report(report)
+    assert round(total) == 67  # 200 of 300 lines; the test bundle does not count
+    assert rows == [("RowFrog.app", 50.0), ("RowFrogWidgetExtension.appex", 100.0),
+                    ("RowFrog.app: ConditionsCard.swift", 10.0), ("RowFrog.app: ColdStart.swift", 90.0)]
