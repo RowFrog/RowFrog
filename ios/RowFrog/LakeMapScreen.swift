@@ -989,12 +989,14 @@ struct LakeHourStrip: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                // Lazy: only the hours in sight are built. All 48 at once held the
+                // lake view's start for about 0.4 s (iOS profile, 29 Nov 2026).
+                LazyHStack(spacing: 6) {
                     ForEach(Array(hours.enumerated()), id: \.1.id) { i, hour in
                         Button { selection = i } label: {
                             VStack(spacing: 4) {
                                 Text(Format.time(hour.time)).font(.caption.monospacedDigit())
-                                ShareBar(hour: hour).frame(width: 34, height: 8)
+                                ShareBar(hour: hour, width: 34).frame(width: 34, height: 8)
                             }
                             .padding(.vertical, 6)
                             .padding(.horizontal, 6)
@@ -1015,20 +1017,21 @@ struct LakeHourStrip: View {
 
 private struct ShareBar: View {
     let hour: LakeHour
+    /// The bar's width, known from its frame, so no GeometryReader (an extra layout pass per hour).
+    let width: CGFloat
 
     var body: some View {
         // A lake-wide red (a storm warning, dark) closes the whole lake.
         let shares: [Light: Double] = hour.lakeWide.light == .red ? [.red: 1] : hour.shares
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                ForEach([Light.green, .amber, .red], id: \.self) { light in
-                    let share = shares[light] ?? 0
-                    if share > 0 {
-                        Rectangle().fill(max(light, hour.lakeWide.light).color).frame(width: geo.size.width * share)
-                    }
+        HStack(spacing: 0) {
+            ForEach([Light.green, .amber, .red], id: \.self) { light in
+                let share = shares[light] ?? 0
+                if share > 0 {
+                    Rectangle().fill(max(light, hour.lakeWide.light).color).frame(width: width * share)
                 }
             }
         }
+        .frame(width: width, alignment: .leading)
         .clipShape(Capsule())
     }
 }

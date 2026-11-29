@@ -674,7 +674,9 @@ enum LakeRaster {
     /// The picture for an hour, kept once drawn: pages and maps ask for it on
     /// every redraw, and drawing it means smoothing a thousand cells.
     static func image(_ view: LakeView, hour: LakeHour, layer: LakeLayer) -> CGImage? {
-        let key = "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.hashValue)|\(layer)|\(view.limits)" as NSString
+        // The limits by their hash: printing them ("\(limits)") went through Swift's
+        // reflection and cost more than the drawing (iOS profile, 29 Nov 2026).
+        let key = "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.hashValue)|\(layer.rawValue)|\(view.limits.hashValue)" as NSString
         if let cached = cache.object(forKey: key) { return (cached as! CGImage) }
         let image = render(view, hour: hour, layer: layer)
         if let image { cache.setObject(image, forKey: key) }
