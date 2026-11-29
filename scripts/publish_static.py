@@ -1793,8 +1793,10 @@ def main() -> int:
         call_log.finish()
         if sentinel2.PACER.requests:
             timing.line(sentinel2.PACER.line())
-            timing.value("copernicus_units_est", sentinel2.PACER.estimated)
-            timing.value("copernicus_units_reported", sentinel2.PACER.reported)
+        # Every run, 0 when no picture was asked: a column that comes and goes would start a new
+        # numbered month file (timing._matching) at the first run with pictures.
+        timing.value("copernicus_units_est", sentinel2.PACER.estimated)
+        timing.value("copernicus_units_reported", sentinel2.PACER.reported)
         timing.line(outage.line() or "  outage: rule off")
         timing.finish(args.clubs)
         outage.stop()
