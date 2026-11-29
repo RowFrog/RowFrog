@@ -1,0 +1,68 @@
+name: Swift format pass
+
+# Run by hand (Actions › Swift format pass › Run workflow) with a branch name:
+# formats every Swift file with the newest Xcode's swift-format and the rules in
+# .swift-format, and commits the result to that branch as one pure formatting
+# commit (decision 0085). The cloud sessions have no swift-format, so this is
+# how a formatting PR is made. Run it only on a branch that holds no other work
+# and when no other Swift PR is open, since it touches nearly every Swift file.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to commit the formatting to (made from main if it does not exist)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  newest-xcode:
+    runs-on: ubuntu-latest
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - id: pick
+        run: python3 scripts/newest_xcode_runner.py | tee -a "$GITHUB_OUTPUT"
+
+  format:
+    needs: newest-xcode
+    # The same runner (and so the same swift-format) as the CI job that checks the lint.
+    runs-on: ${{ needs.newest-xcode.outputs.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Branch
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+          else
+            git checkout -B "$BRANCH" origin/main
+          fi
+      - name: Format
+        working-directory: ios
+        run: |
+          xcrun swift-format --version
+          xcrun swift-format format --in-place --recursive --parallel RowFrog RowFrogWidget RowFrogTests RowFrogUITests
+          # What is left for the lint step to count after the pass.
+          xcrun swift-format lint --recursive --parallel RowFrog RowFrogWidget RowFrogTests RowFrogUITests 2> "$RUNNER_TEMP/after.txt" || true
+          python3 ../scripts/swift_lint_check.py "$RUNNER_TEMP/after.txt" swift-lint-enforced.json | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - name: Commit
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          git diff --stat | tail -1
+          if git diff --quiet; then echo "Nothing to format."; exit 0; fi
+          git config user.name "RowFrog"
+          git config user.email "344322998+RowFrog@users.noreply.github.com"
+          git commit -am "Swift: one formatting pass with swift-format ($(xcrun swift-format --version | head -1))" \
+            -m "Made by the Swift format pass workflow (run $GITHUB_RUN_ID); formatting only, no change in behaviour (decision 0085)."
+          git push origin "HEAD:$BRANCH"
