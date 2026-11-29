@@ -3,7 +3,8 @@
 Used by scripts/budget_check.py with the rows from usage.budget(). Warns at
 70 % of a limit and raises an alert at 85 %, both for the busiest recent day
 and for the month as projected from the last week, and says how many days
-are left at the current growth.
+are left at the current growth. Open-Meteo's hourly limit is checked from the job
+runs (check_hours), R2's free storage from Cloudflare (check_storage).
 """
 
 from __future__ import annotations
@@ -27,6 +28,13 @@ LIMITS = {
     "cloudflare-r2-writes": {"month": 1_000_000},
     "cloudflare-r2-reads": {"month": 10_000_000},
 }
+# Limits that are not per day or month: Open-Meteo's hourly limit (its terms: fewer than 5,000
+# calls an hour), measured as the busiest 60 minutes of the job runs, and R2's free storage
+# (10 GB), measured as what the buckets hold now. Neither page says in which window or time
+# zone Open-Meteo counts, so the check takes any 60 minutes, not only clock hours.
+HOUR_LIMITS = {"open-meteo": 5_000}
+R2_STORAGE_BYTES = 10 * 1000**3
+
 # Reported only since 29 Nov 2026 (#684): left out until the first run reports units.
 OPTIONAL = {"copernicus-units"}
 WARN = 0.70
@@ -44,6 +52,7 @@ NAMES = {
     "cloudflare-d1-reads": "D1 rows read",
     "cloudflare-r2-writes": "R2 writes (class A)",
     "cloudflare-r2-reads": "R2 reads (class B)",
+    "cloudflare-r2-storage": "R2 storage",
 }
 
 
@@ -57,6 +66,7 @@ class Finding:
     period: str = ""
     used: float = 0.0
     limit: int = 0
+    unit: str = "calls"
 
 
 def _level(share: float) -> str:
@@ -113,6 +123,67 @@ def check(rows: list[dict], today: date) -> list[Finding]:
     return findings
 
 
+def _when(text: str) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def busiest_hour(runs: list[dict], service: str, since: datetime) -> tuple[float, datetime | None]:
+    """The most calls of `service` in any 60 minutes since `since`, from the job runs (start, seconds,
+    summary.calls). A run counts in full for every 60 minutes it overlaps, so this errs high."""
+    spans = []
+    for r in runs:
+        start = _when(r.get("start", ""))
+        calls = float(((r.get("summary") or {}).get("calls") or {}).get(service) or 0)
+        if start is None or calls <= 0:
+            continue
+        spans.append((start, start + timedelta(seconds=max(0, int(r.get("seconds") or 0))), calls))
+    best, at = 0.0, None
+    for start, _end, _calls in spans:
+        if start < since:
+            continue
+        window_end = start + timedelta(minutes=60)
+        total = sum(c for s, e, c in spans if s < window_end and e >= start)
+        if total > best:
+            best, at = total, start
+    return best, at
+
+
+def check_hours(runs: list[dict] | None, today: date) -> list[Finding]:
+    """The hourly limits over the last 7 full days and today so far; nothing when there are no runs."""
+    if not runs:
+        return []
+    since = datetime(today.year, today.month, today.day, tzinfo=timezone.utc) - timedelta(days=7)
+    findings = []
+    for service, limit in HOUR_LIMITS.items():
+        used, at = busiest_hour(runs, service, since)
+        if at is None:
+            continue
+        share = used / limit
+        findings.append(Finding(
+            service, _level(share),
+            f"{service}: busiest 60 minutes of the last week {used:,.0f} calls (from {at:%d %b %H:%M} UTC) = {share:.0%} of {limit:,} an hour.",
+            "hour", used, limit,
+        ))
+    return findings
+
+
+def check_storage(storage: dict | None) -> list[Finding]:
+    """R2 storage against the free 10 GB; nothing when it could not be read (budget_check says so)."""
+    if not storage:
+        return []
+    used = float(storage["bytes"])
+    share = used / R2_STORAGE_BYTES
+    return [Finding(
+        "cloudflare-r2-storage", _level(share),
+        f"cloudflare-r2-storage: {used / 1000**3:,.2f} GB in {int(storage.get('objects') or 0):,} files on {storage['day']} = {share:.0%} of 10 GB.",
+        "size", used, R2_STORAGE_BYTES, "bytes",
+    )]
+
+
 def daily(rows: list[dict]) -> dict[str, dict[str, float]]:
     """The calls per day of each service with a limit: {service: {"YYYY-MM-DD": calls}}."""
     out: dict[str, dict[str, float]] = {}
@@ -145,7 +216,7 @@ def summary(findings: list[Finding] | None, now: datetime) -> dict:
     `findings` None: the usage counter did not answer."""
     services = [
         {"key": f.service, "name": NAMES.get(f.service, f.service), "period": f.period,
-         "used": round(f.used), "limit": f.limit, "share": round(f.used / f.limit, 4), "level": f.level, "unit": "calls"}
+         "used": round(f.used), "limit": f.limit, "share": round(f.used / f.limit, 4), "level": f.level, "unit": f.unit}
         for f in findings or [] if f.period
     ]
     notes = [{"key": f.service, "level": f.level, "text": f.text} for f in findings or [] if not f.period and f.level != "ok"]

@@ -154,3 +154,18 @@ def calls(days: int = 35, client: httpx.Client | None = None) -> list[dict] | No
     except (httpx.HTTPError, ValueError, KeyError) as e:
         log.warning("usage counter: %s", e)
         return None
+
+
+def runs(days: int = 8, client: httpx.Client | None = None) -> list[dict] | None:
+    """The job runs of the last days (decision 0074): {run, day, job, start, seconds, status, net, summary, failures}."""
+    key = _key()
+    if not key:
+        return None
+    try:
+        c = client or httpx.Client()
+        resp = c.get(f"{BASE_URL}/runs", params={"days": days}, headers={"Authorization": f"Bearer {key}"}, timeout=20)
+        resp.raise_for_status()
+        return list(resp.json()["rows"])
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        log.warning("usage counter: %s", e)
+        return None

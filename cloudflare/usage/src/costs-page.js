@@ -252,7 +252,21 @@ export function placeTotals(rows) {
   return t;
 }
 
-const HELPERS = [fmt, esc, addDays, daysBetween, minusYear, periodRange, compareRange, kindOf, filterLines, sumLines, groups,
+// A budget check row (limits.summary): in which view it belongs and how it was measured.
+// "hour" (Open-Meteo's busiest 60 minutes) sits with the daily limits, "size" (R2 storage) with the monthly ones.
+export function reportView(period) {
+  return period === "day" || period === "hour" ? "day" : "month";
+}
+
+export function measuredAs(row) {
+  return ({ day: "busiest day, last 7", hour: "busiest 60 min, last 7 days", size: "stored now", month: "month, projected" })[row.period] || row.period;
+}
+
+export function amount(value, unit) {
+  return unit === "bytes" ? fmt(value / 1e9, 2) + " GB" : fmt(value);
+}
+
+const HELPERS = [reportView, measuredAs, amount, fmt, esc, addDays, daysBetween, minusYear, periodRange, compareRange, kindOf, filterLines, sumLines, groups,
   dailyValues, limitBlock, monthPace, busiestHour, change, mdCell, mdTable, placeRows, placeTotals];
 
 // --- The page's own code (browser only) ------------------------------------------------------
@@ -425,10 +439,10 @@ function main() {
       return null;
     }
     el("latest-title").textContent = "Latest budget check (" + rep.day + ", " + clock(rep.time) + ", " + (s.level || "") + ")";
-    const rows = (s.services || []).filter((x) => x.period === state.per).sort((a, b) => b.share - a.share);
+    const rows = (s.services || []).filter((x) => reportView(x.period) === state.per).sort((a, b) => b.share - a.share);
     el("latest").innerHTML = "<tr><th>Service</th><th>Measured as</th><th class=n>Used</th><th class=n>Limit</th><th class=n>Share</th><th>Level</th></tr>" +
       (rows.length ? "" : '<tr><td class="muted" colspan="6">No ' + (state.per === "day" ? "daily" : "monthly") + " limits in this report.</td></tr>") +
-      rows.map((x) => "<tr><td>" + esc(x.name || x.key) + "</td><td>" + (x.period === "day" ? "busiest day, last 7" : "month, projected") + "</td><td class=n>" + fmt(x.used) + "</td><td class=n>" + fmt(x.limit) +
+      rows.map((x) => "<tr><td>" + esc(x.name || x.key) + "</td><td>" + esc(measuredAs(x)) + "</td><td class=n>" + amount(x.used, x.unit) + "</td><td class=n>" + amount(x.limit, x.unit) +
         "</td><td class=n>" + fmt(100 * x.share, 1) + ' %</td><td class="lvl-' + esc(x.level) + '">' + esc(x.level) + "</td></tr>").join("");
     el("notes").innerHTML = (s.notes || []).map((n) => '<li class="lvl-' + esc(n.level) + '">' + esc(n.text) + "</li>").join("");
     el("report").textContent = rep.markdown || "";
@@ -582,7 +596,7 @@ function main() {
     }
     if (v.latest) {
       out.push("## Latest budget check (" + v.latest.day + ", " + clock(v.latest.time) + ", " + v.latest.level + ")", "");
-      out.push(mdTable(["Service", "Measured as", "Used", "Limit", "Share", "Level"], v.latest.rows.map((x) => [x.name || x.key, x.period === "day" ? "busiest day, last 7" : "month, projected", fmt(x.used), fmt(x.limit), fmt(100 * x.share, 1) + " %", x.level])), "");
+      out.push(mdTable(["Service", "Measured as", "Used", "Limit", "Share", "Level"], v.latest.rows.map((x) => [x.name || x.key, measuredAs(x), amount(x.used, x.unit), amount(x.limit, x.unit), fmt(100 * x.share, 1) + " %", x.level])), "");
       if (v.latest.notes.length) out.push(v.latest.notes.map((n) => "- " + n.level + ": " + n.text).join("\n"), "");
     }
     out.push("## Open-Meteo calls by group", "");

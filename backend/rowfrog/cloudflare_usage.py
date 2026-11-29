@@ -9,7 +9,8 @@ reads them from Cloudflare's GraphQL analytics with the deploy token
 Since Nov 2026 the published files live in the R2 bucket the Pi fills and the
 Worker reads, so R2's free monthly operations count too: writes and listings
 (class A, the Pi's uploads) and reads (class B, one per /v1 file served).
-R2 has its own query, so a token without R2 analytics still gets the rest.
+R2 has its own query, so a token without R2 analytics still gets the rest; so has
+R2 storage (free: 10 GB), read as the most stored per day.
 
 Rows come back in the same shape as usage.budget(): day, service, calls.
 """
@@ -30,6 +31,11 @@ QUERY = """query($a: String!, $s: Date!, $e: Date!) { viewer { accounts(filter: 
 
 R2_QUERY = """query($a: String!, $s: Date!, $e: Date!) { viewer { accounts(filter: {accountTag: $a}) {
   r2OperationsAdaptiveGroups(limit: 10000, filter: {date_geq: $s, date_leq: $e}) { sum { requests } dimensions { date actionType } }
+} } }"""
+
+# R2 storage (free: 10 GB), the most stored per day and bucket.
+R2_STORAGE_QUERY = """query($a: String!, $s: Date!, $e: Date!) { viewer { accounts(filter: {accountTag: $a}) {
+  r2StorageAdaptiveGroups(limit: 1000, filter: {date_geq: $s, date_leq: $e}) { max { payloadSize metadataSize objectCount } dimensions { date bucketName } }
 } } }"""
 
 # Cloudflare's R2 price list: class A changes or lists, class B reads; deletes are free.
@@ -76,6 +82,22 @@ def parse_r2(answer: dict) -> list[dict]:
     return [{"day": day, "service": service, "job": "all", "calls": n} for (day, service), n in sorted(totals.items())]
 
 
+def parse_r2_storage(answer: dict) -> dict | None:
+    """The newest day's storage over all buckets: {day, bytes, objects}; None when there is no day yet."""
+    if answer.get("errors"):
+        raise ValueError(answer["errors"][0].get("message", "GraphQL error"))
+    days: dict[str, dict] = {}
+    for account in answer["data"]["viewer"]["accounts"]:
+        for r in account.get("r2StorageAdaptiveGroups") or []:
+            d = days.setdefault(r["dimensions"]["date"], {"bytes": 0, "objects": 0})
+            d["bytes"] += int(r["max"].get("payloadSize") or 0) + int(r["max"].get("metadataSize") or 0)
+            d["objects"] += int(r["max"].get("objectCount") or 0)
+    if not days:
+        return None
+    day = max(days)
+    return {"day": day, **days[day]}
+
+
 def _ask(query: str, variables: dict, token: str, client: httpx.Client | None) -> dict:
     c = client or httpx.Client()
     resp = c.post(GRAPHQL_URL, json={"query": query, "variables": variables}, headers={"Authorization": f"Bearer {token}"}, timeout=30)
@@ -98,6 +120,19 @@ def r2_daily(today: date, days: int = R2_MAX_DAYS, client: httpx.Client | None =
         return parse_r2(_ask(R2_QUERY, variables, token, client))
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         print(f"Cloudflare R2 analytics: {e!r}")
+        return None
+
+
+def r2_storage(today: date, client: httpx.Client | None = None) -> dict | None:
+    """What the R2 buckets hold now (the newest of the last 3 days); None when it cannot be read."""
+    token, account = os.environ.get("CLOUDFLARE_API_TOKEN"), os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    if not token or not account:
+        return None
+    variables = {"a": account, "s": (today - timedelta(days=3)).isoformat(), "e": today.isoformat()}
+    try:
+        return parse_r2_storage(_ask(R2_STORAGE_QUERY, variables, token, client))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        print(f"Cloudflare R2 storage: {e!r}")
         return None
 
 

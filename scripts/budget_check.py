@@ -38,10 +38,16 @@ def main() -> int:
         cloudflare = cloudflare_usage.daily(today)
         r2 = cloudflare_usage.r2_daily(today)
         findings = limits.check(rows + (cloudflare or []) + (r2 or []), today)
+        # Open-Meteo's hourly limit from the job runs (decision 0074), R2's storage from Cloudflare.
+        findings += limits.check_hours(usage.runs(days=8), today)
+        storage = cloudflare_usage.r2_storage(today)
+        findings += limits.check_storage(storage)
         if cloudflare is None:
             findings.append(limits.Finding("cloudflare", "warn", "cloudflare: Worker and D1 figures could not be read (token or analytics answer)."))
         if r2 is None:
             findings.append(limits.Finding("cloudflare-r2", "warn", "cloudflare-r2: R2 figures could not be read; the log line \"Cloudflare R2 analytics\" says why."))
+        if storage is None and cloudflare is not None:
+            findings.append(limits.Finding("cloudflare-r2-storage", "warn", "cloudflare-r2-storage: R2 storage could not be read; the log line \"Cloudflare R2 storage\" says why."))
         text = limits.report(findings, today)
         level = limits.worst(findings)
     # The sizes a phone downloads, for the data-per-user estimate (Pi only: its published folder).

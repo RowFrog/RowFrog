@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from rowfrog import limits
 from rowfrog.usage import call_weight
@@ -203,3 +203,51 @@ def test_daily_figures_per_limited_service():
         "open-meteo": {"2026-11-28": 5300.5},
         "cloudflare-workers": {"2026-11-27": 4380.0},
     }
+
+
+def _run(start, seconds, calls, service="open-meteo"):
+    return {"start": start, "seconds": seconds, "summary": {"calls": {service: calls} if calls else {}}}
+
+
+def test_busiest_hour_takes_any_60_minutes_and_counts_overlaps():
+    runs = [
+        _run("2026-11-19T04:00:05Z", 660, 1257.2),   # all clubs
+        _run("2026-11-19T04:30:05Z", 530, 1304.4),   # all lakes, 30 min later
+        _run("2026-11-19T05:25:00Z", 60, 110.0),     # model check, 85 min after the first
+        _run("2026-11-19T06:00:00Z", 60, 0),         # no Open-Meteo calls
+        _run("2026-11-10T04:00:00Z", 60, 4999.0),    # older than 7 days: left out
+    ]
+    since = datetime(2026, 11, 13, tzinfo=timezone.utc)
+    used, at = limits.busiest_hour(runs, "open-meteo", since)
+    assert round(used, 1) == 2561.6 and at == datetime(2026, 11, 19, 4, 0, 5, tzinfo=timezone.utc)
+    # The lakes run (04:30-04:39) and the model check (05:25) fall into one 60 minutes from 04:30.
+    used, at = limits.busiest_hour(runs[1:3], "open-meteo", since)
+    assert round(used, 1) == 1414.4
+
+
+def test_hour_limit_levels_and_no_runs():
+    findings = limits.check_hours([_run("2026-11-19T04:00:00Z", 600, 3600.0)], TODAY)
+    assert len(findings) == 1 and findings[0].period == "hour" and findings[0].limit == 5000
+    assert findings[0].level == "warn" and "72% of 5,000 an hour" in findings[0].text
+    assert limits.check_hours(None, TODAY) == [] and limits.check_hours([], TODAY) == []
+    assert limits.check_hours([_run("2026-11-19T04:00:00Z", 60, 0)], TODAY) == []
+
+
+def test_r2_storage_against_10_gb():
+    f = limits.check_storage({"day": "2026-11-29", "bytes": 206_806_331, "objects": 1898})
+    assert f[0].level == "ok" and f[0].period == "size" and f[0].unit == "bytes" and "0.21 GB in 1,898 files" in f[0].text
+    assert limits.check_storage({"day": "2026-11-29", "bytes": 9e9, "objects": 1})[0].level == "alert"
+    assert limits.check_storage(None) == []
+    s = limits.summary(f, datetime(2026, 11, 29, 6, 10, tzinfo=timezone.utc))
+    assert s["services"][0]["unit"] == "bytes" and s["services"][0]["limit"] == 10_000_000_000
+
+
+def test_r2_storage_parse_takes_the_newest_day_over_all_buckets():
+    from rowfrog import cloudflare_usage
+    answer = {"data": {"viewer": {"accounts": [{"r2StorageAdaptiveGroups": [
+        {"dimensions": {"date": "2026-11-28", "bucketName": "rowfrog-api"}, "max": {"payloadSize": 209015994, "metadataSize": 154667, "objectCount": 1904}},
+        {"dimensions": {"date": "2026-11-29", "bucketName": "rowfrog-api"}, "max": {"payloadSize": 206652098, "metadataSize": 154233, "objectCount": 1898}},
+        {"dimensions": {"date": "2026-11-29", "bucketName": "other"}, "max": {"payloadSize": 1000, "metadataSize": 0, "objectCount": 2}},
+    ]}]}}}
+    assert cloudflare_usage.parse_r2_storage(answer) == {"day": "2026-11-29", "bytes": 206807331, "objects": 1900}
+    assert cloudflare_usage.parse_r2_storage({"data": {"viewer": {"accounts": [{"r2StorageAdaptiveGroups": []}]}}}) is None

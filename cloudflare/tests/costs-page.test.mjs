@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  PAGE, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, monthPace, periodRange, placeRows, placeTotals, sumLines,
+  PAGE, amount, measuredAs, reportView, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, monthPace, periodRange, placeRows, placeTotals, sumLines,
 } from "../usage/src/costs-page.js";
 
 test("the page's script parses", () => {
@@ -102,4 +102,16 @@ test("clubs and lakes: search, kind and use, most calls first with their share",
   assert.deepEqual(placeRows(places, { use: "unused" }).map((p) => p.id), ["starnberger-see", "frankfurter-rg-germania"]);
   assert.deepEqual(placeRows(places, { q: "RG germ" }).map((p) => p.id), ["frankfurter-rg-germania"]);
   assert.deepEqual(placeTotals(placeRows(places)), { calls: 100, used: 30, unused: 70, nUsed: 1, nUnused: 2 });
+});
+
+test("budget check rows: hourly with the daily limits, storage with the monthly ones", () => {
+  assert.equal(reportView("day"), "day");
+  assert.equal(reportView("hour"), "day");
+  assert.equal(reportView("month"), "month");
+  assert.equal(reportView("size"), "month");
+  assert.equal(measuredAs({ period: "hour" }), "busiest 60 min, last 7 days");
+  assert.equal(measuredAs({ period: "size" }), "stored now");
+  assert.equal(amount(206807000, "bytes"), "0.21 GB");
+  assert.equal(amount(10e9, "bytes"), "10.00 GB");
+  assert.equal(amount(2672, "calls"), "2,672");
 });
