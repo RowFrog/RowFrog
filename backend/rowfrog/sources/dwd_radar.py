@@ -25,6 +25,8 @@ from datetime import datetime, timedelta
 
 import httpx
 
+from .. import outage, timing
+
 WMS_URL = "https://maps.dwd.de/geoserver/dwd/wms"
 LAYER = "dwd:Niederschlagsradar"
 STEP_MINUTES = 15
@@ -88,10 +90,11 @@ async def _reading_with_retry(client: httpx.AsyncClient, lat: float, lon: float,
     for attempt in range(TRIES):
         try:
             return await _reading(client, lat, lon, time)
-        except READING_ERRORS:
-            if attempt == TRIES - 1:
+        except READING_ERRORS as e:
+            if attempt == TRIES - 1 or not outage.own_retry(e if isinstance(e, httpx.HTTPError) else None,
+                                                          getattr(getattr(e, "response", None), "status_code", None)):
                 raise
-            await asyncio.sleep(RETRY_SECONDS * (attempt + 1))
+            await timing.asleep("radar retry", RETRY_SECONDS * (attempt + 1))
     raise AssertionError("unreachable")
 
 

@@ -33,7 +33,6 @@ Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
 import math
@@ -46,6 +45,8 @@ from pathlib import Path
 from typing import Iterable
 
 import httpx
+
+from .. import outage, timing
 
 WFS_URL = "https://maps.dwd.de/geoserver/dwd/ows"
 ENGLISH_CAP_URL = (
@@ -216,17 +217,19 @@ RETRY_DELAYS_S = (2.0, 5.0)
 
 
 async def _get(client: httpx.AsyncClient, url: str, **kwargs) -> httpx.Response:
-    """GET with a few quick retries on dropped connections, timeouts, "too many requests" and server errors."""
+    """GET with a few quick retries on dropped connections, timeouts, "too many requests" and server errors.
+    In the forecast run the outage rule (outage.py) takes over network errors and 5xx: no own retry then."""
     for delay in (*RETRY_DELAYS_S, None):
         try:
             resp = await client.get(url, **kwargs)
-            if (resp.status_code < 500 and resp.status_code != 429) or delay is None:
+            if (resp.status_code < 500 and resp.status_code != 429) or delay is None \
+                    or not outage.own_retry(status=resp.status_code):
                 resp.raise_for_status()
                 return resp
-        except httpx.TransportError:
-            if delay is None:
+        except httpx.TransportError as e:
+            if delay is None or not outage.own_retry(e):
                 raise
-        await asyncio.sleep(delay)
+        await timing.asleep("dwd retry", delay)
     raise AssertionError("unreachable")
 
 
@@ -240,7 +243,7 @@ async def _get_json(client: httpx.AsyncClient, url: str, **kwargs) -> dict:
         except ValueError:
             if delay is None:
                 raise
-        await asyncio.sleep(delay)
+        await timing.asleep("dwd retry", delay)
     raise AssertionError("unreachable")
 
 

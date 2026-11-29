@@ -35,6 +35,7 @@ from datetime import date, timedelta
 
 import httpx
 
+from .. import timing
 from . import lake_ice_satellite
 
 SH = "https://sh.dataspace.copernicus.eu"
@@ -66,26 +67,163 @@ TILE_PIXELS = 1024
 OVERVIEW_ABOVE = 4000
 OVERVIEW_PIXELS = 2500
 
-# The free account allows only a few requests a minute: pause between requests, and wait out a refusal.
-PAUSE_SECONDS = 2.0
-RATE_LIMIT_WAITS = (30, 65)
+# The free account allows 300 requests and 300 processing units a minute (and 10,000 of
+# each a month; Copernicus Data Space "Quotas and limitations", Nov 2026). The run keeps
+# below MAX_PER_MINUTE of both over any 60 s, weighing each request by its estimated
+# units (owner, 27 Nov 2026: no fixed pause, 275 a minute, smarter 429).
+MAX_PER_MINUTE = 275
+MAX_UNITS_PER_MINUTE = 275.0
+# After a second 429 in a row: one wait of this long, the request moves to the end of
+# the queue (Deferred) and the limits drop by CAP_DROP for the rest of the run.
+SECOND_429_WAIT = 60.0
+CAP_DROP = 0.9
 
 log = logging.getLogger(__name__)
 # Requests sent since the process started, for the usage report.
 requests_made = 0
+# Processing units since the process started: Copernicus's own figure where the answer
+# says it (x-processingunits-spent), else the estimate (budget check, decision 0069 follow-up).
+units_spent = 0.0
 
 
-def _post(client: httpx.Client, url: str, **kwargs) -> httpx.Response:
-    global requests_made
-    for wait in (*RATE_LIMIT_WAITS, None):
-        time.sleep(PAUSE_SECONDS)
+class Deferred(httpx.HTTPError):
+    """Refused twice for too many requests (429): asked again at the end of the run's queue."""
+
+
+def estimate_units(url: str, request: dict) -> float:
+    """Processing units a request is estimated to cost: output pixels / 512² x input bands / 3
+    (at least 1) x 2 for FLOAT32 output x the days asked (Statistical API). An estimate,
+    checked against the answers' own figure in the copernicus: line."""
+    bands = 4 if PICTURE_SCRIPT in str(request.get("evalscript", "")) else 2
+    band_factor = max(1.0, bands / 3)
+    if "/statistics" in url:
+        agg = request.get("aggregation", {})
+        geometry = request.get("input", {}).get("bounds", {}).get("geometry", {})
+        points = [p for ring in geometry.get("coordinates", []) for p in ring]
+        if not points:
+            return 1.0
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        width = max(1.0, (max(xs) - min(xs)) / float(agg.get("resx", 0.0008)))
+        height = max(1.0, (max(ys) - min(ys)) / float(agg.get("resy", 0.0005)))
+        span = agg.get("timeRange", {})
+        try:
+            days = max(1, (date.fromisoformat(span["to"][:10]) - date.fromisoformat(span["from"][:10])).days)
+        except (KeyError, ValueError):
+            days = 1
+        return width * height / 512**2 * band_factor * 2 * days
+    out = request.get("output", {})
+    return int(out.get("width", 512)) * int(out.get("height", 512)) / 512**2 * band_factor
+
+
+class Pacer:
+    """Keeps the last 60 s of requests and units below the limits."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[float, float]] = []  # (monotonic time, estimated units)
+        self.cap = 1.0
+        self.peak_requests = 0
+        self.peak_units = 0.0
+        self.waited = 0.0
+        self.refused = 0
+        self.deferred = 0
+        self.estimated = 0.0
+        self.reported = 0.0
+        self.estimated_where_reported = 0.0
+        self.requests = 0
+
+    def _trim(self, now: float) -> None:
+        self.sent = [(t, u) for t, u in self.sent if now - t < 60]
+
+    def until_free(self, now: float) -> float:
+        """Seconds until the oldest request of the window leaves it."""
+        self._trim(now)
+        return max(0.0, 60 - (now - self.sent[0][0])) if self.sent else 0.0
+
+    def admit(self, units: float, sleep=time.sleep) -> None:
+        while True:
+            now = time.monotonic()
+            self._trim(now)
+            used = sum(u for _, u in self.sent)
+            if not self.sent or (len(self.sent) + 1 <= MAX_PER_MINUTE * self.cap
+                                 and used + units <= MAX_UNITS_PER_MINUTE * self.cap):
+                self.sent.append((now, units))
+                self.peak_requests = max(self.peak_requests, len(self.sent))
+                self.peak_units = max(self.peak_units, used + units)
+                return
+            wait = self.until_free(now) + 0.05
+            sleep(wait)
+            self.waited += time.monotonic() - now
+            timing.wait("copernicus pacing", time.monotonic() - now)
+
+    def window(self) -> tuple[int, float]:
+        self._trim(time.monotonic())
+        return len(self.sent), sum(u for _, u in self.sent)
+
+    def line(self) -> str:
+        ratio = f" (×{self.reported / self.estimated_where_reported:.2f})" if self.estimated_where_reported else ""
+        reported = f"{self.reported:.1f}" if self.estimated_where_reported else "none"
+        return (f"  copernicus: {self.requests} req, units est {self.estimated:.1f} / reported {reported}{ratio},"
+                f" peak 60 s {self.peak_requests} req {self.peak_units:.1f} units of {MAX_PER_MINUTE * self.cap:.0f},"
+                f" waits {self.waited:.0f} s, 429 ×{self.refused}, deferred {self.deferred}")
+
+
+PACER = Pacer()
+
+
+def _reported_units(resp: httpx.Response) -> float | None:
+    for name in ("x-processingunits-spent", "x-processing-units-spent"):
+        value = resp.headers.get(name)
+        if value:
+            try:
+                return float(value)
+            except ValueError:
+                return None
+    return None
+
+
+def _post(client: httpx.Client, url: str, sleep=time.sleep, **kwargs) -> httpx.Response:
+    """POST to Sentinel Hub within the limits. A 429 is waited out once (its Retry-After,
+    else until the window frees up); a second one in a row waits SECOND_429_WAIT, lowers
+    the limits and raises Deferred, so the caller can ask again at the end of its queue."""
+    global requests_made, units_spent
+    units = estimate_units(url, kwargs.get("json") or {})
+    for attempt in range(2):
+        PACER.admit(units, sleep)
         requests_made += 1
+        PACER.requests += 1
+        t0 = time.monotonic()
         resp = client.post(url, **kwargs)
-        if resp.status_code != 429 or wait is None:
+        if resp.status_code != 429:
+            reported = _reported_units(resp)
+            PACER.estimated += units
+            units_spent += reported if reported is not None else units
+            if reported is not None:
+                PACER.reported += reported
+                PACER.estimated_where_reported += units
+            if timing.TIMING is not None and timing.TIMING.level >= 3:
+                timing.item("copernicus request", url.rsplit("/", 1)[-1], time.monotonic() - t0, None,
+                            reported if reported is not None else units)
             resp.raise_for_status()
             return resp
-        time.sleep(wait)
-    raise AssertionError("unreachable")
+        PACER.refused += 1
+        count, used = PACER.window()
+        retry_after = resp.headers.get("retry-after")
+        log.warning("Copernicus 429 (window %d req, %.1f units; Retry-After %s)", count, used, retry_after or "none")
+        if attempt == 0:
+            try:
+                wait = float(retry_after) if retry_after else PACER.until_free(time.monotonic())
+            except ValueError:
+                wait = PACER.until_free(time.monotonic())
+            wait = max(wait, 1.0)
+        else:
+            wait = SECOND_429_WAIT
+            PACER.cap *= CAP_DROP
+            PACER.deferred += 1
+        t0 = time.monotonic()
+        sleep(wait)
+        timing.wait("copernicus 429", time.monotonic() - t0)
+    raise Deferred("Copernicus refused twice (429); asked again later")
+
 
 CLOUD_SCRIPT = """//VERSION=3
 function setup() {

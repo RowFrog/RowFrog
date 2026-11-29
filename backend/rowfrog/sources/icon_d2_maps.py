@@ -269,19 +269,30 @@ def _step_cuts(job: tuple[dict[str, bytes], list[Tile]]) -> dict[str, dict[str, 
     return out
 
 
-def _cuts_of_steps(jobs: list) -> list:
-    """_step_cuts of every step, in order; on `_workers()` processes, else (or if they fail) here."""
+def _cuts_of_steps(jobs: list, steps: list[int] | None = None) -> list:
+    """_step_cuts of every step, in order; on `_workers()` processes, else (or if they fail) here.
+    Each step's decode time goes to the timing logs ("map steps")."""
+    import functools
+
+    from .. import timing
+
     workers = _workers()
+    timed = functools.partial(timing.timed, _step_cuts)
+    results = None
     if workers > 1 and len(jobs) > 1:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
 
         try:
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-                return list(pool.map(_step_cuts, jobs))
+                results = list(pool.map(timed, jobs))
         except Exception:  # a worker died or could not start: one after another, as before
-            pass
-    return [_step_cuts(job) for job in jobs]
+            results = None
+    if results is None:
+        results = [timed(job) for job in jobs]
+    for n, (_, seconds, cpu) in enumerate(results):
+        timing.item("map steps", str(steps[n] if steps else n), seconds, cpu)
+    return [cuts for cuts, _, _ in results]
 
 
 def build(out: Path, points: list[tuple[float, float]], now: datetime | None = None,
@@ -310,7 +321,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     cut: dict[str, dict[str, list[np.ndarray]]] = {t.id: {v: [] for v in VALUES} for t in tiles}
     totals: dict[str, np.ndarray] = {}  # tile -> rain since the run began, at the step before
     last_step = 0
-    for step, tile_cuts in zip(steps, _cuts_of_steps(jobs)):
+    for step, tile_cuts in zip(steps, _cuts_of_steps(jobs, list(steps))):
         for tile in tiles:
             c = tile_cuts[tile.id]
             u, v = c["u_10m"], c["v_10m"]
