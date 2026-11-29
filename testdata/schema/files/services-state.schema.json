@@ -3,7 +3,7 @@
  "title": "services-state.json",
  "description": "The Pi's connection monitor's newest services check (every 5 min): its state, when it ran, which services failed and the router's packet loss. Written whole (temp file + rename) on every logged run to ~/data/connection/services-state.json (services_state_file in connection_config.py moves it). RowFrog uses only state down/lan and ignores the file when time is more than 10 minutes old. Format 1, without a version field: a field may be added (readers ignore unknown fields); removing, renaming or retyping one adds \"version\": 2.",
  "x-sample": "services-state.json",
- "x-writer": "the Pi project: pi-connection connection_services.py write_state() (v1.4.8 on), checked against this schema by its tests/test_services.py",
+ "x-writer": "the Pi project: the Pi's connection monitor, which checks its writes against this schema",
  "type": "object",
  "required": ["state", "time", "failed", "router_loss"],
  "properties": {
