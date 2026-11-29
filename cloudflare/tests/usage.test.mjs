@@ -313,3 +313,48 @@ test("/reports turns away bad reports", async () => {
   }
   assert.deepEqual(env.DB.rows("SELECT * FROM reports"), []);
 });
+
+const INFO = { start: "2026-11-29T09:30:00Z", seconds: 76, status: "ok", net: "ok",
+  summary: { clubs: { fresh: 0, kept: 5, none: 0 }, views: 4 },
+  failures: [{ service: "dwd", category: "radar", failed: 53, reasons: { timeout: 49, "http-404": 4 } }] };
+
+test("/calls keeps the run's info once, also from a run without lines, and /runs lists them", async () => {
+  const post = (body) => get("/calls", { method: "POST", key: KEY, body: JSON.stringify(body) });
+  const run = { run: "publish-20261129T093116Z-1", job: "publish", day: today(), lines: [LINE], info: INFO };
+  assert.equal((await post(run)).status, 200);
+  assert.deepEqual(await (await post(run)).json(), { ok: true, again: true });
+  const quiet = { run: "publish-20261129T100116Z-1", job: "publish", day: today(), lines: [], info: { ...INFO, start: "2026-11-29T10:00:00Z", failures: [] } };
+  assert.equal((await post(quiet)).status, 200);
+  const { days, rows } = await (await get("/runs", { key: KEY })).json();
+  assert.equal(days, 7);
+  assert.deepEqual(rows.map((r) => [r.run, r.start, r.status, r.net, r.seconds]), [
+    [quiet.run, "2026-11-29T10:00:00Z", "ok", "ok", 76],
+    [run.run, "2026-11-29T09:30:00Z", "ok", "ok", 76],
+  ]);
+  assert.deepEqual(rows[1].summary, INFO.summary);
+  assert.deepEqual(rows[1].failures, INFO.failures);
+  assert.equal(env.DB.rows("SELECT * FROM calls").length, 1);
+  assert.equal((await get("/runs", { key: "wrong" })).status, 401);
+});
+
+test("/calls turns away a bad run info and keeps nothing of that run", async () => {
+  const base = { run: "r-2", job: "publish", day: today(), lines: [LINE] };
+  const bad = [
+    { ...base, lines: [] },
+    { ...base, info: "x" },
+    { ...base, info: { ...INFO, start: "09:30" } },
+    { ...base, info: { ...INFO, seconds: -1 } },
+    { ...base, info: { ...INFO, status: "Not OK" } },
+    { ...base, info: { ...INFO, net: "" } },
+    { ...base, info: { ...INFO, summary: [] } },
+    { ...base, info: { ...INFO, summary: { text: "x".repeat(4001) } } },
+    { ...base, info: { ...INFO, failures: Array(51).fill(INFO.failures[0]) } },
+    { ...base, info: { ...INFO, failures: [{ ...INFO.failures[0], reasons: { "Time Out": 1 } }] } },
+    { ...base, info: { ...INFO, failures: [{ ...INFO.failures[0], failed: 1.5 }] } },
+  ];
+  for (const body of bad) {
+    assert.equal((await get("/calls", { method: "POST", key: KEY, body: JSON.stringify(body) })).status, 400, JSON.stringify(body).slice(0, 120));
+  }
+  assert.deepEqual(env.DB.rows("SELECT * FROM runs"), []);
+  assert.deepEqual(env.DB.rows("SELECT * FROM calls"), []);
+});

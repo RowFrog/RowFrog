@@ -43,7 +43,8 @@ async function get(path, headers = {}) {
 test("with a valid Access token the page and its data are served", async () => {
   env.DB.db.exec(`INSERT INTO calls VALUES ('${today()}', 'publish', 'open-meteo', 'club-48h', 'used', 4, 0, 0, 40, 56, 'cape');
                   INSERT INTO budget VALUES ('${today()}', 'open-meteo', 'publish', 56);
-                  INSERT INTO reports VALUES ('${today()}', 'budget', '2026-11-29T06:10:25Z', '{"level":"ok","services":[]}', '# Usage limits')`);
+                  INSERT INTO reports VALUES ('${today()}', 'budget', '2026-11-29T06:10:25Z', '{"level":"ok","services":[]}', '# Usage limits');
+                  INSERT INTO runs VALUES ('publish-1', '${today()}', 'publish', '2026-11-29T09:30:00Z', 76, 'ok', 'ok', '{"views":4}', '[]')`);
   const auth = { "cf-access-jwt-assertion": await token() };
   const page = await get("/costs", auth);
   assert.equal(page.status, 200);
@@ -55,6 +56,8 @@ test("with a valid Access token the page and its data are served", async () => {
   assert.equal(data.calls[0].category, "club-48h");
   assert.deepEqual(data.budget, [{ day: today(), service: "open-meteo", job: "publish", calls: 56 }]);
   assert.deepEqual(data.reports, [{ day: today(), kind: "budget", time: "2026-11-29T06:10:25Z", summary: { level: "ok", services: [] }, markdown: "# Usage limits" }]);
+  assert.deepEqual(data.runs, [{ run: "publish-1", day: today(), job: "publish", start: "2026-11-29T09:30:00Z", seconds: 76, status: "ok", net: "ok", summary: { views: 4 }, failures: [] }]);
+  assert.equal(data.run_days, 7);
   assert.deepEqual(env.DB.rows("SELECT * FROM hits"), []); // never counted as use
 });
 

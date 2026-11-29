@@ -61,6 +61,7 @@ def main() -> None:
     if args.gkd == "only":
         with httpx.Client(follow_redirects=True) as client:
             print("\n".join("  " + l for l in app_check.log_gkd(client, args.data_dir, points)))
+        call_log.run_info("ok", points=len(points))
         return
     models = mc.models_for(args.stage)
     print(f"{len(points)} points, {len(models)} models")
@@ -113,6 +114,7 @@ def main() -> None:
     text = mc.report(points, stored, obs, used, now, land)
     (args.data_dir / "report.md").write_text(text + "\n", encoding="utf-8")
     write_summary(args.data_dir, mc.summary(points, stored, obs, used, now, gkd), now)
+    call_log.run_info("ok", points=len(points), models=len(models), stored_hours=len(stored))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -305,3 +306,46 @@ def test_report_budget(monkeypatch):
     assert not usage.report_budget(report, failing)
     monkeypatch.delenv("RW_USAGE_KEY")
     assert not usage.report_budget(report, client)
+
+
+def test_a_run_sends_its_info_with_failures_and_reasons(net, tmp_path):
+    answers, posts = net
+    answers["maps.dwd.de"] = 503
+    answers["www.gkd.bayern.de"] = httpx.ReadTimeout("slow")
+    (tmp_path / "services-state.json").write_text(json.dumps({"state": "partial", "time": "2026-11-28T11:58:00Z"}))
+    call_log.start("publish")
+    with httpx.Client() as client:
+        client.get("https://maps.dwd.de/geoserver/dwd/wms")
+        client.get("https://maps.dwd.de/geoserver/dwd/wms")
+        with pytest.raises(httpx.ReadTimeout):
+            client.get("https://www.gkd.bayern.de/en/lakes/watertemperature/bayern/1/current-values/table")
+    call_log.run_info("ok", clubs={"fresh": 5, "kept": 1, "none": 0})
+    call_log.run_info(views=4)
+    post = call_log.finish(now=NOW)
+    info = post["info"]
+    assert info["status"] == "ok" and info["net"] == "partial"
+    assert info["summary"] == {"clubs": {"fresh": 5, "kept": 1, "none": 0}, "views": 4}
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", info["start"]) and info["seconds"] >= 0
+    assert [(f["service"], f["failed"], f["reasons"]) for f in info["failures"]] == [
+        ("dwd", 2, {"http-503": 2}), ("gkd", 1, {"timeout": 1})]
+    assert posts == [post]
+
+
+def test_a_run_without_requests_still_sends_its_info(net, tmp_path):
+    answers, posts = net
+    call_log.start("publish")
+    post = call_log.finish(now=NOW)
+    assert post["lines"] == [] and post["info"]["status"] == "unknown" and post["info"]["net"] == "none"
+    assert posts == [post]
+
+
+def test_the_connection_state_for_the_info(tmp_path, monkeypatch):
+    path = tmp_path / "s.json"
+    monkeypatch.setenv("SERVICES_STATE", str(path))
+    assert call_log.services_state(NOW) == "none"
+    path.write_text(json.dumps({"state": "ok", "time": "2026-11-28T09:00:00Z"}))
+    assert call_log.services_state(NOW) == "old"
+    path.write_text("not json")
+    assert call_log.services_state(NOW) == "old"
+    path.write_text(json.dumps({"state": "LAN!", "time": "2026-11-28T11:59:00Z"}))
+    assert call_log.services_state(NOW) == "lan"

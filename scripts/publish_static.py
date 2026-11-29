@@ -243,6 +243,26 @@ def run_summary(started: datetime, finished: datetime) -> str:
     )
 
 
+def run_counts() -> dict:
+    """The run summary's figures as data, for the run's row on the Costs page (call_log.run_info)."""
+
+    def states(d: dict[str, str]) -> dict[str, int]:
+        values = list(d.values())
+        return {k: values.count(k) for k in ("fresh", "kept", "none")}
+
+    return {
+        "clubs": states(RUN.clubs),
+        "lakes": states(RUN.lakes),
+        "forecasts": RUN.forecasts,
+        "without_water": sum(RUN.no_water.values()),
+        "views": len(RUN.views),
+        "empty_views": len(RUN.empty_views),
+        "old_views": len(RUN.old_views),
+        "water": {name: [len(api.water_counts[n].readings), len(api.water_counts[n].asked)]
+                  for n, name in api.WATER_NETWORK_NAMES.items()},
+    }
+
+
 def last_ready(now: datetime, every_hours: int, offset: timedelta = timedelta()) -> datetime:
     """When the newest forecast run (every `every_hours` from 00 UTC) became ready."""
     delay, latest = READY_AFTER, now
@@ -1782,10 +1802,14 @@ def main() -> int:
         DEFERRED_PICTURES = args.state.parent / "copernicus-deferred.json"
     global UPLOADER
     UPLOADER = start_uploader(args.out)
+    result = None
     try:
-        return publish(args, now, state)
+        result = publish(args, now, state)
+        return result
     finally:
         print(run_summary(now, datetime.now(timezone.utc)))
+        call_log.run_info("ok" if result == 0 else "error" if result is None else f"exit-{result}",
+                          clubs_mode=args.clubs, **run_counts())
         if UPLOADER is not None:
             UPLOADER.close()
             UPLOADER = None
