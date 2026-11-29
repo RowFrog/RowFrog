@@ -87,3 +87,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 69 | 2026-11-28 | [Every outside call is logged by category, used or other, on D1 and the Pi](0069-calls-by-category.md) |
 | 70 | 2026-11-28 | [The small print at a club page's end is a card](0070-small-print-at-page-end-is-a-card.md) |
 | 71 | 2026-11-29 | [The forecast run logs where its time goes, stops waiting for services that are down, and paces Copernicus by the minute](0071-run-timing-outage-rule-copernicus-pacing.md) |
+| 72 | 2026-11-29 | [The browser may keep the website's files, but asks each time](0072-website-files-kept-by-the-browser.md) |

@@ -209,7 +209,9 @@ async function digest(text) {
 function guarded(response) {
   const out = new Response(response.body, response);
   out.headers.set("X-Robots-Tag", NO_ROBOTS);
-  out.headers.set("Cache-Control", "private, no-store");
+  // The browser may keep a copy, but asks each time (Pages answers "304" while the file is unchanged), so
+  // the password still counts on every load; "no-store" downloaded every file again (decision 0072).
+  out.headers.set("Cache-Control", "private, no-cache");
   out.headers.set("Referrer-Policy", "no-referrer");
   out.headers.set("X-Content-Type-Options", "nosniff");
   out.headers.set("X-Frame-Options", "DENY");
