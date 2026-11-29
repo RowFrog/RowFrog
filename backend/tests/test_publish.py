@@ -590,6 +590,45 @@ def test_written_files_go_online_while_the_run_goes_on(tmp_path, monkeypatch, ca
     assert "Uploaded 2 files while the run went on, in 2 batches" in capsys.readouterr().out
 
 
+def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
+    # The maps are written by icon_d2_maps, not by write(); a new map run hands them all to PUBLISH_UPLOAD.
+    # A stand-in for icon_d2_maps, which needs numpy and eccodes (the satellite extra).
+    import types
+
+    import rowfrog.sources
+
+    icon_d2_maps = types.SimpleNamespace(requests_made=0)
+    monkeypatch.setitem(sys.modules, "rowfrog.sources.icon_d2_maps", icon_d2_maps)
+    monkeypatch.setattr(rowfrog.sources, "icon_d2_maps", icon_d2_maps, raising=False)
+    out = tmp_path / "v1"
+    run = datetime(2026, 11, 29, 15, tzinfo=timezone.utc)
+
+    def build(folder, points, now, last):
+        (folder / "maps" / "t1").mkdir(parents=True)
+        (folder / "maps" / "t1" / "wind").write_bytes(b"x")
+        (folder / "maps" / "index").write_text("{}")
+        return run
+
+    class Recorder:
+        def __init__(self):
+            self.added = []
+
+        def add(self, path):
+            self.added.append(path.relative_to(out).as_posix())
+
+    recorder = Recorder()
+    icon_d2_maps.build = build
+    monkeypatch.setattr(publish, "UPLOADER", recorder)
+    state = publish.State(None)
+    publish.weather_maps(state, out, [], run)
+    assert recorder.added == ["maps/index", "maps/t1/wind"]
+    assert state.maps_run == run
+    # No newer run: nothing is sent again.
+    icon_d2_maps.build = lambda *a: None
+    publish.weather_maps(state, out, [], run)
+    assert recorder.added == ["maps/index", "maps/t1/wind"]
+
+
 def test_a_failed_upload_is_left_to_the_copy_after_the_run(tmp_path, capsys):
     up = publish.Uploader(tmp_path, f"{sys.executable} -c 'raise SystemExit(2)' {{files}}", every=60)
     up.add(tmp_path / "clubs" / "a" / "forecast")
