@@ -63,7 +63,7 @@ def test_failed_fetch_keeps_the_last_good_reading(monkeypatch):
         pass
 
     monkeypatch.setattr(api.gkd, "fetch_recent", flaky)
-    monkeypatch.setattr(api.asyncio, "sleep", no_wait)
+    monkeypatch.setattr(asyncio, "sleep", no_wait)  # the retry pause (timing.asleep)
     now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
     assert asyncio.run(api._water(None, api.water_stations.Station("gkd", "starnberg-16663002"), now))[0] == reading
     # GKD fails twice: the reading from the last run stands in, until it is too old.
@@ -158,7 +158,7 @@ def test_a_station_that_fails_is_asked_once_per_run_and_the_kept_reading_stands_
         return None
 
     monkeypatch.setattr(api.pegelonline, "fetch_recent", down)
-    monkeypatch.setattr(api.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)  # the retry pause (timing.asleep)
     api.prepared.last_water["pegelonline:abc"] = (kept, [kept])
     now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
     station = api.water_stations.Station("pegelonline", "abc")
@@ -215,7 +215,7 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
 
     monkeypatch.setattr(api.gkd, "fetch_recent", gkd_page)
     monkeypatch.setattr(api.pegelonline, "fetch_recent", down)
-    monkeypatch.setattr(api.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)  # the retry pause (timing.asleep)
     api.prepared.last_water["gkd:walled"] = (kept, [kept])
     for _ in range(3):  # three clubs on each station
         for station in (api.water_stations.Station("gkd", "good"), api.water_stations.Station("gkd", "walled"),

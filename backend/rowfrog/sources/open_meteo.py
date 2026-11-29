@@ -12,7 +12,6 @@ Data: Deutscher Wetterdienst via Open-Meteo, CC BY 4.0.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import math
@@ -25,7 +24,7 @@ from pathlib import Path
 
 import httpx
 
-from .. import call_log, sleet
+from .. import call_log, outage, sleet, timing
 
 BASE_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
@@ -100,7 +99,7 @@ async def _pace(weight: float) -> None:
         if not _recent or used + weight <= MAX_CALLS_PER_MINUTE:
             _recent.append((now, weight))
             return
-        await asyncio.sleep(60 - (now - _recent[0][0]) + 0.5)
+        await timing.asleep("open-meteo pacing", 60 - (now - _recent[0][0]) + 0.5)
 
 
 @dataclass(frozen=True)
@@ -321,8 +320,8 @@ async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str])
         try:
             resp = await client.get(url, params=params, timeout=20)
             break
-        except httpx.TransportError:
-            if attempt == 1:
+        except httpx.TransportError as e:
+            if attempt == 1 or not outage.own_retry(e):
                 _failed_in_row += 1
                 if _failed_in_row >= DOWN_AFTER:
                     _down_until = time.monotonic() + DOWN_SECONDS
