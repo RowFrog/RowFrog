@@ -143,20 +143,30 @@ async function fromBucket(request, url, bucket) {
   if (key.includes("..") || key.endsWith("/")) {
     return new Response("not found", { status: 404, headers: BUCKET_HEADERS });
   }
-  const object = await bucket.get(key);
+  // The tag is R2's own fingerprint of the file, made when the Pi uploads it (its MD5), so an
+  // unchanged file answers "304" without being read or hashed here (review of 29 Nov 2026; before,
+  // every request read the whole file and hashed it with SHA-256).
+  const asked = bucketTag(request.headers.get("if-none-match"));
+  const object = await bucket.get(key, asked ? { onlyIf: { etagDoesNotMatch: asked } } : undefined);
   if (!object) {
     return new Response("not found", { status: 404, headers: { ...BUCKET_HEADERS, "content-type": "text/plain" } });
   }
-  const body = await object.arrayBuffer();
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
-  const etag = `W/"rf-${[...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}"`;
-  const headers = new Headers({ ...BUCKET_HEADERS, etag, "content-type": contentType(url.pathname) });
-  const asked = (request.headers.get("if-none-match") || "").split(",").map((t) => t.trim().replace(/^W\//, ""));
-  if (asked.includes(etag.replace(/^W\//, ""))) {
+  const headers = new Headers({ ...BUCKET_HEADERS, etag: `W/"rf2-${object.etag}"`, "content-type": contentType(url.pathname) });
+  // Without a body the condition failed: the phone's copy is the file as it is now.
+  if (!("body" in object)) {
     headers.delete("content-type");
     return new Response(null, { status: 304, headers });
   }
-  return new Response(request.method === "HEAD" ? null : body, { status: 200, headers });
+  return new Response(request.method === "HEAD" ? null : object.body, { status: 200, headers });
+}
+
+/** R2's fingerprint from an If-None-Match this Worker gave out ("W/\"rf2-<etag>\""); null for any other. */
+function bucketTag(header) {
+  for (const tag of (header || "").split(",")) {
+    const found = tag.trim().match(/^(?:W\/)?"rf2-([0-9a-f-]+)"$/);
+    if (found) return found[1];
+  }
+  return null;
 }
 
 function day(offsetDays = 0) {

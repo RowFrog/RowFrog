@@ -1,6 +1,7 @@
 // The usage counter (cloudflare/usage): passes every request through, counts
 // club and lake loads per day, and keeps the jobs' call totals behind a key.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import worker from "../usage/src/index.js";
@@ -261,13 +262,27 @@ test("missing files and the key-protected pages are not tagged", async () => {
 });
 
 // Forecasts from the Pi (scripts/local/pi/run-publish.sh): with an R2 bucket bound as FILES the files come from the bucket.
+// Like R2: every object has an etag (the MD5 of its bytes), and get() with onlyIf.etagDoesNotMatch
+// gives the object without a body when the etag matches.
 class FakeBucket {
   constructor(files) {
     this.files = files;
+    this.bodiesRead = 0;
   }
-  async get(key) {
+  async get(key, options) {
     const text = this.files[key];
-    return text === undefined ? null : { arrayBuffer: async () => new TextEncoder().encode(text).buffer };
+    if (text === undefined) return null;
+    const etag = createHash("md5").update(text).digest("hex");
+    if (options?.onlyIf?.etagDoesNotMatch === etag) return { key, etag };
+    const bucket = this;
+    return {
+      key,
+      etag,
+      get body() {
+        bucket.bodiesRead++;
+        return new Blob([text]).stream();
+      },
+    };
   }
 }
 
@@ -278,7 +293,7 @@ test("with a FILES bucket the files come from it, open to the website, and are s
   assert.equal(await response.text(), '{"club":"mrc-1880"}');
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
   assert.match(response.headers.get("content-type"), /^application\/json/);
-  assert.match(response.headers.get("etag"), /^W\/"rf-[0-9a-f]{24}"$/);
+  assert.match(response.headers.get("etag"), /^W\/"rf2-[0-9a-f]{32}"$/);
   assert.equal(upstream.length, 0, "GitHub is never asked");
   assert.deepEqual(env.DB.rows("SELECT kind, id, n FROM hits"), [{ kind: "club", id: "mrc-1880", n: 1 }]);
 
@@ -290,6 +305,25 @@ test("with a FILES bucket the files come from it, open to the website, and are s
   );
   await ctx.done();
   assert.equal(again.status, 304);
+  assert.equal(env.FILES.bodiesRead, 1, "an unchanged file is not read again");
+  assert.equal(again.headers.get("etag"), response.headers.get("etag"));
+
+  // A changed file, or a tag from before R2's tags (rf-), gets the whole file again.
+  env.FILES.files["v1/clubs/mrc-1880/forecast"] = '{"club":"mrc-1880","new":1}';
+  const changed = await worker.fetch(
+    new Request("https://api.rowfrog.com/v1/clubs/mrc-1880/forecast", { headers: { "if-none-match": response.headers.get("etag") } }),
+    env,
+    fakeCtx()
+  );
+  assert.equal(changed.status, 200);
+  assert.equal(await changed.text(), '{"club":"mrc-1880","new":1}');
+  assert.notEqual(changed.headers.get("etag"), response.headers.get("etag"));
+  const oldTag = await worker.fetch(
+    new Request("https://api.rowfrog.com/v1/clubs/mrc-1880/forecast", { headers: { "if-none-match": 'W/"rf-0123456789abcdef01234567"' } }),
+    env,
+    fakeCtx()
+  );
+  assert.equal(oldTag.status, 200);
 
   assert.equal((await get("/v1/lakes/starnberger-see/ice.png")).headers.get("content-type"), "image/png");
   const missing = await get("/v1/clubs/missing/forecast");
