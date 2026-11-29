@@ -7,6 +7,15 @@
 // globalThis.RF_API lets the browser tests point the page at sample files.
 export const API = globalThis.RF_API ?? "https://api.rowfrog.com/v1";
 
+const dateFormats = new Map();
+/** One Intl.DateTimeFormat per language and options, kept: making one is slow (as intl() in i18n.js). */
+function dateFormat(tag, options) {
+  const key = `${tag}|${JSON.stringify(options)}`;
+  let formatter = dateFormats.get(key);
+  if (!formatter) dateFormats.set(key, (formatter = new Intl.DateTimeFormat(tag, options)));
+  return formatter;
+}
+
 /** After this the forecast counts as out of date (as ClubForecast.staleAfter in the app). */
 export const STALE_AFTER_MS = 3 * 3600 * 1000;
 
@@ -260,7 +269,7 @@ export function nightSummary(hours) {
 
 /** The local date (YYYY-MM-DD) of a time, in the lakes' time zone. */
 export function localDay(time, zone = ZONE) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(time));
+  return dateFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(time));
 }
 
 const BEAUFORT = [0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7];
@@ -893,7 +902,7 @@ export function steadierBoat(hour, waterC, boats, chosenId, limitsOf) {
  */
 export function shoreLightsState(season, now = new Date()) {
   if (season !== "apr-oct") return "on";
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, month: "numeric", day: "numeric" })
+  const parts = Object.fromEntries(dateFormat("en-GB", { timeZone: ZONE, month: "numeric", day: "numeric" })
     .formatToParts(now).map((p) => [p.type, Number(p.value)]));
   if (parts.month >= 4 && parts.month <= 10) return "on";
   if (parts.month === 3 && parts.day >= 15) return "soon";
