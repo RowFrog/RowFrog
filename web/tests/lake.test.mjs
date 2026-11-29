@@ -214,6 +214,24 @@ test("the fine rowing light follows the blended values", () => {
   assert.equal(fineLight(view, view.hours[0], limits), null);
 });
 
+// The club page draws its lake card up to five times as it fills in: the same picture is worked out once,
+// and any change to what it is made of gives a new one (review of 29 Nov 2026).
+test("the fine rowing light is worked out once for the same hour and limits", () => {
+  const view = sampleView();
+  view.hours[0].wavesMm = [50, 100, 300];
+  const limits = limitsFor(GROUPS[0], { waveAmber: 0.15 });
+  const first = fineLight(view, view.hours[0], limits);
+  const copy = { ...view, hours: view.hours.map((h) => ({ ...h })) };
+  assert.equal(fineLight(copy, copy.hours[0], limitsFor(GROUPS[0], { waveAmber: 0.15 })), first);
+  const stricter = fineLight(view, view.hours[0], limitsFor(GROUPS[0], { waveAmber: 0.05 }));
+  assert.notEqual(stricter, first);
+  assert.notDeepEqual([...stricter.data], [...first.data]);
+  view.hours[0].wavesMm[0] = 200; // changed in place
+  assert.notDeepEqual([...fineLight(view, view.hours[0], limits).data], [...first.data]);
+  view.hours[0].wavesMm[0] = 50;
+  assert.deepEqual([...fineLight(view, view.hours[0], limits).data], [...first.data]);
+});
+
 // Starnberger See, 12 Nov 2026, 23:00: 19 cells at "25 cm" were red from the server (25.4 cm over the 0.25 m limit)
 // but amber by the rounded waves, so each stayed red as a hard square on the zoomed-in map (owner's shot).
 test("a cell red only by the waves' rounding is not kept as a square", () => {

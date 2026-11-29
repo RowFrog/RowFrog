@@ -437,10 +437,26 @@ export const MAX_FINE_SIDE = 1600;
 export function fineLight(view, hour, limits) {
   const { cols: w, rows: h, cells } = view.grid;
   if (!(w > 0 && h > 0) || !cells.length || !hour.wind.every((x) => x.other != null)) return null;
-  const k = Math.max(2, Math.min(MAX_FINE, Math.floor(MAX_FINE_SIDE / Math.max(w, h))));
   const cold = view.waterC != null ? view.waterC < COLD.waterC : hour.lakeWide.reasons.some((r) => r.condition === "cold_water");
   const forBoat = limitsFor(limits.boat, limits.custom, cold ? 0 : null);
   const lim = ["windAmber", "windRed", "gustAmber", "gustRed", "waveAmber", "waveRed"].map((name) => forBoat.value(name));
+  // The same picture again (the club page draws its lake card up to five times as it fills in):
+  // the last one, when everything it is made of is the same.
+  // The grid and its points by identity, as for the blending (interpolation); the hour by its contents.
+  const key = JSON.stringify([lim, hour.lakeWide.light, hour.lights, hour.wavesMm, hour.wind]);
+  const last = lastFine;
+  if (last && last.grid === view.grid && last.points === view.points && last.key === key) return last.result;
+  const result = fineLightPixels(view, hour, lim);
+  lastFine = { grid: view.grid, points: view.points, key, result };
+  return result;
+}
+
+/** The last fine rowing light worked out, and what it was made of; one only, as a picture can be a few MB. */
+let lastFine = null;
+
+function fineLightPixels(view, hour, lim) {
+  const { cols: w, rows: h, cells } = view.grid;
+  const k = Math.max(2, Math.min(MAX_FINE, Math.floor(MAX_FINE_SIDE / Math.max(w, h))));
   const F = 5;
   const judged = (f) => {
     let l = worse(worse(light(nanNull(f[0]), lim[0], lim[1]), light(nanNull(f[1]), lim[2], lim[3])), light(nanNull(f[2]), lim[4], lim[5]));
