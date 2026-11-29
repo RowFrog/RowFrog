@@ -41,10 +41,14 @@ jobs:
       # Names used before they are set, unused imports, syntax errors (rules in pyproject.toml).
       - name: Lint (ruff)
         run: ruff check . ../scripts
-      - run: pytest -q --cov=rowfrog --cov-report=json:coverage.json
+      # The scripts folder counts too (the publisher runs from there); research
+      # probes are left out in pyproject.toml ([tool.coverage.run] omit).
+      - run: pytest -q --cov=rowfrog --cov=../scripts --cov-report=json:coverage.json
       - name: Coverage in the run summary
         if: always()
-        run: python ../scripts/coverage_summary.py pytest coverage.json "Backend" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          python ../scripts/coverage_summary.py pytest coverage.json "Backend" rowfrog/ | tee -a "$GITHUB_STEP_SUMMARY"
+          python ../scripts/coverage_summary.py pytest coverage.json "Scripts" ../scripts/ | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The Cloudflare Workers (usage counter, place suggestions, forecast timer)
   # against a fake Cloudflare: D1 on Node's SQLite with the real schema, a

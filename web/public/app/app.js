@@ -450,7 +450,11 @@ async function wireList(again) {
 const nameWatch = new ResizeObserver((entries) => {
   for (const { target } of entries) {
     target.classList.remove("short");
-    target.classList.toggle("short", target.scrollWidth > target.clientWidth + 1);
+    // Measured in fractions of a pixel: scrollWidth and clientWidth are whole pixels, and a name 0.3 px too wide
+    // showed with "…" instead of the short name (Mac Chromium at 820 px, weekly comparison, 29 Nov 2026).
+    const long = target.querySelector(".fit-long");
+    const need = long ? long.getBoundingClientRect().width : target.scrollWidth;
+    target.classList.toggle("short", need > target.getBoundingClientRect().width + 0.01);
   }
 });
 new MutationObserver(() => {
@@ -1574,6 +1578,7 @@ function wireClubPage(id, club, raw, forecast) {
   root.querySelector("#updates")?.addEventListener("click", () => openSheet(t("Updates"), updateCyclesBody(forecast, forecasts.get(club?.id ?? id)?.loadedAt)));
   root.querySelector(".hourly-card .fold")?.addEventListener("click", (e) => foldHourly(e.currentTarget));
   root.querySelectorAll(".hourly-card .nightline").forEach((b) => b.addEventListener("click", () => toggleNight(b)));
+  fitHourTimes(root.querySelector(".hourly-card"));
   root.querySelector("#add")?.addEventListener("click", () => {
     store.clubs = [...store.clubs, club];
     renderClub(id);
@@ -2150,8 +2155,8 @@ function sourceLinks(w) {
   const url = w.links?.[lang()] ?? w.links?.de;
   if (!url) return "";
   const main = w.source === "meteoswiss" ? t("Show in the MeteoSwiss app or website") : t("Show on the %@ website", serviceShort(w.source));
-  return `<p class="source-links"><a class="strong" href="${h(url)}" target="_blank" rel="noopener">${icon("link")} ${h(main)}</a>`
-    + (isDWD(w) ? `<br><a class="small" href="${WARNWETTER_APP_STORE}" target="_blank" rel="noopener">${icon("link")} ${h(t("DWD WarnWetter app in the App Store"))}</a>` : "")
+  return `<p class="source-links"><a class="strong" href="${h(url)}" target="_blank" rel="noopener">${icon("square-arrow-up-right")} ${h(main)}</a>`
+    + (isDWD(w) ? `<br><a class="small" href="${WARNWETTER_APP_STORE}" target="_blank" rel="noopener">${icon("square-arrow-down")} ${h(t("DWD WarnWetter app in the App Store"))}</a>` : "")
     + `</p>`;
 }
 
@@ -2176,7 +2181,8 @@ function shoreLights(open, season = null, now = new Date()) {
   const hours = season === "all-year"
     ? t("The lights here run all year, for shorter hours in winter. Outside these times there is no light, so check the forecast yourself.")
     : t("The lights run from 1 April to 31 October, usually from 7:00 to 22:00; times may vary by lake. Outside these times there is no light, so check the forecast yourself.");
-  return `<details class="shore" ${open ? "open" : ""}><summary>${summary}</summary>
+  // The chevron at the end that turns down when open, as the app's DisclosureGroup (weekly comparison, 29 Nov 2026).
+  return `<details class="shore" ${open ? "open" : ""}><summary><span class="label">${summary}</span><span class="chev">${icon("chevron-right")}</span></summary>
     ${state === "on" ? "" : `<p class="small">${h(t("From November to March nothing flashes on the shore, even in a storm. Check the warnings here and the forecast yourself."))}</p>`}
     <ul class="legend${state === "on" ? "" : " dimmed"}">
       ${row(40, "orange", t("Strong-wind warning"), t("Wind or gusts of Beaufort 6 to 7 (39 to 61 km/h) are expected. Boats on the water head for the shore; small boats stay ashore. The rowing light is red for small racing and training boats and amber for the others."))}
@@ -2407,6 +2413,24 @@ function coarserText(from, part) {
 }
 
 /** Opens or folds one night of the 48 hours. */
+/**
+ * A time, a night's hours or a value too wide for its column (12-hour clocks: "10:00 AM", "5 PM–7 AM"; wind
+ * "8–13" on a phone) get smaller to fit, down to 80 % (70 % for a night's hours), instead of wrapping, being cut or
+ * running into the next column, as the app's minimumScaleFactor (HourRow, NightRow). Only rows in sight are measured; a night or the second day is fitted when it opens. All are reset,
+ * then measured, then set, so the page is laid out once (weekly app vs website comparison, 29 Nov 2026).
+ */
+function fitHourTimes(scope) {
+  const cells = [...(scope?.querySelectorAll(".hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num") ?? [])];
+  cells.forEach((el) => (el.style.fontSize = ""));
+  const sizes = cells.map((el) => {
+    if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 0.5) return null;
+    const size = parseFloat(getComputedStyle(el).fontSize);
+    const least = el.classList.contains("range") ? 0.7 : 0.8;
+    return Math.max(least, el.clientWidth / el.scrollWidth) * size;
+  });
+  cells.forEach((el, i) => sizes[i] && (el.style.fontSize = `${Math.floor(sizes[i] * 10) / 10}px`));
+}
+
 function toggleNight(button) {
   const open = button.getAttribute("aria-expanded") !== "true";
   button.setAttribute("aria-expanded", String(open));
@@ -2418,6 +2442,7 @@ function toggleNight(button) {
   if (rows.nextElementSibling?.classList.contains("afternight")) {
     rows.nextElementSibling.nextElementSibling?.classList.toggle("dup", open);
   }
+  if (open) fitHourTimes(rows);
 }
 
 /**
@@ -2446,6 +2471,7 @@ function foldHourly(button) {
   box.classList.toggle("open", open);
   button.setAttribute("aria-expanded", String(open));
   button.innerHTML = foldLabel(open);
+  if (open) fitHourTimes(box);
   if (!open) document.scrollingElement.scrollTop += button.getBoundingClientRect().top - before;
 }
 
