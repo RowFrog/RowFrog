@@ -1161,20 +1161,36 @@ async def club_inputs(club: locations.Club) -> tuple[ClubInputs, datetime]:
     return await _club_inputs(club, None, now), now
 
 
+def _plain_json(x):
+    """jsonable_encoder(x), but quick for what a forecast is made of: dicts with text keys, lists,
+    text, numbers, true/false and null are copied as they are; anything else (an enum, a date, a
+    tuple's items, a dict with other keys) still goes through jsonable_encoder, so the result is
+    the same. jsonable_encoder alone was about 10 % of an all-clubs run (profile, 29 Nov 2026)."""
+    t = type(x)
+    if t is str or t is int or t is float or t is bool or x is None:
+        return x
+    if t is dict:
+        if all(type(k) is str for k in x):
+            return {k: _plain_json(v) for k, v in x.items()}
+    elif t is list or t is tuple:
+        return [_plain_json(v) for v in x]
+    from fastapi.encoders import jsonable_encoder
+
+    return jsonable_encoder(x)
+
+
 def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str | None, float, float]]:
     """build_club_forecast's JSON for (club id, inputs, now) entries, or what went wrong, with the
     seconds and CPU seconds each took; for a
     worker process (the publish job). Clubs of one lake go together, so their lake weather
     travels once and the nearby-water cache works as in one process."""
-    from fastapi.encoders import jsonable_encoder
-
     out = []
     for club_id, inputs, now in task:
         club = _locations.clubs[club_id]
         t0, c0 = time.monotonic(), time.process_time()  # each club's own time, for the timing logs
         try:
             body = build_club_forecast(club, _locations.lakes[club.lake_id], inputs, None, now)
-            row = (club_id, jsonable_encoder(body), None)
+            row = (club_id, _plain_json(body), None)
         except HTTPException as e:
             row = (club_id, None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
         except Exception as e:  # one broken club must not stop the others
