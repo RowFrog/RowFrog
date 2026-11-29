@@ -32,8 +32,9 @@ struct ForecastSourceLine: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(surface.hasPicture ? 12 : 0)
-                .plateBackground(surface, in: RoundedRectangle(cornerRadius: 12))
+                // A card like the others, over a picture and on the plain background (owner's pick 4a, 28 Nov 2026).
+                .padding(14)
+                .cardBackground(surface)
             }
             .buttonStyle(.plain)
             .accessibilityHint(tr("Shows which weather models the forecast comes from."))
