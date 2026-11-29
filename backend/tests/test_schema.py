@@ -39,7 +39,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = ROOT / "testdata" / "schema" / "v1"
 SAMPLES = ROOT / "testdata" / "api" / "v1"
-KNOWN = {"$schema", "title", "description", "type", "properties", "required", "items", "enum"}
+KNOWN = {"$schema", "title", "description", "type", "properties", "required", "items", "enum", "additionalProperties"}
 TYPES = {
     "object": lambda v: isinstance(v, dict),
     "array": lambda v: isinstance(v, list),
@@ -67,6 +67,10 @@ def problems(schema: dict, value, path: str = "$") -> list[str]:
         for k, sub in schema.get("properties", {}).items():
             if k in value:
                 found += problems(sub, value[k], f"{path}.{k}")
+        if isinstance(schema.get("additionalProperties"), dict):  # a map: every other key's value (testdata/schema/files)
+            for k, v in value.items():
+                if k not in schema.get("properties", {}):
+                    found += problems(schema["additionalProperties"], v, f"{path}.{k}")
     if isinstance(value, list) and "items" in schema:
         for i, item in enumerate(value):
             found += problems(schema["items"], item, f"{path}[{i}]")

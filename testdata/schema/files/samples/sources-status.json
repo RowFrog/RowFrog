@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "updated": "2026-11-29T18:00:12Z",
+ "sources": {
+  "dwd": {
+   "job": "publish",
+   "last_try": "2026-11-29T18:00:08Z",
+   "last_ok": null,
+   "last_fail": "2026-11-29T18:00:08Z",
+   "reason": "http-503",
+   "tries": 3,
+   "failed": 1,
+   "retried": 1,
+   "expect_min": 30,
+   "bytes_in": null,
+   "bytes_out": null,
+   "bytes_in_total": null,
+   "bytes_out_total": null,
+   "bytes_since": "2026-11-29T18:00:08Z"
+  },
+  "openmeteo": {
+   "job": "publish",
+   "last_try": "2026-11-29T18:00:09Z",
+   "last_ok": "2026-11-29T18:00:09Z",
+   "last_fail": null,
+   "reason": "",
+   "tries": 14,
+   "failed": 0,
+   "retried": 0,
+   "expect_min": 30,
+   "bytes_in": 81234,
+   "bytes_out": 5120,
+   "bytes_in_total": 81234,
+   "bytes_out_total": 5120,
+   "bytes_since": "2026-11-29T18:00:09Z"
+  }
+ }
+}
