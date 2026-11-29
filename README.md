@@ -621,7 +621,7 @@ follows the device's text size, as the app does. Added to the Home Screen, it op
 | `testdata/reasons.json` | Every reason the backend may send for an amber or red light; the backend test checks its modules and the sample files against it, and the app and website tests check each has a label and sentence (an unknown one shows "Other condition"). |
 | `testdata/rules/` | Shared rule tables (lake view colours, route rules, the cold-water badge and shore) with expected values from a separate implementation, which the app and website tests both check. |
 | `testdata/schema/v1/` | One JSON Schema per published `/v1` file; `frozen.json` lists the fields installed apps rely on, and a test fails when one goes or changes type. |
-| `testdata/states/` | Cases that run each statechart (now the route editor, `ios/RowFrog/Charts/`) through the Swift and JavaScript readers alike. |
+| `testdata/states/` | Cases that the app's and the website's tests both run: the statecharts in `ios/RowFrog/Charts/` (the route editor, and the first start since `docs/decisions/0084`) and the shared state tables (forecast status, shore lights season, warning groups). |
 | `testdata/units.json` | The unit table (values shown in each unit, Beaufort forces at the limits, decimals) that the app and website tests both check. |
 | `docs/handbook.md` | The handbook: hidden features, how to test them, launch arguments, workflows and secrets. |
 | `docs/decisions/` | One short record per owner decision (date, decision, why, what was turned down, where in the code), with an index that says how to add one. |
