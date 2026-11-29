@@ -1566,6 +1566,12 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
     if run:
         state.maps_run = run
         print(f"Weather maps from the ICON-D2 run of {run:%Y-%m-%d %H} UTC, {icon_d2_maps.requests_made} DWD requests")
+        # The maps are written by icon_d2_maps, not by write(), so they go to PUBLISH_UPLOAD here; before,
+        # only the Pi's last full copy sent them (Pi project, 29 Nov 2026: so that copy can go).
+        if UPLOADER is not None:
+            for path in sorted((out / "maps").rglob("*")):
+                if path.is_file():
+                    UPLOADER.add(path)
     else:
         print("Weather maps: no newer ICON-D2 run")
 
