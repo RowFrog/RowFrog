@@ -181,3 +181,12 @@ def test_published_folder_on_the_managed_pi(tmp_path, monkeypatch):
     assert published_sizes.folder() == tmp_path / "site" / "v1"
     (tmp_path / "data" / "rowfrog" / "site" / "v1").mkdir(parents=True)
     assert published_sizes.folder() == tmp_path / "data" / "rowfrog" / "site" / "v1"
+
+
+def test_copernicus_units_count_against_their_own_monthly_limit():
+    base = _rows(lambda i: 3000) + _rows(lambda i: 100, service="copernicus")
+    assert not [f for f in limits.check(base, TODAY) if f.service == "copernicus-units"]  # not reported yet
+    findings = limits.check(base + _rows(lambda i: 400, service="copernicus-units"), TODAY)
+    units = [f for f in findings if f.service == "copernicus-units"]
+    assert units and units[0].level in ("warn", "alert") and "10,000 a month" in units[0].text
+    assert [f.level for f in findings if f.service == "copernicus"] == ["ok"]

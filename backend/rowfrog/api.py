@@ -5,7 +5,6 @@ Run locally:  uvicorn rowfrog.api:app --reload   (from the backend folder)
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import time
@@ -17,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 from fastapi import FastAPI, HTTPException
 
-from . import ice, lake_level, lake_view, locations, outlines, river, water_estimate, warning_links, water_stations, weather_models
+from . import ice, lake_level, lake_view, locations, outage, outlines, river, timing, water_estimate, warning_links, water_stations, weather_models
 from .forecast import LOCAL, RowingHour, _thunderstorm, rowing_forecast
 from .prepared import Prepared
 from .score import HAIL_CODES, Light
@@ -617,7 +616,10 @@ async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: dateti
             f" (showing the check from {kept[0]['checkedAt']})" if kept else "",
         )
         result = kept or ({"status": "unavailable", "lakeArea": None, "items": [], "local": _local_service(club)}, [])
-        _warnings_cache[club.id] = (time.monotonic() - WARNINGS_CACHE_SECONDS + 60, result)  # retry in a minute
+        # Retried in a minute; when the outage rule did not send it (DWD or the network is
+        # down), not again in this run: the other-model forecasts reuse this answer.
+        again = WARNINGS_CACHE_SECONDS if outage.is_down(e) else 60
+        _warnings_cache[club.id] = (time.monotonic() - WARNINGS_CACHE_SECONDS + again, result)
         return result
     english = await _english_texts(client) if lake or any(w.source == "dwd" for w in local) else {}
     english = {**english, **own_english}
@@ -853,8 +855,13 @@ async def _water(
                 _gkd_rejected_until[station.key] = time.monotonic() + GKD_REJECTED_PAUSE
                 counts.failed.add(station.key)
                 break
+            status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
+            if not outage.own_retry(e, status):  # the outage rule takes over: no second try
+                _failed_at[station.key] = time.monotonic()
+                counts.failed.add(station.key)
+                break
             if attempt == 1:
-                await asyncio.sleep(2)
+                await timing.asleep("gkd retry", 2)
             continue
         if water is not None:
             prepared.last_water[station.key] = (water, history)
@@ -1154,8 +1161,9 @@ async def club_inputs(club: locations.Club) -> tuple[ClubInputs, datetime]:
     return await _club_inputs(club, None, now), now
 
 
-def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str | None]]:
-    """build_club_forecast's JSON for (club id, inputs, now) entries, or what went wrong; for a
+def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str | None, float, float]]:
+    """build_club_forecast's JSON for (club id, inputs, now) entries, or what went wrong, with the
+    seconds and CPU seconds each took; for a
     worker process (the publish job). Clubs of one lake go together, so their lake weather
     travels once and the nearby-water cache works as in one process."""
     from fastapi.encoders import jsonable_encoder
@@ -1163,13 +1171,15 @@ def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str |
     out = []
     for club_id, inputs, now in task:
         club = _locations.clubs[club_id]
+        t0, c0 = time.monotonic(), time.process_time()  # each club's own time, for the timing logs
         try:
             body = build_club_forecast(club, _locations.lakes[club.lake_id], inputs, None, now)
-            out.append((club_id, jsonable_encoder(body), None))
+            row = (club_id, jsonable_encoder(body), None)
         except HTTPException as e:
-            out.append((club_id, None, f"HTTP {e.status_code} {str(e.detail)[:120]}"))
+            row = (club_id, None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
         except Exception as e:  # one broken club must not stop the others
-            out.append((club_id, None, f"{type(e).__name__}: {e}"))
+            row = (club_id, None, f"{type(e).__name__}: {e}")
+        out.append((*row, time.monotonic() - t0, time.process_time() - c0))
     return out
 
 

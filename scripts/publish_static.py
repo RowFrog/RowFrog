@@ -46,6 +46,7 @@ import argparse
 import asyncio
 import contextvars
 import dataclasses
+import functools
 import gzip
 import hashlib
 import json
@@ -70,7 +71,7 @@ import httpx
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, ice, lake_view, locations, outlines, sleet, source_status, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, ice, lake_view, locations, outage, outlines, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -965,8 +966,12 @@ def publish_pictures(
         return
     today = now.date()
     looked = 0
+    deferred_before = set(_read_json(DEFERRED_PICTURES).get("lakes", [])) if DEFERRED_PICTURES else set()
+    queue = sorted(lake_ids, key=lambda i: (i not in deferred_before, i not in used, i))
+    deferred: list[str] = []
+    again: set[str] = set()
     try:
-        for lake_id in sorted(lake_ids, key=lambda i: (i not in used, i)):
+        for lake_id in _queue(queue, deferred, again):
             rings = (places or {}).get(lake_id) or outlines.load(lake_id)
             meta_path = out / "lakes" / lake_id / "satellite"
             old = _read_json(meta_path)
@@ -978,10 +983,12 @@ def publish_pictures(
             call_log.set_part(lake_id in used)
             if sharp_ok and rings and checked and now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
                 checked = None  # look again until every picture has its tiles
-            if not rings or (checked and now - checked < refresh) or looked >= PICTURES_PER_RUN:
+            if lake_id not in again and (not rings or (checked and now - checked < refresh) or looked >= PICTURES_PER_RUN):
                 continue
-            looked += 1
+            if lake_id not in again:
+                looked += 1
             days = sentinel2.FIRST_SEARCH_DAYS if first else sentinel2.SEARCH_DAYS
+            started, units = time.monotonic(), sentinel2.units_spent
             try:
                 latest, mostly_clear, clearest = sentinel2.choose(
                     sentinel2.cloud_by_day(client, rings[0], today - timedelta(days=days), today)
@@ -989,6 +996,15 @@ def publish_pictures(
                 body = _picture_meta(client, out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, sharp_ok)
                 if body.get("latest"):
                     _club_cloud(client, body["latest"], (areas or {}).get(lake_id, {}), old.get("latest"))
+            except sentinel2.Deferred:
+                timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_spent - units)
+                if lake_id in again:
+                    print(f"  picture {lake_id}: Copernicus refused it twice again (429); first in the next run")
+                    deferred.append(lake_id)
+                else:
+                    print(f"  picture {lake_id}: Copernicus refused it twice (429); asked again at the end")
+                    again.add(lake_id)
+                continue
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 401:  # the sign-in lasts minutes; renew it once
                     client.close()
@@ -1000,6 +1016,7 @@ def publish_pictures(
             except (httpx.HTTPError, KeyError, ValueError) as e:
                 print(f"  picture {lake_id}: {e!r}")
                 continue
+            timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_spent - units)
             body.update(checkedAt=now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
             write(meta_path, body)
             shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
@@ -1008,6 +1025,27 @@ def publish_pictures(
         call_log.set_part(None)
         if client is not None:
             client.close()
+        if DEFERRED_PICTURES is not None and (deferred or deferred_before):
+            try:
+                if deferred:
+                    DEFERRED_PICTURES.write_text(json.dumps({"lakes": sorted(deferred)}), encoding="utf-8")
+                else:
+                    DEFERRED_PICTURES.unlink(missing_ok=True)
+            except OSError as e:
+                print(f"  deferred pictures not kept: {e!r}")
+
+
+def _queue(lakes: list[str], deferred: list[str], again: set[str]):
+    """The lakes in order, then those Copernicus refused twice in this run, once more each."""
+    yield from lakes
+    done: set[str] = set()
+    while True:
+        waiting = [i for i in sorted(again) if i not in done]
+        if not waiting:
+            return
+        for lake_id in waiting:
+            done.add(lake_id)
+            yield lake_id
 
 
 # Half the side of the square around a club's launch point whose cloud counts.
@@ -1374,6 +1412,8 @@ class Uploader:
 
 
 UPLOADER: Uploader | None = None
+# Lakes whose pictures Copernicus refused twice (429) in a run: first in the next run.
+DEFERRED_PICTURES: Path | None = None
 # Folder of the long-running water temperature log (water_log.py); set next to --state, else no log.
 WATER_LOG: Path | None = None
 # UTC hour of the publish run that asks the station lakes (water_log.STATION_LAKES), once a night.
@@ -1465,7 +1505,8 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None) -> in
     inputs = []
     for lake_id in lake_ids:
         try:
-            inputs.append(asyncio.run(api.lake_view_inputs(lake_id)))
+            with timing.timed_item("lake view inputs", lake_id):
+                inputs.append(asyncio.run(api.lake_view_inputs(lake_id)))
         except HTTPException as e:
             print(f"  lake view {lake_id}: HTTP {e.status_code} {str(e.detail)[:120]}")
         except Exception as e:
@@ -1473,8 +1514,10 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None) -> in
     workers = workers or lake_view_workers()
     views = done = 0
 
-    def keep(lake_id: str, body: dict | None, problem: str | None) -> None:
+    def keep(lake_id: str, result) -> None:
         nonlocal views, done
+        (body, problem), seconds, cpu = result
+        timing.item("lake views", lake_id, seconds, cpu)
         done += 1
         if problem:
             print(f"  lake view {lake_id}: {problem}")
@@ -1489,12 +1532,12 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None) -> in
         try:
             # "spawn": fresh processes that import rowfrog themselves, not copies of this one.
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-                for (lake_id, *_), (body, problem) in zip(inputs, pool.map(api.lake_view_json, inputs)):
-                    keep(lake_id, body, problem)
+                for (lake_id, *_), result in zip(inputs, pool.map(functools.partial(timing.timed, api.lake_view_json), inputs)):
+                    keep(lake_id, result)
         except Exception as e:  # a worker died (memory?) or could not start: the rest one after another
             print(f"  lake views on {workers} cores stopped after {done} of {len(inputs)}: {type(e).__name__}: {e}")
     for lake_id, *rest in inputs[done:]:
-        keep(lake_id, *api.lake_view_json((lake_id, *rest)))
+        keep(lake_id, timing.timed(api.lake_view_json, (lake_id, *rest)))
     return views
 
 
@@ -1556,7 +1599,7 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
                 results[club.id] = (None, "no forecast loaded")
                 continue
             try:
-                with call_log.part(None if used is None else club.id in used):
+                with call_log.part(None if used is None else club.id in used), timing.timed_item("club inputs", club.id):
                     inputs, at = asyncio.run(api.club_inputs(club))
                 task.append((club.id, inputs, at))
                 if kept is not None:
@@ -1571,8 +1614,9 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
         return task
 
     def keep(rows) -> None:
-        for club_id, body, problem in rows:
+        for club_id, body, problem, seconds, cpu in rows:
             results[club_id] = (body, problem)
+            timing.item("club builds", club_id, seconds, cpu)
 
     tasks = []
     # Starting the workers costs a few seconds of CPU; a handful of clubs is quicker here.
@@ -1636,6 +1680,28 @@ def parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
     return [(first, lakes_of(first, set(used_lakes))), (rest, lakes_of(rest, due_lakes))]
 
 
+# A radar block is kept from the last published forecast while its steps still reach
+# ahead (outage rule: last good data while it's still valid); the widget shows only the
+# steps still ahead, with the radar's time.
+RADAR_KEPT_FOR = timedelta(minutes=dwd_radar.AHEAD_MINUTES)
+
+
+def kept_radar(out: Path, club_ids: list[str], now: datetime) -> dict[str, dict]:
+    """The radar blocks of these clubs' published forecasts that are under RADAR_KEPT_FOR old."""
+    kept = {}
+    for club_id in club_ids:
+        block = _read_json(out / "clubs" / club_id / "forecast").get("radar")
+        try:
+            reference = datetime.fromisoformat(block["reference"])
+        except (TypeError, KeyError, ValueError):
+            continue
+        if reference.tzinfo is not None and now - reference < RADAR_KEPT_FOR:
+            kept[club_id] = block
+    if kept:
+        print(f"  radar: kept the last reading for {len(kept)} clubs ({', '.join(sorted(kept)[:5])})")
+    return kept
+
+
 def radar_started(points: dict[str, tuple[float, float]]) -> Future | None:
     """Starts loading the radar of these clubs (dwd_radar.nowcasts) in a thread of its own and
     gives its future, or None without clubs. Only DWD's answers are waited for, so this runs
@@ -1687,7 +1753,10 @@ def main() -> int:
     parser.add_argument("--state", type=Path, help="file that keeps forecasts between runs")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
-    state = State(args.state)
+    # Where the run's time goes (timing.py): files next to the state, or TIMING_DIR.
+    timing.start("publish", args.state.parent / "timing" if args.state else None)
+    with timing.step("start-up"):
+        state = State(args.state)
     global FILE_PRINTS, FILE_PRINTS_ROOT
     FILE_PRINTS, FILE_PRINTS_ROOT = state.file_prints, args.out
     if args.state:
@@ -1704,6 +1773,12 @@ def main() -> int:
     source_status.start("publish", args.state.parent if args.state else None, expect=every)
     # The same requests by category, sent to the usage counter at the end (decision 0069).
     call_log.start("publish", args.state.parent if args.state else None)
+    # The outage rule (outage.py): a source or the network that is down is not waited for.
+    # Sources that failed in the last run (sources-status.json) start on trial.
+    outage.start(source_status.RECORDER.path if source_status.RECORDER else None)
+    if args.state:
+        global DEFERRED_PICTURES
+        DEFERRED_PICTURES = args.state.parent / "copernicus-deferred.json"
     global UPLOADER
     UPLOADER = start_uploader(args.out)
     try:
@@ -1715,29 +1790,39 @@ def main() -> int:
             UPLOADER = None
         source_status.flush()
         call_log.finish()
+        if sentinel2.PACER.requests:
+            timing.line(sentinel2.PACER.line())
+            timing.value("copernicus_units_est", sentinel2.PACER.estimated)
+            timing.value("copernicus_units_reported", sentinel2.PACER.reported)
+        timing.line(outage.line() or "  outage: rule off")
+        timing.finish(args.clubs)
+        outage.stop()
 
 
 def publish(args, now: datetime, state: "State") -> int:
     global RUN
     RUN = RunCounts()
     api.reset_water_counts()
-    used_clubs, used_lakes, with_usage = usage_now()
+    with timing.step("start-up"):
+        used_clubs, used_lakes, with_usage = usage_now()
     print(f"Used: {len(used_clubs)} clubs, {len(used_lakes)} lakes{'' if with_usage else ' (no usage counter)'}")
 
-    write(args.out / "lakes" / "index", jsonable_encoder(api.list_lakes()))
-    countries = jsonable_encoder(api.list_countries())
-    write(args.out / "countries" / "index", countries)
-    for country in countries:
-        write(args.out / "countries" / country["code"] / "lakes", jsonable_encoder(api.country_lakes(country["code"])))
+    with timing.step("lists and model run"):
+        write(args.out / "lakes" / "index", jsonable_encoder(api.list_lakes()))
+        countries = jsonable_encoder(api.list_countries())
+        write(args.out / "countries" / "index", countries)
+        for country in countries:
+            write(args.out / "countries" / country["code"] / "lakes", jsonable_encoder(api.country_lakes(country["code"])))
 
-    check_model_run(state, now)
-    write(args.out / "status" / "model-runs", {"model": "dwd_icon_d2", "runs": state.model_runs})
-    catalog = locations.load()
-    every = list(catalog.clubs.values())
-    clubs = every if args.clubs == "all" else [c for c in every if c.id in used_clubs]
-    all_lakes = sorted({c.lake_id for c in every if outlines.load(c.lake_id)})
-    satellite_ice(state, all_lakes, now)
-    satellite_water(state, all_lakes, now)
+        check_model_run(state, now)
+        write(args.out / "status" / "model-runs", {"model": "dwd_icon_d2", "runs": state.model_runs})
+        catalog = locations.load()
+        every = list(catalog.clubs.values())
+        clubs = every if args.clubs == "all" else [c for c in every if c.id in used_clubs]
+        all_lakes = sorted({c.lake_id for c in every if outlines.load(c.lake_id)})
+    with timing.step("satellite ice and water"):
+        satellite_ice(state, all_lakes, now)
+        satellite_water(state, all_lakes, now)
     failed: list[str] = []
     model_count = models_written = views = 0
     lake_count = 0
@@ -1748,42 +1833,57 @@ def publish(args, now: datetime, state: "State") -> int:
         # while the weather and warnings below load (the run used to wait 8-37 s for it on its own).
         radar_points = {c.id: (c.launch_point.lat, c.launch_point.lon) for c in part if c.id in used_clubs}
         radar_job = radar_started(radar_points)
-        club_weather(state, part, used_clubs, with_usage, now)
-        club_outlooks(state, part, used_clubs, now)
-        model_pairs = model_weather(state, part, now)
-        local_warnings(state, part, now)
+        with timing.step("club weather"):
+            club_weather(state, part, used_clubs, with_usage, now)
+        with timing.step("outlooks"):
+            club_outlooks(state, part, used_clubs, now)
+        with timing.step("other models"):
+            model_pairs = model_weather(state, part, now)
+        with timing.step("local warnings"):
+            local_warnings(state, part, now)
         # Lake weather before the clubs, so a club's light can count the water near its launch point.
-        ready_lakes = lake_weather(state, part_lakes, used_lakes, now)
-        radar = radar_job.result() if radar_job else {}
+        with timing.step("lake weather"):
+            ready_lakes = lake_weather(state, part_lakes, used_lakes, now)
+        with timing.step("radar wait"):
+            waited = time.monotonic()
+            radar = radar_job.result() if radar_job else {}
+            timing.wait("radar", time.monotonic() - waited)
         if radar_points:
             print(f"Radar for {len(radar)} clubs, {dwd_radar.requests_made} DWD requests so far")
+            radar.update(kept_radar(args.out, [i for i in radar_points if i not in radar], now))
         lake_count += len([i for i in part_lakes if i not in viewed])
         part_failed = []
-        for club, body, problem in club_forecasts(part, kept=state.club_inputs, used=used_clubs):
-            if problem:
-                part_failed.append(f"{club.id}: {problem}")
-                continue
-            if club.id in radar:
-                body["radar"] = radar[club.id]
-            if club.id in state.club_runs:
-                body["weatherRun"] = {"model": "ICON-D2", **state.club_runs[club.id]}
-            if with_usage:
-                body["refresh"] = refresh_block(club.id in used_clubs)
-            write(args.out / "clubs" / club.id / "forecast", body)
-            count_club_water(club, body, now, catalog.lakes)
-        print(f"Wrote {len(part) - len(part_failed)} of {len(part)} forecasts to {args.out}")
-        failed += part_failed
-        model_count += len(model_pairs)
-        for club, model in model_pairs:
-            body, problem = built(api.club_forecast_with_model(club.id, model))
-            if problem:
-                print(f"  {club.id} with {model}: {problem}")
-                continue
-            write(args.out / "clubs" / club.id / "models" / model / "forecast", body)
-            models_written += 1
-        clubs_written()
+        with timing.step("club builds"):
+            rows = club_forecasts(part, kept=state.club_inputs, used=used_clubs)
+        with timing.step("club writes and early upload"):
+            for club, body, problem in rows:
+                if problem:
+                    part_failed.append(f"{club.id}: {problem}")
+                    continue
+                if club.id in radar:
+                    body["radar"] = radar[club.id]
+                if club.id in state.club_runs:
+                    body["weatherRun"] = {"model": "ICON-D2", **state.club_runs[club.id]}
+                if with_usage:
+                    body["refresh"] = refresh_block(club.id in used_clubs)
+                write(args.out / "clubs" / club.id / "forecast", body)
+                count_club_water(club, body, now, catalog.lakes)
+            print(f"Wrote {len(part) - len(part_failed)} of {len(part)} forecasts to {args.out}")
+            failed += part_failed
+            model_count += len(model_pairs)
+        with timing.step("other-model builds"):
+            for club, model in model_pairs:
+                body, problem = built(api.club_forecast_with_model(club.id, model))
+                if problem:
+                    print(f"  {club.id} with {model}: {problem}")
+                    continue
+                write(args.out / "clubs" / club.id / "models" / model / "forecast", body)
+                models_written += 1
+        with timing.step("club writes and early upload"):
+            clubs_written()
         new_views = [i for i in ready_lakes if i not in viewed]
-        views += lake_views(args.out, new_views)
+        with timing.step("lake views"):
+            views += lake_views(args.out, new_views)
         viewed.update(new_views)
     print(f"Wrote {models_written} of {model_count} forecasts with other weather models")
     print(f"Wrote {views} of {lake_count} lake views")
@@ -1801,33 +1901,40 @@ def publish(args, now: datetime, state: "State") -> int:
     print(inputs_line())
     for line in water_lines():
         print(" ", line)
-    log_station_water(state, now)
-    station_lake_water(state, now)
-    state.save()
+    with timing.step("water logs and state save"):
+        log_station_water(state, now)
+        station_lake_water(state, now)
+        state.save()
 
-    weather_maps(state, args.out, every, now)
-    state.save(weather=False)  # the maps change only maps_run
+    with timing.step("weather maps"):
+        weather_maps(state, args.out, every, now)
+    with timing.step("water logs and state save"):
+        state.save(weather=False)  # the maps change only maps_run
     print(state_line())
 
-    publish_ice_map(args.out, all_lakes, now.astimezone(LOCAL).date())
-    # River sections and clubs without an outline only when used: about 340
-    # river clubs would take a third of the free Copernicus requests.
-    places = club_places(c for c in every if c.id in used_clubs)
-    sections = river_places(locations.load().lakes, all_lakes)
-    places.update({i: ring for i, ring in sections.items() if i in used_lakes})
-    lakes_only = [i for i in all_lakes if i not in sections]
-    areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
-    publish_pictures(args.out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
+    with timing.step("pictures"):
+        publish_ice_map(args.out, all_lakes, now.astimezone(LOCAL).date())
+        # River sections and clubs without an outline only when used: about 340
+        # river clubs would take a third of the free Copernicus requests.
+        places = club_places(c for c in every if c.id in used_clubs)
+        sections = river_places(locations.load().lakes, all_lakes)
+        places.update({i: ring for i, ring in sections.items() if i in used_lakes})
+        lakes_only = [i for i in all_lakes if i not in sections]
+        areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
+        publish_pictures(args.out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
     # The Schneeregen values are reported as their own job, so their cost can be read apart (decision 0042).
     sleet_calls = round(RUN.sleet_calls, 1)
     calls = round(open_meteo.calls_counted - RUN.sleet_calls, 1)
     copernicus = sentinel2.requests_made + lake_ice_satellite.requests_made
+    # Processing units: only Sentinel Hub (sentinel2) spends them; lake_ice_satellite downloads files.
+    copernicus_units = round(sentinel2.units_spent, 2)
     print(sleet_line())
-    print(f"Open-Meteo calls: {calls} + {sleet_calls} for Schneeregen, Copernicus requests: {copernicus}")
+    print(f"Open-Meteo calls: {calls} + {sleet_calls} for Schneeregen, Copernicus requests: {copernicus}, units: {copernicus_units}")
     if usage:
         usage.report_calls("open-meteo", calls, "publish")
         usage.report_calls("open-meteo", sleet_calls, "sleet")
         usage.report_calls("copernicus", copernicus, "publish")
+        usage.report_calls("copernicus-units", copernicus_units, "publish")
     for line in failed:
         print("  failed", line)
     # Fail the run only when nothing could be written, so one flaky club does not raise alarms.

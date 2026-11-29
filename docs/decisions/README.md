@@ -85,3 +85,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 67 | 2026-11-28 | [The app runs on Python 3.14.10](0067-app-python-3-14-10.md) |
 | 68 | 2026-11-27 | [The Mac's scripts find their tools by name, MacPorts first](0068-mac-tools-found-by-name.md) |
 | 69 | 2026-11-28 | [Every outside call is logged by category, used or other, on D1 and the Pi](0069-calls-by-category.md) |
+| 71 | 2026-11-29 | [The forecast run logs where its time goes, stops waiting for services that are down, and paces Copernicus by the minute](0071-run-timing-outage-rule-copernicus-pacing.md) |
