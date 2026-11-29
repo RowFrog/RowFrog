@@ -513,8 +513,32 @@ final class LakeViewStore {
         states[lakeID] = .loaded(view)
     }
 
+    /// The download running per lake; the lake card, the page's refresh and the
+    /// other cards that show the lake wait for it instead of asking again.
+    @ObservationIgnored private var running: [String: Task<Void, Never>] = [:]
+    /// When the phone last got an answer for each lake, new or unchanged.
+    @ObservationIgnored private var answeredAt: [String: Date] = [:]
+    /// A view older than half an hour is asked for again, but not more often than
+    /// this: between publish runs a view can stay older than that, and every card
+    /// that came into sight asked again (iOS profile, 29 Nov 2026: twice per start).
+    static let askAgainAfter: TimeInterval = 5 * 60
+
     func load(_ lakeID: String, force: Bool = false) async {
-        if !force, let view = states[lakeID]?.value, view.generatedAt > .now.addingTimeInterval(-30 * 60) { return }
+        if let task = running[lakeID] {
+            await task.value
+            return
+        }
+        if !force, let view = states[lakeID]?.value {
+            if view.generatedAt > .now.addingTimeInterval(-30 * 60) { return }
+            if let at = answeredAt[lakeID], Date.now.timeIntervalSince(at) < Self.askAgainAfter { return }
+        }
+        let task = Task { await fetch(lakeID) }
+        running[lakeID] = task
+        await task.value
+        if running[lakeID] == task { running[lakeID] = nil }
+    }
+
+    private func fetch(_ lakeID: String) async {
         states[lakeID] = .started(from: states[lakeID])
         do {
             var view = try await api.lakeView(lakeID: lakeID)
@@ -531,6 +555,7 @@ final class LakeViewStore {
             }
             applied = applied.filter { !$0.key.hasPrefix(lakeID + "|") }
             states[lakeID] = .loaded(view)
+            answeredAt[lakeID] = .now
         } catch {
             // Also when called off: the tile then waits for the next try, as before.
             states[lakeID] = .started(from: states[lakeID]).failing(with: RefreshFailure(error))

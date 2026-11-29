@@ -346,10 +346,27 @@ final class ForecastStore {
         self.ownPlace = ownPlace
     }
 
+    /// The download running per club. A second caller (the list row and the
+    /// page both ask at a start) waits for it instead of asking the server
+    /// again (iOS profile, 29 Nov 2026: the forecast came twice per list start).
+    @ObservationIgnored private var running: [String: Task<Void, Never>] = [:]
+
     func load(_ clubID: String, force: Bool = false) async {
+        if let task = running[clubID] {
+            await task.value
+            return
+        }
         // A kept forecast shown at a cold start still gets its download.
         let primed = self.primed.remove(clubID) != nil
         if !force, !primed, states[clubID]?.forecast != nil { return }
+        // Only a real download is shared, so a forced load never ends with a skipped one.
+        let task = Task { await fetch(clubID) }
+        running[clubID] = task
+        await task.value
+        if running[clubID] == task { running[clubID] = nil }
+    }
+
+    private func fetch(_ clubID: String) async {
         if UserDefaults.standard.bool(forKey: DefaultsKey.stayLoading) {
             states[clubID] = .loading(lastFailure: nil)
             return
