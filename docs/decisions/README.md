@@ -60,6 +60,10 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 37 | 2026-11-14 | [App and website detail check: the owner's picks](0037-app-web-detail-check-picks.md) |
 | 38 | 2026-11-14 | [Routes reach the browser by link first, GPX export second](0038-route-links-and-gpx-export.md) |
 | 39 | 2026-11-15 | [One update time, the model run by its name, "Now" for the running hour](0039-times-on-the-club-page.md) |
+| 40 | 2026-11-15 | [Forecast rain starts an hour before its row, never before the radar's end](0040-rain-start-hour-before.md) |
+| 41 | 2026-11-15 | [Widget: red night dot on a night band, day bars on one clock axis](0041-widget-night-dot-and-day-bars.md) |
+| 42 | 2026-11-15 | [Schneeregen from rain and snowfall, asked only in the cold band](0042-schneeregen-cold-band.md) |
+| 43 | 2026-11-16 | [Every hourly rain value is shown under the hour it fell](0043-rain-under-the-hour-it-fell.md) |
 | 44 | 2026-11-16 | [Without internet the last forecast shows, and downloads give up sooner](0044-last-forecast-without-internet.md) |
 | 45 | 2026-11-17 | [The rain chart marks where the radar hands over to the forecast](0045-radar-handover-in-rain-chart.md) |
 | 46 | 2026-11-17 | [A cold start shows the last page at once; a first start shows sweeping stand-in cards](0046-cold-start-shows-the-last-page.md) |
@@ -75,6 +79,7 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 56 | 2026-11-21 | [Where a pass took no picture, the satellite picture is grey and the "i" is filled](0056-satellite-gap-grey-with-filled-info.md) |
 | 57 | 2026-11-22 | [Dependabot may be the author of its own commits on main](0057-dependabot-may-author-its-commits.md) |
 | 58 | 2026-11-22 | [The app runs on Python 3.14.8](0058-app-python-3-14-8.md) |
+| 59 | 2026-11-22 | [The publish state is kept in two packed files, written only when changed](0059-publish-state-in-two-packed-files.md) |
 | 60 | 2026-11-22 | [Wind shows one number when mean and gust round the same; hour tables keep both](0060-wind-once-when-mean-and-gust-round-the-same.md) |
 | 61 | 2026-11-22 | [One reason line per thing near the launch point; the ice line only at 3 °C or colder](0061-one-line-per-thing-and-ice-line-at-3-c.md) |
 | 62 | 2026-11-22 | [In columns the warnings card spans the page, and warnings for the same place and time are one block](0062-warnings-tile-in-columns.md) |
@@ -95,4 +100,5 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 77 | 2026-11-29 | [Limits kept under 70 %, Open-Meteo also by any 60 minutes and 24 hours, R2 by its billing period](0077-limit-margin-windows-r2-period.md) |
 | 78 | 2026-11-29 | [The Worker tags /v1 files with R2's own tag](0078-r2-tag-for-v1-files.md) |
 | 79 | 2026-11-29 | [Weather map files packed at zlib level 6](0079-map-files-zlib-level-6.md) |
+| 80 | 2026-11-29 | [Four clubs' inputs load side by side](0080-club-inputs-four-at-once.md) |
 | 81 | 2026-11-29 | [The publisher lists the files gone since the last run](0081-deleted-files-list-for-the-last-copy.md) |
