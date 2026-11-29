@@ -277,6 +277,24 @@ test("an info-only warning is one grey line: full where it fits, else the event 
   await context.close();
 });
 
+// A 12-hour clock ("10:00 AM", "7 PM–7 AM") and wide values ("8–13" wind) stay on one line and whole in the
+// 48 hours, made smaller to fit as the app's minimumScaleFactor (weekly app vs website comparison, 29 Nov 2026:
+// "11 PM–7…" was cut and "10:00 AM" took two lines).
+test("with a 12-hour clock every time, night and value of the 48 hours fits its column on one line", async () => {
+  const { page, errors, context } = await open(visitor(), { width: 390, height: 844 }, "en-US");
+  await page.goto(`${base}/app/#/club/mrc-1880`);
+  await page.locator(".hourly-card .nightline").first().waitFor({ timeout: 20000 });
+  await page.locator(".hourly-card .nightline").first().click();
+  const cells = await page.evaluate(() => [...document.querySelectorAll(".hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num")]
+    .filter((el) => el.clientWidth).map((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth + 0.5, lines: el.getClientRects().length,
+      size: parseFloat(getComputedStyle(el).fontSize) })));
+  assert.ok(cells.some((c) => /AM|PM/.test(c.text)), "the sample shows 12-hour times");
+  assert.deepEqual(cells.filter((c) => c.cut || c.lines > 1), [], "nothing cut or wrapped");
+  assert.ok(cells.every((c) => c.size >= 14 * 0.7 - 0.1), "no text below 70 %");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("each night of the 48 hours is one line that opens on a tap", async () => {
   const { page, errors, context } = await open(visitor());
   await page.goto(`${base}/app/#/club/mrc-1880`);
