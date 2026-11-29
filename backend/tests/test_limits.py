@@ -190,3 +190,16 @@ def test_copernicus_units_count_against_their_own_monthly_limit():
     units = [f for f in findings if f.service == "copernicus-units"]
     assert units and units[0].level in ("warn", "alert") and "10,000 a month" in units[0].text
     assert [f.level for f in findings if f.service == "copernicus"] == ["ok"]
+
+
+def test_daily_figures_per_limited_service():
+    rows = [
+        {"day": "2026-11-28", "service": "open-meteo", "job": "publish", "calls": 5000.5},
+        {"day": "2026-11-28", "service": "open-meteo", "job": "model-check", "calls": 300},
+        {"day": "2026-11-27", "service": "cloudflare-workers", "calls": 4380},
+        {"day": "2026-11-28", "service": "dwd", "job": "publish", "calls": 9},
+    ]
+    assert limits.daily(rows) == {
+        "open-meteo": {"2026-11-28": 5300.5},
+        "cloudflare-workers": {"2026-11-27": 4380.0},
+    }

@@ -113,6 +113,16 @@ def check(rows: list[dict], today: date) -> list[Finding]:
     return findings
 
 
+def daily(rows: list[dict]) -> dict[str, dict[str, float]]:
+    """The calls per day of each service with a limit: {service: {"YYYY-MM-DD": calls}}."""
+    out: dict[str, dict[str, float]] = {}
+    for service in LIMITS:
+        totals = per_day(rows, service)
+        if totals:
+            out[service] = {d.isoformat(): round(v, 2) for d, v in sorted(totals.items())}
+    return out
+
+
 def worst(findings: list[Finding]) -> str:
     return max((f.level for f in findings), key=LEVELS.index, default="ok")
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import worker from "../usage/src/index.js";
 import { FakeD1, fakeCtx, fakeFetch } from "./fakes.mjs";
+import { DETAIL_DAYS } from "../usage/src/retention.js";
 
 const SCHEMA = fileURLToPath(new URL("../usage/schema.sql", import.meta.url));
 const KEY = "test-key";
@@ -179,23 +180,40 @@ test("/calls turns away bad runs and keeps nothing of them", async () => {
   assert.deepEqual(env.DB.rows("SELECT * FROM call_runs"), []);
 });
 
-test("the daily clean-up deletes counts older than 120 days", async () => {
-  const old = new Date(Date.now() - 121 * 86400000).toISOString().slice(0, 10);
-  const kept = new Date(Date.now() - 119 * 86400000).toISOString().slice(0, 10);
+const ago = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
+test("the daily clean-up keeps loads, totals, lines and reports 25 months, runs 120 days", async () => {
+  const old = ago(DETAIL_DAYS + 1), kept = ago(DETAIL_DAYS - 1);
   env.DB.db.exec(`INSERT INTO hits VALUES ('${old}', 'club', 'a', 1), ('${kept}', 'club', 'b', 1);
-                  INSERT INTO budget VALUES ('${old}', 'open-meteo', 'publish', 1), ('${kept}', 'open-meteo', 'publish', 2)`);
+                  INSERT INTO budget VALUES ('${old}', 'open-meteo', 'publish', 1), ('${kept}', 'open-meteo', 'publish', 2);
+                  INSERT INTO calls VALUES ('${old}', 'publish', 'dwd', 'radar', 'all', 1, 0, 0, 0, 0, ''), ('${kept}', 'publish', 'dwd', 'radar', 'all', 2, 0, 0, 0, 0, '');
+                  INSERT INTO reports VALUES ('${old}', 'budget', 't', '{}', ''), ('${kept}', 'budget', 't', '{}', '');
+                  INSERT INTO call_runs VALUES ('a', '${ago(121)}'), ('b', '${ago(119)}');
+                  INSERT INTO runs VALUES ('a', '${ago(121)}', 'publish', 't', 1, 'ok', 'ok', '{}', '[]'), ('b', '${ago(119)}', 'publish', 't', 1, 'ok', 'ok', '{}', '[]')`);
   await worker.scheduled({}, env);
   assert.deepEqual(env.DB.rows("SELECT id FROM hits"), [{ id: "b" }]);
   assert.deepEqual(env.DB.rows("SELECT calls FROM budget"), [{ calls: 2 }]);
+  assert.deepEqual(env.DB.rows("SELECT requests FROM calls"), [{ requests: 2 }]);
+  assert.deepEqual(env.DB.rows("SELECT day FROM reports"), [{ day: kept }]);
+  assert.deepEqual(env.DB.rows("SELECT run FROM call_runs"), [{ run: "b" }]);
+  assert.deepEqual(env.DB.rows("SELECT run FROM runs"), [{ run: "b" }]);
 });
 
-test("the daily clean-up deletes call lines and run marks older than 120 days", async () => {
-  const old = new Date(Date.now() - 121 * 86400000).toISOString().slice(0, 10);
-  env.DB.db.exec(`INSERT INTO calls VALUES ('${old}', 'publish', 'dwd', 'radar', 'all', 1, 0, 0, 0, 0, ''), ('${today()}', 'publish', 'dwd', 'radar', 'all', 2, 0, 0, 0, 0, '');
-                  INSERT INTO call_runs VALUES ('a', '${old}'), ('b', '${today()}')`);
+test("the daily clean-up adds up this and last month's lines into monthly totals, kept for good", async () => {
+  const now = new Date();
+  const month = now.toISOString().slice(0, 7);
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)).toISOString().slice(0, 10);
+  env.DB.db.exec(`INSERT INTO calls VALUES ('${month}-01', 'publish', 'open-meteo', 'club-48h', 'used', 2, 1, 0, 40, 56, ''),
+                    ('${month}-02', 'publish', 'open-meteo', 'club-48h', 'used', 3, 0, 0, 60, 84, ''),
+                    ('${lastMonth}', 'publish', 'open-meteo', 'club-48h', 'used', 1, 0, 0, 10, 14, '');
+                  INSERT INTO call_months VALUES ('2020-01', 'publish', 'dwd', 'radar', 'all', 9, 0, 0, 0, 0, 31)`);
   await worker.scheduled({}, env);
-  assert.deepEqual(env.DB.rows("SELECT requests FROM calls"), [{ requests: 2 }]);
-  assert.deepEqual(env.DB.rows("SELECT run FROM call_runs"), [{ run: "b" }]);
+  const rows = env.DB.rows("SELECT month, requests, failed, points, calls, days FROM call_months ORDER BY month");
+  assert.deepEqual(rows, [
+    { month: "2020-01", requests: 9, failed: 0, points: 0, calls: 0, days: 31 },
+    { month: lastMonth.slice(0, 7), requests: 1, failed: 0, points: 10, calls: 14, days: 1 },
+    { month, requests: 5, failed: 1, points: 60, calls: 140, days: 2 },
+  ]);
 });
 
 test("a file is tagged by its content, and an unchanged one answers 304", async () => {
