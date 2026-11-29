@@ -1,5 +1,10 @@
 name: Publish forecasts
 
+# RETIRED (historic, kept for reference): disabled since 6 Nov 2026; the Raspberry Pi publishes the
+# forecasts to Cloudflare R2 behind api.rowfrog.com (handbook). The gh-pages branch and the
+# GitHub Pages site (custom domain api.rowfrog.com) were removed on 29 Nov 2026 (a bundle of the last
+# gh-pages commit, 245adca, is kept on the Mac). Do not re-enable: it would create gh-pages again.
+
 # The app's backend while it has no server of its own: runs the backend code
 # on a schedule and publishes its answers as static files on GitHub Pages, at
 # https://api.rowfrog.com/v1/ (see scripts/publish_static.py).
