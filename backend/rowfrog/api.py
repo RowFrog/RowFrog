@@ -608,9 +608,26 @@ def _english_for(w: dwd_warnings.Warning, texts: dict[str, dwd_warnings.EnglishT
 async def _lake_area(client: httpx.AsyncClient, club: locations.Club) -> dwd_warnings.LakeArea | None:
     global _lake_areas
     if _lake_areas is None or time.monotonic() - _lake_areas[0] > LAKE_AREAS_CACHE_SECONDS:
-        _lake_areas = (time.monotonic(), await dwd_warnings.fetch_lake_areas(client))
+        try:
+            _lake_areas = (time.monotonic(), await dwd_warnings.fetch_lake_areas(client))
+        except (httpx.HTTPError, ValueError, KeyError):
+            # The areas hardly ever change: an older copy (kept_lake_areas) serves until DWD answers again.
+            if _lake_areas is None:
+                raise
     p = club.launch_point
     return dwd_warnings.lake_area_for(p.lon, p.lat, _lake_areas[1])
+
+
+def kept_lake_areas(areas: list[dwd_warnings.LakeArea], age_seconds: float) -> None:
+    """Hands over DWD's lake warning areas from an earlier run, loaded `age_seconds` ago: they are
+    asked again only once LAKE_AREAS_CACHE_SECONDS have passed, and serve longer if DWD fails."""
+    global _lake_areas
+    _lake_areas = (time.monotonic() - age_seconds, areas)
+
+
+def lake_areas_now() -> tuple[float, list[dwd_warnings.LakeArea]] | None:
+    """The lake warning areas this process has, with their age in seconds, to keep for the next run."""
+    return None if _lake_areas is None else (time.monotonic() - _lake_areas[0], _lake_areas[1])
 
 
 @_one_at_a_time(lambda client: "all")

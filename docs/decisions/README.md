@@ -106,3 +106,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 83 | 2026-11-29 | [The website enforces its Content Security Policy](0083-website-csp-enforced.md) |
 | 84 | 2026-11-29 | [The pages before the app follow one statechart](0084-first-start-gate-statechart.md) |
 | 85 | 2026-11-29 | [One swift-format pass, then the formatting rules are enforced](0085-swift-formatting-pass.md) |
+| 86 | 2026-11-30 | [Radar from DWD's open-data file; lake warning areas and ice masks kept](0086-radar-file-kept-areas-and-ice-masks.md) |
