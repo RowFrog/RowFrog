@@ -29,7 +29,8 @@ def test_lines_name_steps_waits_items_and_requests(run, capsys):
     lines = timing.finish("all")
     text = "\n".join(lines)
     assert lines[0].startswith("  times: run ")
-    assert "club weather" in text and "wait 1.5 (open-meteo pacing 2)" in text
+    assert "club weather" in text and "wait 1.5 (open-meteo pacing 1.5) · cpu" in text
+    assert " = net" not in text and "idle" not in text  # side by side: net, wait and CPU overlap
     assert "  net: openmeteo 2 req" in text and "(http-503×1)" in text
     assert "  net answers: openmeteo p50" in text
     assert "  wait: open-meteo pacing 1× 1.5 s" in text
