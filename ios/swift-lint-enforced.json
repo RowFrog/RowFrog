@@ -1,0 +1,6 @@
+{
+  "about": "swift-format rules that fail CI (newest-Xcode job): rule name -> most findings allowed. Add one rule at a time, after its findings are fixed; see scripts/swift_lint_check.py and decision 0082.",
+  "enforced": {
+    "NeverUseImplicitlyUnwrappedOptionals": 0
+  }
+}

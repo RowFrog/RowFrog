@@ -93,7 +93,7 @@ jobs:
           if ! files=$(gh api --paginate "repos/${{ github.repository }}/compare/$BASE...$HEAD" --jq '.files[].filename'); then
             echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if echo "$files" | grep -qE '^(ios/|testdata/|\.github/workflows/ci\.yml$|\.github/actions/xcodegen/|\.xcodegen-version$|scripts/newest_xcode_runner\.py$)'; then
+          if echo "$files" | grep -qE '^(ios/|testdata/|\.github/workflows/ci\.yml$|\.github/actions/xcodegen/|\.xcodegen-version$|scripts/newest_xcode_runner\.py$|scripts/swift_lint_check\.py$|\.swift-format$)'; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
           else
             echo "ios=false" >> "$GITHUB_OUTPUT"; echo "Nothing under ios/ changed, so the iOS build is skipped."
@@ -253,6 +253,16 @@ jobs:
           [ -d "$RUNNER_TEMP/unit.xcresult" ] || exit 0
           xcrun xccov view --report --only-targets --json "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/xccov.json" || true
           python3 ../scripts/coverage_summary.py xccov "$RUNNER_TEMP/xccov.json" "iOS app (unit tests)" | tee -a "$GITHUB_STEP_SUMMARY"
+      # swift-format comes with Xcode, so there is no extra tool to pin. Only the
+      # rules in ios/swift-lint-enforced.json fail the job (one rule at a time,
+      # decision 0082); every other rule is counted in the summary.
+      - name: Swift lint (enforced rules)
+        if: always() && matrix.decides
+        run: |
+          xcrun --find swift-format
+          xcrun swift-format lint --recursive --parallel RowFrog RowFrogWidget RowFrogTests RowFrogUITests 2> "$RUNNER_TEMP/swift-format.txt" || true
+          python3 ../scripts/swift_lint_check.py "$RUNNER_TEMP/swift-format.txt" swift-lint-enforced.json | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
       - name: Versions in the run summary
         if: always()
         run: |
