@@ -21,6 +21,10 @@
 //   GET  /reports?days=35 the daily budget check's reports              (key needed)
 //   POST /reports         {"kind": "budget", "day", "time", "summary", "markdown"}, once a
 //                         day from the budget check; sent again it replaces (key needed)
+//   POST /places          {"day", "places": [{"kind", "id", "used", "fresh", "points", "calls"}]}
+//                         what each club and lake cost that UTC day, once after the day from
+//                         the forecast run (backend/rowfrog/place_log.py); sent again it
+//                         replaces the day (key needed)
 //
 // The key is the Worker secret USAGE_KEY, sent as "Authorization: Bearer <key>".
 //
@@ -43,7 +47,7 @@
 // such requests made 37 clubs "used" instead of about 10.
 
 import { costs, isCostsPath, runRow, withSummary } from "./costs.js";
-import { DETAIL_DAYS, monthTotals } from "./retention.js";
+import { DETAIL_DAYS, PLACE_DAYS, monthTotals } from "./retention.js";
 
 const COUNTED = /^\/v1\/(clubs|lakes)\/([a-z0-9][a-z0-9-]{0,79})\/(forecast|view)$/;
 const KEEP_DAYS = 120; // how far back a job may still send lines (the Pi's outbox) and runs are kept
@@ -51,7 +55,7 @@ const KEEP_DAYS = 120; // how far back a job may still send lines (the Pi's outb
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls" || url.pathname === "/reports" || url.pathname === "/runs") {
+    if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls" || url.pathname === "/reports" || url.pathname === "/runs" || url.pathname === "/places") {
       return api(request, env, url);
     }
     if (isCostsPath(url.pathname)) {
@@ -74,6 +78,7 @@ export default {
       env.DB.prepare("DELETE FROM budget WHERE day < ?").bind(detail),
       env.DB.prepare("DELETE FROM calls WHERE day < ?").bind(detail),
       env.DB.prepare("DELETE FROM reports WHERE day < ?").bind(detail),
+      env.DB.prepare("DELETE FROM places WHERE day < ?").bind(day(-PLACE_DAYS)),
       env.DB.prepare("DELETE FROM runs WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM call_runs WHERE day < ?").bind(oldest),
     ]);
@@ -316,7 +321,52 @@ async function api(request, env, url) {
     return json({ ok: true });
   }
 
+  if (url.pathname === "/places" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "JSON body needed" }, 400);
+    }
+    const checked = placeRows(body);
+    if (typeof checked === "string") return json({ error: checked }, 400);
+    // One transaction: the day's rows replace the day's old ones, or nothing changes.
+    // D1 takes at most 100 values per statement: 14 rows of 7.
+    const statements = [env.DB.prepare("DELETE FROM places WHERE day = ?").bind(checked.day)];
+    for (let i = 0; i < checked.places.length; i += PLACE_CHUNK) {
+      const chunk = checked.places.slice(i, i + PLACE_CHUNK);
+      statements.push(env.DB.prepare(
+        "INSERT OR REPLACE INTO places (day, kind, id, used, fresh, points, calls) VALUES " + chunk.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ")
+      ).bind(...chunk.flatMap((p) => [checked.day, p.kind, p.id, p.used ? 1 : 0, p.fresh, p.points, p.calls])));
+    }
+    await env.DB.batch(statements);
+    return json({ ok: true, places: checked.places.length });
+  }
+
   return json({ error: "not found" }, 404);
+}
+
+const PLACE_KINDS = new Set(["club", "lake"]);
+const PLACE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const MAX_PLACES = 3000;
+const PLACE_CHUNK = 14;
+
+// The checked day of places, or what is wrong with it. Only finished days (before today, UTC).
+function placeRows(body) {
+  const when = body && body.day;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(when || "") || when < day(-KEEP_DAYS) || when > day()) return "day needed (within the kept days)";
+  const places = body.places;
+  if (!Array.isArray(places) || places.length > MAX_PLACES) return `at most ${MAX_PLACES} places needed`;
+  const seen = new Set();
+  for (const p of places) {
+    if (!p || !PLACE_KINDS.has(p.kind) || !PLACE_ID.test(p.id || "")) return "places: kind club or lake, and id";
+    if (typeof p.used !== "boolean" || !whole(p.fresh, 10000)) return "places: used and fresh needed";
+    for (const v of [p.points, p.calls]) if (!(typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 1e7)) return "places: points and calls needed";
+    const key = `${p.kind}/${p.id}`;
+    if (seen.has(key)) return `places: ${key} twice`;
+    seen.add(key);
+  }
+  return { day: when, places };
 }
 
 const REPORT_KINDS = new Set(["budget"]);

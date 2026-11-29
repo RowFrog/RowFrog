@@ -14,12 +14,19 @@
 //       budget: the jobs' daily totals; reports: the budget check's summaries (no text);
 //       report_latest: the newest report up to the day after `to`, with its text;
 //       runs: the job runs of the last RUN_DAYS days of the period (decision 0074).
+//   GET /costs/places?from=YYYY-MM-DD&to=YYYY-MM-DD[&kind=club|lake&id=…] what each club and lake
+//       cost (decision 0076), loaded only when the page's "Clubs and lakes" part is opened:
+//       {from, to, grain, places: [{kind, id, used, fresh, points, calls, days, loads}], series}
+//       per place over the period (used: days it was used; loads: real app loads from hits);
+//       with kind and id also that place's series per day (or per month, grain "month").
+//       Periods over 93 days add up per month; months whose day rows are gone (13 months)
+//       come from place_months.
 //   The page itself is in costs-page.js.
 //
 // Neither path is a /v1 route, so opening the page never counts as use.
 
 import { PAGE } from "./costs-page.js";
-import { DETAIL_DAYS } from "./retention.js";
+import { DETAIL_DAYS, PLACE_DAYS } from "./retention.js";
 
 const RUN_DAYS = 14; // runs on the page: about 50 a day with their summaries
 const DAY_LINES_MAX = 93; // longer periods get the call lines added up per month (fewer rows to send)
@@ -38,7 +45,7 @@ export function runRow(row) {
 }
 
 export function isCostsPath(pathname) {
-  return pathname === "/costs" || pathname === "/costs/" || pathname === "/costs/data";
+  return pathname === "/costs" || pathname === "/costs/" || pathname === "/costs/data" || pathname === "/costs/places";
 }
 
 // A stored report with its summary as data again.
@@ -60,8 +67,9 @@ export async function costs(request, env, url) {
   if (!(await accessOk(request, env))) {
     return new Response("sign-in needed", { status: 403, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
   }
-  if (url.pathname === "/costs/data") {
-    return new Response(JSON.stringify(await costsData(env, url)), {
+  if (url.pathname === "/costs/data" || url.pathname === "/costs/places") {
+    const data = url.pathname === "/costs/data" ? await costsData(env, url) : await placesData(env, url);
+    return new Response(JSON.stringify(data), {
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
   }
@@ -196,4 +204,65 @@ async function costsData(env, url) {
     runs: runs.results.map(runRow),
     run_days: Math.round((Date.parse(to) - Date.parse(runsFrom)) / 86400000) + 1,
   };
+}
+
+// The first day of the month after the one in which day rows start to be deleted: from there on
+// all day rows are there; older months come from the monthly totals whole.
+function firstWholeMonth(keepDays) {
+  const cut = utcDay(-keepDays).slice(0, 7);
+  return { cut, first: new Date(Date.UTC(Number(cut.slice(0, 4)), Number(cut.slice(5, 7)), 1)).toISOString().slice(0, 10) };
+}
+
+const PLACE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+
+export async function placesData(env, url) {
+  const { from, to } = period(url);
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+  const { cut, first } = firstWholeMonth(PLACE_DAYS);
+  const rowFrom = from > first ? from : first;
+  const kind = url.searchParams.get("kind") || "", id = url.searchParams.get("id") || "";
+  const one = (kind === "club" || kind === "lake") && PLACE_ID.test(id);
+  // Totals per place: day rows plus the monthly totals of months whose day rows are gone.
+  const totals = env.DB.prepare(
+    "SELECT kind, id, SUM(used) AS used, SUM(fresh) AS fresh, SUM(points) AS points, SUM(calls) AS calls, SUM(days) AS days FROM (" +
+      "SELECT kind, id, used, fresh, points, calls, 1 AS days FROM places WHERE day >= ? AND day <= ? " +
+      "UNION ALL SELECT kind, id, used, fresh, points, calls, days FROM place_months WHERE month >= ? AND month <= ? AND month <= ?" +
+      ") GROUP BY kind, id ORDER BY calls DESC"
+  ).bind(rowFrom, to, from.slice(0, 7), to.slice(0, 7), cut);
+  const loads = env.DB.prepare("SELECT kind, id, SUM(n) AS n FROM hits WHERE day >= ? AND day <= ? GROUP BY kind, id").bind(from, to);
+  const grain = days > 93 ? "month" : "day";
+  const queries = [totals.all(), loads.all()];
+  if (one) {
+    const key = grain === "day" ? "day" : "substr(day, 1, 7)";
+    queries.push(
+      env.DB.prepare(
+        `SELECT ${key} AS day, SUM(used) AS used, SUM(fresh) AS fresh, SUM(points) AS points, SUM(calls) AS calls FROM places ` +
+          `WHERE kind = ? AND id = ? AND day >= ? AND day <= ? GROUP BY ${key} ORDER BY 1`
+      ).bind(kind, id, rowFrom, to).all(),
+      env.DB.prepare(
+        "SELECT month AS day, used, fresh, points, calls FROM place_months WHERE kind = ? AND id = ? AND month >= ? AND month <= ? AND month <= ? ORDER BY month"
+      ).bind(kind, id, from.slice(0, 7), to.slice(0, 7), cut).all(),
+      env.DB.prepare(
+        `SELECT ${grain === "day" ? "day" : "substr(day, 1, 7)"} AS day, SUM(n) AS n FROM hits WHERE kind = ? AND id = ? AND day >= ? AND day <= ? GROUP BY 1`
+      ).bind(kind, id, from, to).all()
+    );
+  }
+  const [t, l, rows, months, hits] = await Promise.all(queries);
+  const loadOf = new Map(l.results.map((r) => [`${r.kind}/${r.id}`, r.n]));
+  const places = t.results.map((r) => ({ ...r, loads: loadOf.get(`${r.kind}/${r.id}`) || 0 }));
+  // Places loaded in the app but never loaded fresh by a run in the period still show up.
+  const listed = new Set(places.map((p) => `${p.kind}/${p.id}`));
+  for (const r of l.results) {
+    if (!listed.has(`${r.kind}/${r.id}`)) places.push({ kind: r.kind, id: r.id, used: 0, fresh: 0, points: 0, calls: 0, days: 0, loads: r.n });
+  }
+  const out = { from, to, grain: months && months.results.length && grain === "day" ? "mixed" : grain, places };
+  if (one) {
+    const hitOf = new Map(hits.results.map((r) => [r.day, r.n]));
+    const series = [...months.results, ...rows.results].map((r) => ({ ...r, loads: hitOf.get(r.day) || 0 }));
+    const have = new Set(series.map((r) => r.day));
+    for (const [d, n] of hitOf) if (!have.has(d)) series.push({ day: d, used: 0, fresh: 0, points: 0, calls: 0, loads: n });
+    out.place = { kind, id };
+    out.series = series.sort((a, b) => (a.day < b.day ? -1 : 1));
+  }
+  return out;
 }

@@ -91,3 +91,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 73 | 2026-11-29 | [Costs page: limits, Day / Month switch and export](0073-costs-page-limits-month-and-export.md) |
 | 74 | 2026-11-29 | [Each job run goes to the usage counter, with its failures and the network state](0074-job-runs-to-the-usage-counter.md) |
 | 75 | 2026-11-29 | [Costs data kept 25 months; periods, comparison, filters and limits over time](0075-costs-retention-periods-filters.md) |
+| 76 | 2026-11-29 | [What each club and lake costs, per UTC day](0076-costs-per-club-and-lake.md) |

@@ -279,6 +279,11 @@ def start(job: str, default_dir: Path | None = None) -> Log:
     return LOG
 
 
+def current_rows() -> list[dict]:
+    """This run's lines so far (empty before start() or after finish())."""
+    return LOG.rows() if LOG is not None else []
+
+
 def run_info(status: str | None = None, **summary) -> None:
     """The job says how its run ended ("ok", "error", "exit-2" ...; "unknown" when it never
     says) and adds figures to the run's summary (small: numbers, short texts, small dicts)."""

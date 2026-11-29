@@ -109,3 +109,25 @@ test("the period: from/to, or the last days, never reversed", () => {
   assert.deepEqual(period(u("days=7"), "2026-11-29"), { from: "2026-11-23", to: "2026-11-29" });
   assert.deepEqual(period(u("from=junk"), "2026-11-29"), { from: "2026-10-26", to: "2026-11-29" });
 });
+
+test("/costs/places gives each place's share over the period, with app loads, and one place's days", async () => {
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  env.DB.db.exec(`INSERT INTO places VALUES ('${day(1)}', 'club', 'mrc-1880', 1, 48, 48, 30.5), ('${day(2)}', 'club', 'mrc-1880', 1, 47, 47, 29.5),
+                    ('${day(1)}', 'lake', 'starnberger-see', 0, 4, 120, 80);
+                  INSERT INTO hits VALUES ('${day(1)}', 'club', 'mrc-1880', 5), ('${day(3)}', 'club', 'mrc-1880', 2), ('${day(1)}', 'club', 'only-loaded', 1)`);
+  const auth = { "cf-access-jwt-assertion": await token() };
+  assert.equal((await get(`/costs/places?days=7`)).status, 403);
+  const data = await (await get(`/costs/places?days=7`, auth)).json();
+  assert.equal(data.grain, "day");
+  assert.deepEqual(data.places.map((p) => [p.kind, p.id, p.calls, p.used, p.days, p.loads]), [
+    ["lake", "starnberger-see", 80, 0, 1, 0],
+    ["club", "mrc-1880", 60, 2, 2, 7],
+    ["club", "only-loaded", 0, 0, 0, 1],
+  ]);
+  const one = await (await get(`/costs/places?days=7&kind=club&id=mrc-1880`, auth)).json();
+  assert.deepEqual(one.place, { kind: "club", id: "mrc-1880" });
+  assert.deepEqual(one.series.map((r) => [r.day, r.calls, r.loads]), [[day(3), 0, 2], [day(2), 29.5, 0], [day(1), 30.5, 5]]);
+  const long = await (await get(`/costs/places?from=2020-01-01&to=${today()}&kind=club&id=mrc-1880`, auth)).json();
+  assert.equal(long.grain, "month");
+  assert.equal(long.series.reduce((s, r) => s + r.calls, 0), 60);
+});

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  PAGE, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, monthPace, periodRange, sumLines,
+  PAGE, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, monthPace, periodRange, placeRows, placeTotals, sumLines,
 } from "../usage/src/costs-page.js";
 
 test("the page's script parses", () => {
@@ -89,4 +89,17 @@ test("the busiest hour from the runs' calls", () => {
 
 test("Markdown tables keep their columns", () => {
   assert.equal(mdTable(["a", "b"], [["x|y", "1\n2"]]), "| a | b |\n|---|---|\n| x/y | 1 2 |");
+});
+
+test("clubs and lakes: search, kind and use, most calls first with their share", () => {
+  const places = [
+    { kind: "club", id: "mrc-1880", used: 3, calls: 30 },
+    { kind: "club", id: "frankfurter-rg-germania", used: 0, calls: 10 },
+    { kind: "lake", id: "starnberger-see", used: 0, calls: 60 },
+  ];
+  assert.deepEqual(placeRows(places).map((p) => [p.id, p.share]), [["starnberger-see", 60], ["mrc-1880", 30], ["frankfurter-rg-germania", 10]]);
+  assert.deepEqual(placeRows(places, { kind: "club" }).map((p) => [p.id, p.share]), [["mrc-1880", 75], ["frankfurter-rg-germania", 25]]);
+  assert.deepEqual(placeRows(places, { use: "unused" }).map((p) => p.id), ["starnberger-see", "frankfurter-rg-germania"]);
+  assert.deepEqual(placeRows(places, { q: "RG germ" }).map((p) => p.id), ["frankfurter-rg-germania"]);
+  assert.deepEqual(placeTotals(placeRows(places)), { calls: 100, used: 30, unused: 70, nUsed: 1, nUnused: 2 });
 });

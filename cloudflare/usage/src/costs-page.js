@@ -227,8 +227,33 @@ export function mdTable(head, rows) {
   return ["| " + head.join(" | ") + " |", "|" + head.map(() => "---").join("|") + "|", ...rows.map((r) => "| " + r.map(mdCell).join(" | ") + " |")].join("\n");
 }
 
+// The places that match the search (part of the id), kind ("club", "lake" or "") and use
+// ("used": used on at least one day, "unused": on none, ""), most calls first, with each one's
+// share of all matching calls in %.
+export function placeRows(places, { q = "", kind = "", use = "" } = {}) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = places.filter((p) =>
+    (!kind || p.kind === kind) &&
+    (!use || (use === "used" ? p.used > 0 : p.used === 0)) &&
+    words.every((w) => p.id.includes(w)));
+  const all = rows.reduce((s, p) => s + p.calls, 0);
+  return rows
+    .map((p) => ({ ...p, share: all ? (100 * p.calls) / all : 0 }))
+    .sort((a, b) => b.calls - a.calls || (a.id < b.id ? -1 : 1));
+}
+
+// Totals of placeRows: calls of the used and the unused places, and how many of each.
+export function placeTotals(rows) {
+  const t = { calls: 0, used: 0, unused: 0, nUsed: 0, nUnused: 0 };
+  for (const p of rows) {
+    t.calls += p.calls;
+    if (p.used > 0) { t.used += p.calls; t.nUsed++; } else { t.unused += p.calls; t.nUnused++; }
+  }
+  return t;
+}
+
 const HELPERS = [fmt, esc, addDays, daysBetween, minusYear, periodRange, compareRange, kindOf, filterLines, sumLines, groups,
-  dailyValues, limitBlock, monthPace, busiestHour, change, mdCell, mdTable];
+  dailyValues, limitBlock, monthPace, busiestHour, change, mdCell, mdTable, placeRows, placeTotals];
 
 // --- The page's own code (browser only) ------------------------------------------------------
 
@@ -244,8 +269,10 @@ function main() {
     from: q.get("from") || "", to: q.get("to") || "",
     cmp: q.get("cmp") || "", per: q.get("per") || "day",
     filters: Object.fromEntries(FILTERS.map((k) => [k, q.get(k) || ""])),
+    place: q.get("place") || "",   // "club/mrc-1880": the place view
   };
   let data = null, before = null, view = null;
+  let places = null, placeView = null;   // loaded only once "Clubs and lakes" is opened
 
   // "10:30 (09:30 UTC)" from "2026-11-29T09:30:00Z": German time first.
   function clock(iso, withDay) {
@@ -269,6 +296,7 @@ function main() {
     if (state.cmp) p.set("cmp", state.cmp);
     if (state.per !== "day") p.set("per", state.per);
     for (const k of FILTERS) if (state.filters[k]) p.set(k, state.filters[k]);
+    if (state.place) p.set("place", state.place);
     history.replaceState(null, "", location.pathname + "?" + p.toString());
   }
 
@@ -290,6 +318,8 @@ function main() {
       el("status").textContent = "";
       fillFilterChoices();
       render();
+      places = null;
+      if (el("places-box").open) loadPlaces();
     } catch (e) {
       el("status").className = "err";
       el("status").textContent = "Could not load the data: " + e.message;
@@ -488,6 +518,56 @@ function main() {
     return { perDay, rows, fails: fails.map((f) => ({ ...f, why: why(f.reasons) })) };
   }
 
+  // --- Clubs and lakes (decision 0076): loaded only when opened, for the same period.
+
+  async function loadPlaces() {
+    const r = range();
+    el("places-status").textContent = "Loading clubs and lakes…";
+    try {
+      const [kind, id] = state.place.split("/");
+      const ask = "/costs/places?from=" + r.from + "&to=" + r.to + (state.place ? "&kind=" + encodeURIComponent(kind) + "&id=" + encodeURIComponent(id || "") : "");
+      const res = await fetch(ask, { credentials: "same-origin" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      places = await res.json();
+      el("places-status").textContent = "";
+      renderPlaces();
+    } catch (e) {
+      el("places-status").textContent = "Could not load the clubs and lakes: " + e.message;
+    }
+  }
+
+  function renderPlaces() {
+    if (!places) return;
+    const rows = placeRows(places.places, { q: el("p-q").value, kind: el("p-kind").value, use: el("p-use").value });
+    const t = placeTotals(rows);
+    const n = (k) => fmt(k) + (k === 1 ? " place" : " places");
+    const top = rows.slice(0, 50), most = top.length ? top[0].calls : 0;
+    el("places-sum").textContent = rows.length
+      ? n(rows.length) + ", " + fmt(t.calls, 1) + " calls (calculated share): " + n(t.nUsed) + " used, " + fmt(t.used, 1) +
+        " calls; " + n(t.nUnused) + " unused, " + fmt(t.unused, 1) + " calls" + (rows.length > 50 ? ". The 50 with the most calls:" : ".")
+      : (places.places.length ? "No place matches." : "No figures per place yet in this period: the Pi sends a day after it ended (UTC).");
+    el("places").innerHTML = top.length
+      ? "<tr><th>Place</th><th>Kind</th><th class=\"n\">Calls (share)</th><th class=\"n\">%</th><th class=\"barcell\"></th><th class=\"n\">Days used</th><th class=\"n\">App loads</th><th class=\"n\">Fresh loads</th></tr>" +
+        top.map((p) => "<tr data-place=\"" + esc(p.kind + "/" + p.id) + "\" style=\"cursor:pointer\"><td><a href=\"#place\">" + esc(p.id) + "</a></td><td>" + p.kind + "</td><td class=\"n\">" + fmt(p.calls, 1) +
+          "</td><td class=\"n\">" + fmt(p.share, 1) + "</td><td class=\"barcell\" style=\"width:120px\"><div class=\"bar " + (p.used > 0 ? "u" : "o") + "\" style=\"width:" + (most ? (100 * p.calls) / most : 0) + "%\"></div></td><td class=\"n\">" +
+          fmt(p.used) + "</td><td class=\"n\">" + fmt(p.loads) + "</td><td class=\"n\">" + fmt(p.fresh) + "</td></tr>").join("")
+      : "";
+    for (const tr of el("places").querySelectorAll("tr[data-place]")) tr.onclick = (e) => { e.preventDefault(); state.place = tr.dataset.place; keepInAddress(); loadPlaces(); };
+    placeView = { from: places.from, to: places.to, rows: top, totals: t, place: null };
+    const box = el("place-one");
+    if (!places.place) { box.innerHTML = ""; return; }
+    const key = places.place.kind + "/" + places.place.id;
+    const me = places.places.find((p) => p.kind + "/" + p.id === key) || { calls: 0, used: 0, loads: 0, fresh: 0, points: 0 };
+    const series = places.series || [], peak = Math.max(0, ...series.map((r) => r.calls));
+    placeView.place = { key, me, series, grain: places.grain };
+    box.innerHTML = "<h3 id=\"place\">" + esc(key) + " <button type=\"button\" id=\"place-close\">close</button></h3><p class=\"muted\">" +
+      fmt(me.calls, 1) + " calls (calculated share) in " + esc(places.from) + " to " + esc(places.to) + "; used on " + fmt(me.used) + " days; " + fmt(me.loads) + " app loads; loaded fresh " + fmt(me.fresh) + " times. Per " + (places.grain === "day" ? "day" : "month") + ":</p>" +
+      (series.length ? "<div class=\"wrap\"><table><tr><th>" + (places.grain === "day" ? "Day" : "Month") + "</th><th class=\"n\">Calls (share)</th><th class=\"barcell\"></th><th class=\"n\">App loads</th><th class=\"n\">Fresh loads</th><th>Used</th></tr>" +
+        series.map((r) => "<tr><td>" + esc(r.day) + "</td><td class=\"n\">" + fmt(r.calls, 1) + "</td><td class=\"barcell\" style=\"width:160px\"><div class=\"bar " + (r.used > 0 ? "u" : "o") + "\" style=\"width:" + (peak ? (100 * r.calls) / peak : 0) + "%\"></div></td><td class=\"n\">" + fmt(r.loads) + "</td><td class=\"n\">" + fmt(r.fresh) + "</td><td>" + (r.used > 0 ? (places.grain === "day" ? "yes" : fmt(r.used) + " days") : "") + "</td></tr>").join("") + "</table></div>"
+        : "<p class=\"muted\">Nothing for this place in the period.</p>");
+    el("place-close").onclick = () => { state.place = ""; keepInAddress(); loadPlaces(); };
+  }
+
   function asMarkdown() {
     if (!view) return "";
     const v = view, out = [];
@@ -522,6 +602,15 @@ function main() {
     else out.push(mdTable(["Day", "Runs", "Not ok", "Longest (min)", "Failed requests"], v.runs.rows.map((x) => [x.day, fmt(x.runs), fmt(x.bad), x.longest, fmt(x.failed)])), "");
     out.push("## Failed requests and why", "");
     out.push(v.runs.fails.length ? mdTable(["Service", "Category", "Failed", "Runs", "Why"], v.runs.fails.map((x) => [x.service, x.category, fmt(x.failed), fmt(x.runs), x.why])) : "None.", "");
+    if (placeView) {
+      const pv = placeView;
+      out.push("## Clubs and lakes (" + pv.from + " to " + pv.to + ", calls are a calculated share)", "");
+      out.push(pv.rows.length ? mdTable(["Place", "Kind", "Calls", "%", "Days used", "App loads", "Fresh loads"], pv.rows.map((p) => [p.id, p.kind, fmt(p.calls, 1), fmt(p.share, 1), fmt(p.used), fmt(p.loads), fmt(p.fresh)])) : "None.", "");
+      if (pv.place) {
+        out.push("### " + pv.place.key, "");
+        out.push(pv.place.series.length ? mdTable([pv.place.grain === "day" ? "Day" : "Month", "Calls", "App loads", "Fresh loads", "Used"], pv.place.series.map((r) => [r.day, fmt(r.calls, 1), fmt(r.loads), fmt(r.fresh), r.used > 0 ? fmt(r.used) : ""])) : "None.", "");
+      }
+    }
     if (v.latest && v.latest.markdown) out.push("## The budget check's whole report", "", v.latest.markdown.trim(), "");
     return out.join("\n");
   }
@@ -577,6 +666,9 @@ function main() {
   el("md").onclick = () => save(name() + ".md", asMarkdown(), "text/markdown");
   el("csv").onclick = () => save(name() + ".csv", csv(), "text/csv");
   el("json").onclick = () => save(name() + ".json", JSON.stringify({ data, before }, null, 1), "application/json");
+  el("places-box").ontoggle = () => { if (el("places-box").open && !places) loadPlaces(); };
+  for (const id of ["p-q", "p-kind", "p-use"]) el(id).oninput = renderPlaces;
+  if (state.place) el("places-box").open = true;
   window.addEventListener("beforeprint", () => (el("full").open = true));
   mark();
   load();
@@ -660,11 +752,21 @@ const BODY = `
 <div class="wrap"><table id="latest"></table></div>
 <ul id="notes" class="muted"></ul>
 <h2>Open-Meteo calls by group</h2>
-<p class="note">Used: clubs and lakes people loaded recently; unused: the rest. Single clubs and lakes need per-place figures from the Pi (next step).</p>
+<p class="note">Used: clubs and lakes people loaded recently; unused: the rest. Single clubs and lakes: see "Clubs and lakes" below.</p>
 <div class="wrap"><table id="groups"></table></div>
 <h2>By category</h2>
 <p class="note">* Points: the most on one day in the period.</p>
 <div class="wrap"><table id="lines"></table></div>
+<details id="places-box"><summary><h2 style="display:inline">Clubs and lakes</h2></summary>
+<p class="note">Each club's and lake's calculated share of the forecast run's Open-Meteo calls for club weather (club-48h, sleet: split by its share of the launch point) and lake views (split by grid points). One request carries many points, so this is a share, not a measurement. Outlook, UV, daily-mean and other-model calls are not split per place. The Pi sends each UTC day once after it ended, so today is not here yet. Click a place for its days.</p>
+<div class="row"><input id="p-q" type="search" placeholder="Search a club or lake" aria-label="Search a club or lake" style="font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)">
+  <select id="p-kind" aria-label="Clubs or lakes"><option value="">clubs and lakes</option><option value="club">clubs</option><option value="lake">lakes</option></select>
+  <select id="p-use" aria-label="Used or unused"><option value="">used and unused</option><option value="used">used</option><option value="unused">unused</option></select></div>
+<p id="places-status" class="muted"></p>
+<p id="places-sum" class="muted"></p>
+<div id="place-one"></div>
+<div class="wrap"><table id="places"></table></div>
+</details>
 <h2>App side (requests to api.rowfrog.com by kind)</h2>
 <div class="wrap"><table id="app"></table></div>
 <h2>Job runs</h2>
