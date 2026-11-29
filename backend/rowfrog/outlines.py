@@ -52,8 +52,21 @@ def flow(lake_id: str, directory: Path = DEFAULT_DIR) -> list[list[tuple[float, 
     return []
 
 
+# Parsed outlines by file, with the file's size and change time: a publishing run asks for the same
+# outline many times (2,616 calls for about 380 lakes in an all-clubs run), and reading and parsing
+# the GeoJSON each time was about 8 % of the run's CPU. A changed file is read again.
+_PARSED: dict[Path, tuple[tuple[int, int], Rings]] = {}
+
+
 def load(lake_id: str, directory: Path = DEFAULT_DIR) -> Rings | None:
     path = directory / f"{lake_id}.geojson"
-    if not path.exists():
+    try:
+        st = path.stat()
+    except FileNotFoundError:
         return None
-    return rings_from_geojson(json.loads(path.read_text(encoding="utf-8")))
+    stamp = (st.st_size, st.st_mtime_ns)
+    kept = _PARSED.get(path)
+    if kept is None or kept[0] != stamp:
+        kept = _PARSED[path] = (stamp, rings_from_geojson(json.loads(path.read_text(encoding="utf-8"))))
+    # A fresh list each time, so a caller that changes its rings can't change anyone else's.
+    return [list(ring) for ring in kept[1]]

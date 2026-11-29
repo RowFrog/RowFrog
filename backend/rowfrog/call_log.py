@@ -260,7 +260,7 @@ def archive_folder(base: Path) -> Path:
 
 
 def net_state(now: datetime) -> str | None:
-    """pi-connection's view of the network ("down" or "lan") when it is at most 10 minutes old.
+    """The Pi's connection monitor's view of the network ("down" or "lan") when it is at most 10 minutes old.
     Only those two of its own probes are used; "ok" and "partial" (a service down) say nothing new."""
     path = Path(os.environ.get("SERVICES_STATE", "~/data/connection/services-state.json")).expanduser()
     try:

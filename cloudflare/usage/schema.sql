@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS calls (
   part TEXT NOT NULL,
   requests INTEGER NOT NULL,
   failed INTEGER NOT NULL,
-  offline INTEGER NOT NULL,  -- failed while the Pi's network was down (pi-connection)
+  offline INTEGER NOT NULL,  -- failed while the Pi's network was down (the Pi's connection monitor)
   points INTEGER NOT NULL,
   calls REAL NOT NULL,
   variables TEXT NOT NULL,   -- comma-separated, the last run's

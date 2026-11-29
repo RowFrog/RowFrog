@@ -3,7 +3,7 @@
 // one arrow per 3 hours on top, the blue line at the hour of the big value
 // and the green map marker with the hours that have maps.
 
-import { t, num, locale } from "./i18n.js";
+import { t, num, locale, intl } from "./i18n.js";
 import { h, time as clock, dayTime } from "./shared.js";
 import { icon } from "./icons.js";
 
@@ -209,7 +209,7 @@ export function mountChart(box, detail, data, time, { hidden = new Set(), compac
     const out = [];
     for (let x = Math.floor(lo); x <= hi; x++) {
       const d = date(x);
-      const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Berlin" }).format(d));
+      const hour = Number(intl(Intl.DateTimeFormat, "en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Berlin" }).format(d));
       if (hour % step === 0 && d.getMinutes() === 0) out.push(x);
     }
     return out;
@@ -247,8 +247,8 @@ export function mountChart(box, detail, data, time, { hidden = new Set(), compac
 
   function label(x) {
     const d = date(x);
-    const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Berlin" }).format(d));
-    if (hour === 0) return new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "Europe/Berlin" }).format(d);
+    const hour = Number(intl(Intl.DateTimeFormat, "en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Berlin" }).format(d));
+    if (hour === 0) return intl(Intl.DateTimeFormat, locale(), { weekday: "short", timeZone: "Europe/Berlin" }).format(d);
     return clock(d);
   }
 

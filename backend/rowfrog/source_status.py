@@ -56,6 +56,7 @@ import ssl
 import sys
 import tempfile
 import threading
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -424,6 +425,13 @@ _HOOKED = False
 # Functions called with (source, request, response, error) for every counted request, also
 # when no status file is set; call_log.py adds one. Installed with hook_httpx().
 LISTENERS: list = []
+# Functions called with (source, request, response, error, start, end) (time.monotonic()
+# seconds; the end is when the answer's headers arrived); timing.py adds one.
+TIMERS: list = []
+# The outage rule (outage.py), when a job started it: GUARD.before(source, request) may
+# raise instead of sending (a source or the network is down), GUARD.after(...) sees every
+# outcome, and GUARD.retry(source, request, error) says whether to send once more.
+GUARD = None
 
 
 def hook_httpx() -> None:
@@ -469,23 +477,66 @@ def _hook_httpx() -> None:
                 recorder = RECORDER
                 response.stream = counted_stream(response.stream, lambda n: recorder.add_bytes(source, n))
 
+    def timed(request, response, error, start):
+        end = time.monotonic()
+        source = source_for(request.url.host)
+        if source is None:
+            return
+        guard = GUARD
+        if guard is not None:
+            try:
+                guard.after(source, request, response, error)
+            except Exception as e:  # bookkeeping must never stop a job
+                print(f"  outage rule: {e!r}", file=sys.stderr)
+        for timer in list(TIMERS):
+            try:
+                timer(source, request, response, error, start, end)
+            except Exception as e:
+                print(f"  request timer: {e!r}", file=sys.stderr)
+
+    def guarded(request):
+        """The outage rule's say before a request; raises when it must not go out."""
+        guard = GUARD
+        source = source_for(request.url.host)
+        if guard is not None and source is not None:
+            guard.before(source, request)
+        return guard, source
+
     def handle_request(self, request):
-        try:
-            response = sync_send(self, request)
-        except Exception as e:
-            counted(request, error=e)
-            raise
-        counted(request, response)
-        return response
+        guard, source = guarded(request)
+        for attempt in range(2):
+            start = time.monotonic()
+            try:
+                response = sync_send(self, request)
+            except Exception as e:
+                counted(request, error=e)
+                timed(request, None, e, start)
+                if attempt == 0 and guard is not None and source is not None and guard.retry(source, request, e):
+                    time.sleep(guard.RETRY_AFTER)
+                    continue
+                raise
+            counted(request, response)
+            timed(request, response, None, start)
+            return response
 
     async def handle_async_request(self, request):
-        try:
-            response = await async_send(self, request)
-        except Exception as e:
-            counted(request, error=e)
-            raise
-        counted(request, response)
-        return response
+        import asyncio
+
+        guard, source = guarded(request)
+        for attempt in range(2):
+            start = time.monotonic()
+            try:
+                response = await async_send(self, request)
+            except Exception as e:
+                counted(request, error=e)
+                timed(request, None, e, start)
+                if attempt == 0 and guard is not None and source is not None and guard.retry(source, request, e):
+                    await asyncio.sleep(guard.RETRY_AFTER)
+                    continue
+                raise
+            counted(request, response)
+            timed(request, response, None, start)
+            return response
 
     httpx.HTTPTransport.handle_request = handle_request
     httpx.AsyncHTTPTransport.handle_async_request = handle_async_request

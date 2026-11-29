@@ -947,3 +947,55 @@ def test_a_save_cut_off_halfway_leaves_the_last_whole_file(tmp_path, monkeypatch
     assert path.read_bytes() == before  # the half-written copy is only the temporary file
     monkeypatch.undo()
     assert "a" in publish.State(path).clubs
+
+
+def test_pictures_copernicus_refused_twice_go_to_the_end_then_first_in_the_next_run(tmp_path, monkeypatch, capsys):
+    ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
+    places = {i: [ring] for i in ("a-see", "b-see", "c-see")}
+    refusals = {"a-see": 2, "b-see": 1}
+    order = []
+
+    class Client:
+        def close(self):
+            pass
+
+    def cloud(client, ring, start, end):
+        order.append(lake[0])
+        if refusals.get(lake[0], 0):
+            refusals[lake[0]] -= 1
+            raise sentinel2.Deferred("429 twice")
+        return []
+
+    lake = [None]
+    real_part = publish.call_log.set_part
+    monkeypatch.setattr(publish.sentinel2, "client", lambda: Client())
+    monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
+    monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
+    monkeypatch.setattr(publish.outlines, "load", lambda i: [ring])
+    monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus-deferred.json")
+    # Which lake is being looked at: the loop sets the call log's part just before.
+    monkeypatch.setattr(publish, "_read_json", lambda path: (lake.__setitem__(0, path.parent.name) or {}) if path.name == "satellite" else publish_read(path))
+    publish_read = _real_read
+    now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+    publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), now, places)
+    assert order == ["a-see", "b-see", "c-see", "a-see", "b-see"]
+    assert publish._read_json(tmp_path / "copernicus-deferred.json") == {"lakes": ["a-see"]}
+    order.clear()
+    publish.publish_pictures(tmp_path, ["b-see", "c-see", "a-see"], set(), now + timedelta(days=6), places)
+    assert order[0] == "a-see"  # first in the next run
+    assert not (tmp_path / "copernicus-deferred.json").exists()
+    assert real_part is publish.call_log.set_part
+
+
+_real_read = publish._read_json
+
+
+def test_radar_is_kept_while_its_steps_still_reach_ahead(tmp_path):
+    now = datetime(2026, 11, 24, 7, 30, tzinfo=timezone.utc)
+    for club, minutes in (("fresh", 30), ("old", 125)):
+        folder = tmp_path / "clubs" / club
+        folder.mkdir(parents=True)
+        radar = {"reference": (now - timedelta(minutes=minutes)).isoformat(), "steps": []}
+        (folder / "forecast").write_text(__import__("json").dumps({"radar": radar}))
+    kept = publish.kept_radar(tmp_path, ["fresh", "old", "missing"], now)
+    assert list(kept) == ["fresh"]

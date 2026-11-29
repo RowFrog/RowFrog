@@ -98,3 +98,32 @@ def test_a_table_ending_by_day_stays_48_hours():
     body = api.build_club_forecast(club, lake, _inputs(weather), None, NOW + timedelta(hours=4))
     assert len(body["hours"]) == 48
     assert [p["model"] for p in body["forecastSource"]["parts"]] == ["ICON-D2"]
+
+
+def test_plain_json_is_jsonable_encoder(monkeypatch):
+    # club_forecasts_json uses _plain_json instead of FastAPI's slow jsonable_encoder (29 Nov 2026):
+    # same result for a real forecast, and for whatever an enum, date or tuple would bring.
+    import enum
+    from datetime import date, datetime
+
+    from fastapi.encoders import jsonable_encoder
+
+    class Colour(enum.Enum):
+        RED = "red"
+
+    monkeypatch.setattr(api.httpx, "AsyncClient", None)
+    club = api._locations.clubs["mrc-1880"]
+    lake = api._locations.lakes[club.lake_id]
+    inputs = api.ClubInputs(
+        weather=[_hour(NOW + timedelta(hours=i)) for i in range(48)], outlook=None, station=None, water=None,
+        water_history=[], warnings_block={"active": []}, warnings=[], estimate=None, water_model_c=13.5,
+        ice_estimate=None, air_days=None, gauge=None, readings=None, level_lake=None, levels=None,
+    )
+    body = api.build_club_forecast(club, lake, inputs, None, NOW)
+    odd = {"a": (1, 2.5, None), "b": [Colour.RED, datetime(2026, 11, 29, 1, 2), date(2026, 11, 29)], 3: "number key",
+           "c": {"d": True, "e": float("nan")}, "f": Colour.RED}
+    text_keys = {k: v for k, v in odd.items() if k != 3}
+    for x in (body, odd, text_keys, [odd, text_keys, body]):
+        want = jsonable_encoder(x)
+        got = api._plain_json(x)
+        assert repr(got) == repr(want)

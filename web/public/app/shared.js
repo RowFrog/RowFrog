@@ -2,7 +2,7 @@
 // loading the published files, the formatting (Format in the app) and the
 // small pieces such as the rowing light's dot and the sheets.
 
-import { t, num, locale } from "./i18n.js";
+import { t, num, locale, intl } from "./i18n.js";
 import { icon, iconShape, skyArt } from "./icons.js";
 import {
   key, API, ZONE, shownLight, UNITS, unitStep, localDay, sky, SKY_TITLES, skyIcon, precipitationKind, BOATS, sunDaysOf, daylightParts, DAYLIGHT_REASONS, SUNSET_WINDOW_MS, GROUPS, BOAT_TYPES, LIMITS, isGroup, limitsFor, applyLimits, beaufort, COLD, REASONS, lightFor, pressureChange, pressureTrend, loadable,
@@ -189,7 +189,7 @@ export function keepUnplacedBoats() {
   store.boats = store.boats.map((b) => (b.clubs?.length ? b : { ...b, clubs: [home] }));
 }
 /** Names joined as the language writes a list: "MRC 1880 and DHRC". */
-export const listJoin = (names) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(names);
+export const listJoin = (names) => intl(Intl.ListFormat, locale(), { type: "conjunction" }).format(names);
 /** A club's short name from its id, for "At MRC 1880" in the boat menu. */
 export function clubNameOf(id) {
   const club = store.clubs.find((c) => c.id === id);
@@ -534,8 +534,8 @@ export function clubNameHtml(club, fallback = "") {
 
 /** A clock time in the picked format: the browser's own, "18:05" or "6:05 PM" (TimeFormat). */
 export function time(value, format = store.timeFormat) {
-  if (format === "h12") return new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(value));
-  if (format === "h24") return new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
+  if (format === "h12") return intl(Intl.DateTimeFormat, "en-US", { timeZone: ZONE, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(value));
+  if (format === "h24") return intl(Intl.DateTimeFormat, "en-GB", { timeZone: ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
   return deviceTime().format(new Date(value));
 }
 
@@ -544,9 +544,9 @@ let deviceTimeFormat = null;
 function deviceTime() {
   if (deviceTimeFormat) return deviceTimeFormat;
   const tag = navigator.language || locale();
-  const cycle = new Intl.DateTimeFormat(tag, { hour: "numeric" }).resolvedOptions().hourCycle;
+  const cycle = intl(Intl.DateTimeFormat, tag, { hour: "numeric" }).resolvedOptions().hourCycle;
   const hour = cycle === "h23" || cycle === "h24" ? "2-digit" : "numeric";
-  deviceTimeFormat = new Intl.DateTimeFormat(tag, { timeZone: ZONE, hour, minute: "2-digit" });
+  deviceTimeFormat = intl(Intl.DateTimeFormat, tag, { timeZone: ZONE, hour, minute: "2-digit" });
   return deviceTimeFormat;
 }
 
@@ -561,7 +561,7 @@ export const usesAMPM = () => /[AP]M/i.test(time(Date.UTC(2026, 0, 1, 18)));
 /** A day in the picked format (DateFormat), without "Today" or "Tomorrow". */
 export function dateText(day, format = store.dateFormat) {
   const date = new Date(`${day}T12:00:00Z`);
-  const f = (options) => new Intl.DateTimeFormat(locale(), { timeZone: "UTC", ...options }).format(date);
+  const f = (options) => intl(Intl.DateTimeFormat, locale(), { timeZone: "UTC", ...options }).format(date);
   const [y, m, d] = day.split("-");
   switch (format) {
     case "long": return f({ weekday: "long", day: "numeric", month: "long" });
@@ -587,7 +587,7 @@ export function dayTime(value) {
   let label;
   if (day === localDay(new Date())) label = t("Today");
   else if (day === localDay(new Date(Date.now() + 86400000))) label = t("Tomorrow");
-  else label = new Intl.DateTimeFormat(locale(), { timeZone: ZONE, weekday: "short" }).format(new Date(value));
+  else label = intl(Intl.DateTimeFormat, locale(), { timeZone: ZONE, weekday: "short" }).format(new Date(value));
   return `${label} ${time(value)}`;
 }
 
@@ -1024,7 +1024,7 @@ export function pressureGauge(hpa, trend) {
 /** The sun's path over the day with the sun at `at` (SunPath). */
 /** Hours of the day (0–24) of a time on the lakes' clock. */
 function clockHours(value) {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(value));
+  const parts = intl(Intl.DateTimeFormat, "en-GB", { timeZone: ZONE, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(value));
   const part = (type) => Number(parts.find((x) => x.type === type)?.value ?? 0);
   return part("hour") + part("minute") / 60;
 }
