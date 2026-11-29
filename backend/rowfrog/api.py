@@ -14,7 +14,9 @@ from dataclasses import dataclass, fields, replace
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
-from fastapi import FastAPI, HTTPException
+# Starlette's exception, not FastAPI's: FastAPI answers both the same way, and the
+# publish script's helper processes then never import FastAPI (see `app` below).
+from starlette.exceptions import HTTPException
 
 from . import ice, lake_level, lake_view, locations, outage, outlines, river, timing, water_estimate, warning_links, water_stations, weather_models
 from .forecast import LOCAL, RowingHour, _thunderstorm, rowing_forecast
@@ -79,7 +81,32 @@ STATION_CREDIT = {
     "bafu": "Water temperature: Bundesamt für Umwelt BAFU (Swiss Federal Office for the Environment), via api.existenz.ch",
 }
 
-app = FastAPI(title="RowFrog")
+# The routes, kept here and handed to FastAPI only when `app` is first asked for
+# (uvicorn, the tests). The publish script's helper processes call the functions
+# directly and never ask for it: importing FastAPI and pydantic took about 0.25 s
+# of CPU per helper in the cloud, roughly 2 s on the Pi (29 Nov 2026).
+_ROUTES: list[tuple[str, object]] = []
+
+
+def _get(path: str):
+    def keep(endpoint):
+        _ROUTES.append((path, endpoint))
+        return endpoint
+    return keep
+
+
+def __getattr__(name: str):
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from fastapi import FastAPI
+
+    app = FastAPI(title="RowFrog")
+    for path, endpoint in _ROUTES:
+        app.get(path)(endpoint)
+    globals()["app"] = app
+    return app
+
+
 _locations = locations.load()
 _cache: dict[str, tuple[float, tuple]] = {}
 # River gauge readings per gauge (level, discharge, speed), shared by the clubs near it.
@@ -209,16 +236,16 @@ def _lake_json(lake: locations.Lake, country: str | None = None) -> dict:
     }
 
 
-@app.get("/lakes")
+@_get("/lakes")
 # The same list under a path that also works as a static file next to lakes/<id>/view.
-@app.get("/lakes/index")
+@_get("/lakes/index")
 def list_lakes() -> list[dict]:
     """Every water with clubs, in all countries; for app versions before the country files."""
     return [_lake_json(lake) for lake in _locations.lakes.values() if _locations.clubs_on(lake.id)]
 
 
-@app.get("/countries")
-@app.get("/countries/index")
+@_get("/countries")
+@_get("/countries/index")
 def list_countries() -> list[dict]:
     """The countries the search covers, with how many clubs and where they lie.
 
@@ -241,7 +268,7 @@ def list_countries() -> list[dict]:
     return out
 
 
-@app.get("/countries/{code}/lakes")
+@_get("/countries/{code}/lakes")
 def country_lakes(code: str) -> list[dict]:
     """The waters with clubs in one country, with only that country's clubs.
 
@@ -883,12 +910,12 @@ async def _water(
     return None, []
 
 
-@app.get("/clubs/{club_id}/forecast")
+@_get("/clubs/{club_id}/forecast")
 async def club_forecast(club_id: str) -> dict:
     return await _club_forecast(club_id, None)
 
 
-@app.get("/clubs/{club_id}/models/{model_id}/forecast")
+@_get("/clubs/{club_id}/models/{model_id}/forecast")
 async def club_forecast_with_model(club_id: str, model_id: str) -> dict:
     """The forecast with a model the user picked (a hidden test in the app)."""
     club = _locations.clubs.get(club_id)
@@ -1204,7 +1231,7 @@ def _sample_wind(weather: list[list]) -> list[list]:
     return [[replace(h, wind_from_deg=wind_from, wind_speed_ms=speed, wind_gust_ms=gusts) for h in w] for w in weather]
 
 
-@app.get("/lakes/{lake_id}/view")
+@_get("/lakes/{lake_id}/view")
 async def lake_view_forecast(lake_id: str) -> dict:
     """Conditions across the whole lake, hour by hour, for the app's lake view (see lake_view.py)."""
     return build_lake_view(*await lake_view_inputs(lake_id))

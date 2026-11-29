@@ -68,7 +68,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
-from fastapi import HTTPException
+# Starlette's: the one rowfrog.api raises, and the base of FastAPI's.
+from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
 from rowfrog import api, call_log, ice, lake_view, locations, outage, outlines, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
