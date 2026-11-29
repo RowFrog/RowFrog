@@ -115,6 +115,7 @@ class Timing:
         self.waits: Counter[str] = Counter()       # seconds by name, all threads
         self.wait_counts: Counter[str] = Counter()
         self.items: list[tuple[str, str, float, float | None, float | None]] = []
+        self.item_ends: list[float] = []  # monotonic time each item was recorded (trace start = end - seconds)
         self.requests: list[tuple[str, float, float, str, str]] = []  # source, start, end, outcome, path kind
         self.extra_lines: list[str] = []
         self.values: dict[str, float] = {}        # extra CSV values (e.g. copernicus units)
@@ -154,6 +155,7 @@ class Timing:
     def item(self, kind: str, item_id: str, seconds: float, cpu: float | None = None, units: float | None = None) -> None:
         with self.lock:
             self.items.append((kind, str(item_id), float(seconds), cpu, units))
+            self.item_ends.append(time.monotonic())
 
     def request(self, source: str, start: float, end: float, outcome: str, path: str = "") -> None:
         with self.lock:
@@ -333,8 +335,12 @@ class Timing:
                     f.write("type\tsource_or_kind\tpath_or_id\tstart_s\tseconds\toutcome_or_cpu\n")
                     for source, s, e, outcome, kind in self.requests:
                         f.write(f"request\t{source}\t{kind}\t{s - self.started:.3f}\t{e - s:.3f}\t{outcome}\n")
-                    for kind, item_id, seconds, cpu, _ in self.items:
-                        f.write(f"item\t{kind}\t{item_id}\t\t{seconds:.3f}\t{'' if cpu is None else f'{cpu:.3f}'}\n")
+                    # An item's start: when it was recorded minus its seconds. Exact for what the main
+                    # process times itself (club inputs, lake view inputs, pictures); for work done in a
+                    # helper process it is when the result came back, so only roughly when it ran.
+                    for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends):
+                        f.write(f"item\t{kind}\t{item_id}\t{end - seconds - self.started:.3f}\t{seconds:.3f}"
+                                f"\t{'' if cpu is None else f'{cpu:.3f}'}\n")
             _prune(self.folder, "items-", ITEMS_DAYS)
             _prune(self.folder, "trace-", TRACE_DAYS)
         except OSError as e:

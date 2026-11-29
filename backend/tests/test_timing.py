@@ -10,6 +10,13 @@ from rowfrog import timing
 
 
 @pytest.fixture
+def clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(timing.time, "monotonic", lambda: now[0])
+    return now
+
+
+@pytest.fixture
 def run(tmp_path, monkeypatch):
     monkeypatch.delenv("TIMING_DIR", raising=False)
     monkeypatch.setenv("RW_TIMING", "detail")
@@ -93,3 +100,24 @@ def test_nothing_recorded_without_start():
         timing.wait("y", 1)
         timing.item("z", "a", 1)
     assert timing.finish() == []
+
+
+def test_trace_items_carry_their_start_so_requests_can_be_matched_to_a_club(tmp_path, monkeypatch, clock):
+    """Club inputs are loaded one club after another: a request belongs to the club whose
+    item spans it (29 Nov 2026: which requests make up the 127 s of club inputs?)."""
+    monkeypatch.delenv("TIMING_DIR", raising=False)
+    monkeypatch.setenv("RW_TIMING", "trace")
+    t = timing.start("publish", tmp_path / "timing")
+    try:
+        clock[0] += 10
+        t.request("pegelonline", clock[0] + 1, clock[0] + 3, "ok", "/stations/x")
+        clock[0] += 5
+        timing.item("club inputs", "club-a", 5.0, 0.1)
+        timing.finish("all")
+    finally:
+        timing.TIMING = None
+    rows = [r.split("\t") for r in next((tmp_path / "timing").glob("trace-publish-*.tsv")).read_text().splitlines()]
+    request = next(r for r in rows if r[0] == "request")
+    item = next(r for r in rows if r[0] == "item")
+    assert item[1:3] == ["club inputs", "club-a"] and float(item[3]) == pytest.approx(10.0)
+    assert float(item[3]) <= float(request[3]) <= float(item[3]) + float(item[4])
