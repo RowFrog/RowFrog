@@ -12,7 +12,7 @@
 
 ## Why
 
-Reading the Pi's journal over ssh was the only way to see whether runs worked, how long they took and why requests failed (e.g. DWD radar 53 failed on 28 Nov).
+Reading the Pi's journal over ssh was the only way to see whether runs worked, how long they took and why requests failed (e.g. DWD radar: 53 of 955 requests failed on 29 Nov up to 10:40 CET, the reasons unknown without ssh).
 
 ## Cost
 
