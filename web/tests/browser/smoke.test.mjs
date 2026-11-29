@@ -12,6 +12,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { routeLink } from "../../public/app/routelink.js";
 import { chromium } from "playwright";
+import { launchOptions } from "./launch.mjs";
 import { CSP } from "../../functions/_middleware.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -48,7 +49,7 @@ before(async () => {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   base = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch();
+  browser = await chromium.launch(launchOptions());
 });
 
 after(async () => {
