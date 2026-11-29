@@ -94,6 +94,20 @@ def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd):
     assert index["values"]["temperature"] == {"offset": -40, "scale": 0.4, "unit": "°C"}
 
 
+def test_map_files_unpack_to_the_same_bytes_as_at_level_9(tmp_path, dwd):
+    """Level 6 (PACK_LEVEL) only changes how hard zlib tries; the app reads the same values."""
+    assert maps.PACK_LEVEL == 6
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    files = sorted((tmp_path / "maps").glob("*/*"))
+    assert files
+    for path in files:
+        raw = zlib.decompress(path.read_bytes(), -15)
+        packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+        assert zlib.decompress(packer.compress(raw) + packer.flush(), -15) == raw
+        packer = zlib.compressobj(maps.PACK_LEVEL, zlib.DEFLATED, -15)
+        assert path.read_bytes() == packer.compress(raw) + packer.flush()
+
+
 def test_the_values_at_the_club_decode_to_the_models_numbers(tmp_path, dwd):
     maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
     tile = maps.tile_for(*CLUB)

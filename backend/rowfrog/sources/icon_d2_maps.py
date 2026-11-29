@@ -55,6 +55,9 @@ STEPS = list(range(0, 25)) + list(range(27, HOURS + 1, 3))
 ARROW_STEP = 5
 PARALLEL = 8
 MISSING = 255
+# zlib level for the map files. 6 instead of 9 (owner, 29 Nov 2026): on a full run's
+# 405 files 7.8 s instead of 24.5 s CPU, files 0.8 % bigger, unpacked bytes identical.
+PACK_LEVEL = 6
 
 
 @dataclass(frozen=True)
@@ -354,7 +357,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
         folder = out / "maps" / tile.id
         folder.mkdir(parents=True, exist_ok=True)
         for name, layers in cut[tile.id].items():
-            packer = zlib.compressobj(9, zlib.DEFLATED, -15)  # raw deflate, as Apple's .zlib reads it
+            packer = zlib.compressobj(PACK_LEVEL, zlib.DEFLATED, -15)  # raw deflate, as Apple's .zlib reads it
             body = packer.compress(np.stack(layers).tobytes()) + packer.flush()
             (folder / name).write_bytes(body)
     meta = {
