@@ -280,3 +280,36 @@ test("with a FILES bucket the files come from it, open to the website, and are s
   assert.equal(env.DB.rows("SELECT n FROM hits WHERE id = 'missing'").length, 0);
   assert.equal((await get("/v1/clubs/")).status, 404);
 });
+
+const REPORT = { kind: "budget", day: today(), time: "2026-11-29T06:10:25Z", summary: { version: 1, level: "ok", services: [{ key: "open-meteo", period: "day", used: 5327, limit: 10000 }] }, markdown: "# Usage limits" };
+
+test("/reports keeps one budget check report a day, the latest re-run wins", async () => {
+  const post = (body) => get("/reports", { method: "POST", key: KEY, body: JSON.stringify(body) });
+  assert.equal((await post(REPORT)).status, 200);
+  assert.equal((await post({ ...REPORT, time: "2026-11-29T07:00:00Z", markdown: "# again" })).status, 200);
+  const { days, rows } = await (await get("/reports", { key: KEY })).json();
+  assert.equal(days, 35);
+  assert.deepEqual(rows, [{ ...REPORT, time: "2026-11-29T07:00:00Z", markdown: "# again" }]);
+  assert.equal((await get("/reports", { key: "wrong" })).status, 401);
+  assert.equal((await get("/reports", { method: "POST", key: "wrong", body: JSON.stringify(REPORT) })).status, 401);
+});
+
+test("/reports turns away bad reports", async () => {
+  const old = new Date(Date.now() - 121 * 86400000).toISOString().slice(0, 10);
+  const bad = [
+    "not json",
+    { ...REPORT, kind: "other" },
+    { ...REPORT, day: old },
+    { ...REPORT, day: "2026-1-1" },
+    { ...REPORT, time: "06:10" },
+    { ...REPORT, summary: "text" },
+    { ...REPORT, summary: [] },
+    { ...REPORT, markdown: 5 },
+    { ...REPORT, markdown: "x".repeat(200001) },
+  ];
+  for (const body of bad) {
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    assert.equal((await get("/reports", { method: "POST", key: KEY, body: text })).status, 400, text.slice(0, 80));
+  }
+  assert.deepEqual(env.DB.rows("SELECT * FROM reports"), []);
+});

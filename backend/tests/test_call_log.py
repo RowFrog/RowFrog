@@ -287,3 +287,21 @@ def test_report_lines_and_calls(monkeypatch):
     assert usage.report_lines({"run": "r", "job": "publish", "day": "2026-11-28", "lines": []}, client)
     assert usage.calls(8, client) == ROWS
     assert seen == [("POST", "/calls"), ("GET", "/calls")]
+
+
+def test_report_budget(monkeypatch):
+    monkeypatch.setenv("RW_USAGE_KEY", "secret")
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, request.headers["Authorization"], json.loads(request.content)))
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    report = {"kind": "budget", "day": "2026-11-29", "time": "2026-11-29T06:10:25Z", "summary": {"version": 1}, "markdown": "# Usage limits"}
+    assert usage.report_budget(report, client)
+    assert seen == [("POST", "/reports", "Bearer secret", report)]
+    failing = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500)))
+    assert not usage.report_budget(report, failing)
+    monkeypatch.delenv("RW_USAGE_KEY")
+    assert not usage.report_budget(report, client)

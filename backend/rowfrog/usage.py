@@ -108,6 +108,23 @@ def report_lines(post: dict, client: httpx.Client | None = None) -> bool:
         return False
 
 
+def report_budget(report: dict, client: httpx.Client | None = None) -> bool:
+    """The daily budget check's report ({kind: "budget", day, time, summary, markdown}) in one POST
+    to /reports, for the Costs page (limits next to the calls). One row a day, replaced on a re-run.
+    False when the counter did not take it (the files on the Pi stay the source)."""
+    key = _key()
+    if not key:
+        return False
+    try:
+        c = client or httpx.Client()
+        resp = c.post(f"{BASE_URL}/reports", json=report, headers={"Authorization": f"Bearer {key}"}, timeout=20)
+        resp.raise_for_status()
+        return True
+    except httpx.HTTPError as e:
+        log.warning("usage counter: %s", e)
+        return False
+
+
 def calls(days: int = 35, client: httpx.Client | None = None) -> list[dict] | None:
     """Rows of {day, job, service, category, part, requests, failed, offline, points, calls, variables}."""
     key = _key()
