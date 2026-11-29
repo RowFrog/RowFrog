@@ -616,7 +616,7 @@ follows the device's text size, as the app does. Added to the Home Screen, it op
 | `data/lake-depths.json` | Mean lake depths for the ice estimate. |
 | `web/` | The website: start page, `app/` (the forecasts in the browser), legal pages and the password check (`functions/_middleware.js`). `scripts/build_web.py` builds it. |
 | `cloudflare/` | Cloudflare Workers: `usage/` counts loads on `api.rowfrog.com` and serves the `/v1/` files from R2 while the Pi publishes, `suggestions/` turns place and launch point suggestions into GitHub issues, `timer/` starts the forecast run on time. |
-| `testdata/api/v1/` | Sample API files (MRC 1880's forecast, the lake list and the country lists) that the backend, app and website tests all read, so a change to the format shows up in all three (see the handbook's Tests section). |
+| `testdata/api/v1/` | Sample API files (MRC 1880's forecast, the Starnberger See lake view since #725, the lake list and the country lists) that the backend, app and website tests all read, so a change to the format shows up in all three (see the handbook's Tests section). |
 | `testdata/limits.json` | The app's starting boat limits that the backend, app and website tests all check, so the three give the same light. |
 | `testdata/reasons.json` | Every reason the backend may send for an amber or red light; the backend test checks its modules and the sample files against it, and the app and website tests check each has a label and sentence (an unknown one shows "Other condition"). |
 | `testdata/rules/` | Shared rule tables (lake view colours, route rules, the cold-water badge and shore) with expected values from a separate implementation, which the app and website tests both check. |
