@@ -12,12 +12,14 @@ newest=$(ls -1t "$top"/backups/rowfrog-*.bundle 2>/dev/null | head -1)
 if [ -x "$top/backups/make-backup.sh" ] && { [ -z "$newest" ] || [ -n "$(find "$newest" -mtime +6 2>/dev/null)" ]; }; then
   nohup bash "$top/backups/make-backup.sh" >/dev/null 2>&1 &
 fi
-# Only what passed the gates (owner/coordinator, 12 Nov 2026): main must equal a published main,
-# so threads never start from an unpushed local merge. Since 14 Nov 2026 update.sh fetches from
-# GitHub (origin) and nobody pushes to the Pi remote, so GitHub's main counts as well as the Pi's.
-# reference-transaction calls this again once a fetch or push has moved one of them.
-cur=$(git rev-parse -q --verify main)
-[ "$cur" = "$(git rev-parse -q --verify refs/remotes/origin/main)" ] || [ "$cur" = "$(git rev-parse -q --verify refs/remotes/pi/main)" ] || exit 0
+# Only what passed the gates (owner/coordinator, 12 Nov 2026): main must equal the published main,
+# so threads never start from an unpushed local merge. "Published" is main's upstream, the remote
+# main it follows (owner, 29 Nov 2026): origin (GitHub) today, pi if GitHub is out of reach again.
+# Switch with `git branch -u pi/main main` (or back: `git branch -u origin/main main`), or
+# `UPDATE_REMOTE=pi ./update.sh`. No upstream set: no bundle (the backup above still ran).
+# reference-transaction calls this again once a fetch or push has moved the upstream.
+up=$(git rev-parse -q --verify 'main@{upstream}' 2>/dev/null) || exit 0
+[ "$(git rev-parse -q --verify main)" = "$up" ] || exit 0
 mkdir -p "$top/inbox" "$top/log"
 tmp="$top/inbox/.main.bundle.tmp"
 if git bundle create -q "$tmp" main 2>>"$top/log/main-bundle.log"; then
