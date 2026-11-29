@@ -17,8 +17,10 @@ Data: Gewässerkundlicher Dienst Bayern (Bayerisches Landesamt für Umwelt), CC 
 
 from __future__ import annotations
 
+import asyncio
 import html
 import re
+import weakref
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -69,7 +71,17 @@ def latest(page: str, now: datetime, max_age: timedelta = MAX_AGE) -> WaterTempe
     return readings[0]
 
 
+# GKD's firewall turns requests away now and then (about 4 % of the Pi's runs, 23-29 Nov 2026),
+# so even when several clubs load side by side, GKD gets one request at a time (owner 29 Nov 2026).
+_one_request: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
 async def _page(client: httpx.AsyncClient, station: str, kind: str = "lake", url: str = PAGE_URL) -> str:
+    async with _one_request.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+        return await _get_page(client, station, kind, url)
+
+
+async def _get_page(client: httpx.AsyncClient, station: str, kind: str, url: str) -> str:
     resp = await client.get(url.format(kind=KINDS.get(kind, "lakes"), station=station), headers=HEADERS, timeout=20, follow_redirects=True)
     resp.raise_for_status()
     if "Request Rejected" in resp.text:

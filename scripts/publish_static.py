@@ -1614,14 +1614,18 @@ def inputs_line() -> str:
 
 # The fewest clubs for which club_forecasts starts worker processes.
 CLUB_POOL_FROM = 30
+# Clubs whose inputs load side by side. Most of their time is waiting for answers (PEGELONLINE,
+# GeoSphere, BAFU, DWD); on the simulated Pi with the 29 Nov 17:00 run's answer times, 4 cut that
+# wait from 47 to 26 s and 8 only to 21 s (decision 0080). GKD still gets one request at a time.
+CLUB_INPUTS_AT_ONCE = 4
 
 
 def club_forecasts(part: list[locations.Club], workers: int | None = None, kept: dict[str, dict[str, str]] | None = None,
                    used: set[str] | None = None):
     """(club, body, problem) for every club of the part, lake by lake. The inputs are loaded
-    here, one club after another (network, shared caches); each lake's clubs are then built in
-    one of `workers` processes while the next lake's inputs load. CLUB_WORKERS=1 builds them
-    in this process, as before."""
+    here, CLUB_INPUTS_AT_ONCE clubs side by side (default 4; 1 = one after another, as before);
+    each lake's clubs are then built in one of `workers` processes while the next lake's inputs
+    load. CLUB_WORKERS=1 builds them in this process, as before."""
     try:
         workers = workers or max(1, int(os.environ["CLUB_WORKERS"]))
     except (KeyError, ValueError):
@@ -1651,6 +1655,13 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
             except Exception as e:
                 results[club.id] = (None, f"{type(e).__name__}: {e}")
         return task
+
+    try:
+        at_once = max(1, int(os.environ.get("CLUB_INPUTS_AT_ONCE", CLUB_INPUTS_AT_ONCE)))
+    except ValueError:
+        at_once = CLUB_INPUTS_AT_ONCE
+    if at_once > 1:
+        load = _inputs_side_by_side(lakes, results, kept, used, at_once)
 
     def keep(rows) -> None:
         for club_id, body, problem, seconds, cpu in rows:
@@ -1682,6 +1693,63 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
         for clubs in lakes.values():
             keep(api.club_forecasts_json(load(clubs)))
     return [(c, *results[c.id]) for c in part]
+
+
+def _inputs_side_by_side(lakes: dict, results: dict, kept, used, at_once: int):
+    """load() for club_forecasts with `at_once` clubs' inputs loading side by side: one event loop
+    in a thread of its own goes through the clubs in order, at most `at_once` at a time; load(clubs)
+    waits for that lake's clubs only, so building a lake still overlaps loading the next ones.
+    Shared stations, gauges and lakes still send one request (see the shared loaders in api.py)."""
+    done: dict[str, Future] = {lake_id: Future() for lake_id in lakes}
+
+    async def one(club, gate):
+        async with gate:
+            if club.id not in api.prepared.weather:
+                return None, (None, "no forecast loaded")
+            call_log.set_part(None if used is None else club.id in used)
+            started = time.monotonic()
+            try:
+                inputs, at = await api.club_inputs(club)
+            except HTTPException as e:
+                return None, (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
+            except Exception as e:
+                return None, (None, f"{type(e).__name__}: {e}")
+            finally:
+                timing.item("club inputs", club.id, time.monotonic() - started)
+            if kept is not None:
+                try:
+                    count_inputs(kept, club.id, input_prints(inputs, at))
+                except Exception as e:  # measuring only: never stops the forecast
+                    print(f"  club inputs {club.id}: {type(e).__name__}: {e}")
+            return (club.id, inputs, at), None
+
+    async def all_lakes():
+        gate = asyncio.Semaphore(at_once)
+        jobs = {lake_id: [asyncio.ensure_future(one(c, gate)) for c in clubs] for lake_id, clubs in lakes.items()}
+        for lake_id, clubs in lakes.items():
+            try:
+                outs = await asyncio.gather(*jobs[lake_id])
+            except BaseException as e:
+                done[lake_id].set_exception(e)
+                continue
+            task = []
+            for club, (row, problem) in zip(clubs, outs):
+                if problem is not None:
+                    results[club.id] = problem
+                else:
+                    task.append(row)
+            done[lake_id].set_result(task)
+
+    def run():
+        try:
+            asyncio.run(all_lakes())
+        except BaseException as e:
+            for f in done.values():
+                if not f.done():
+                    f.set_exception(e)
+
+    threading.Thread(target=run, name="club-inputs", daemon=True).start()
+    return lambda clubs: done[clubs[0].lake_id].result()
 
 
 def built(forecast) -> tuple[dict | None, str | None]:

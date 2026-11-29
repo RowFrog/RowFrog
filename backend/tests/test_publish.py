@@ -1,5 +1,6 @@
 """The publishing job's schedule and satellite picture choices (scripts/publish_static.py)."""
 
+import asyncio
 import importlib.util
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -840,6 +841,111 @@ def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
     finally:
         for club in clubs:
             api.prepared.weather.pop(club.id, None)
+
+
+
+def test_club_inputs_side_by_side_give_the_same_forecasts(monkeypatch):
+    # Pi speed-up, 29 Nov 2026 (decision 0080): CLUB_INPUTS_AT_ONCE clubs' inputs load side by
+    # side; the forecasts must be the same as one club after another, in the order asked.
+    import json
+
+    import httpx
+
+    from rowfrog import api
+
+    now = datetime(2026, 11, 10, 9, tzinfo=timezone.utc)
+    monkeypatch.setattr(api, "_now", lambda: now)
+
+    async def no_water(client, station, now):
+        await asyncio.sleep(0.01)  # an answer takes a moment, so the clubs really overlap
+        return None, []
+
+    async def no_warnings(client, club, now):
+        return {"status": "ok", "lakeArea": None, "items": []}, []
+
+    async def no_air_days(client, lake, today):
+        return None
+
+    monkeypatch.setattr(api, "_water", no_water)
+    monkeypatch.setattr(api, "_warnings", no_warnings)
+    monkeypatch.setattr(api, "_air_days", no_air_days)
+    real_client = httpx.AsyncClient
+
+    def offline_client(*args, **kwargs):
+        return real_client(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
+
+    monkeypatch.setattr(api.httpx, "AsyncClient", offline_client)
+    clubs = [api._locations.clubs[i] for i in ("mrc-1880", "tutzinger-rv", "ammersee-ruderer", "mrsv-bayern")]
+    no_weather = api._locations.clubs["rudergesellschaft-muenchen-1972"]
+    part = clubs + [no_weather]
+
+    def run(at_once: str) -> list:
+        for k, club in enumerate(clubs):
+            api.prepared.weather[club.id] = [
+                open_meteo.ForecastHour(now + timedelta(hours=h), 8.0, 2.0 + k + h % 7, 5.0 + h % 9, (25.0 * h + k) % 360,
+                                        50.0, 10.0, 20_000.0, 0.0, 0.0, True)
+                for h in range(12)
+            ]
+        monkeypatch.setenv("CLUB_INPUTS_AT_ONCE", at_once)
+        return [(c.id, json.loads(json.dumps(body)), problem) for c, body, problem in publish.club_forecasts(part, workers=1)]
+
+    try:
+        one_by_one = run("1")
+        assert [row[0] for row in one_by_one] == [c.id for c in part]
+        assert one_by_one[-1][1:] == (None, "no forecast loaded")
+        assert all(problem is None for _, _, problem in one_by_one[:-1])
+        assert run("4") == one_by_one
+        monkeypatch.setattr(publish, "CLUB_INPUTS_AT_ONCE", 4)
+        monkeypatch.delenv("CLUB_INPUTS_AT_ONCE")
+        assert run("4") == one_by_one
+    finally:
+        for club in clubs:
+            api.prepared.weather.pop(club.id, None)
+
+
+def test_shared_loaders_ask_once_and_gkd_gets_one_request_at_a_time():
+    # Clubs loading side by side share stations: a shared loader runs one call per key at a time,
+    # so the second club finds the first one's answer; GKD never sees two requests at once.
+    import httpx
+
+    from rowfrog import api
+    from rowfrog.sources import gkd
+
+    running, most, calls = 0, 0, []
+
+    @api._one_at_a_time(lambda key: key)
+    async def load(key):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        calls.append(key)
+        await asyncio.sleep(0.01)
+        running -= 1
+
+    async def side_by_side():
+        await asyncio.gather(load("a"), load("a"), load("a"))
+        await asyncio.gather(load("a"), load("b"), load("c"))
+
+    asyncio.run(side_by_side())
+    assert calls == ["a"] * 4 + ["b", "c"]
+    assert most == 3, "different keys still load side by side"
+
+    at_gkd, gkd_most = 0, 0
+
+    async def answer(request):
+        nonlocal at_gkd, gkd_most
+        at_gkd += 1
+        gkd_most = max(gkd_most, at_gkd)
+        await asyncio.sleep(0.01)
+        at_gkd -= 1
+        return httpx.Response(200, text="<table></table>")
+
+    async def pages():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            await asyncio.gather(*(gkd._page(client, str(n)) for n in range(4)))
+
+    asyncio.run(pages())
+    assert gkd_most == 1
 
 
 def test_the_radar_loads_beside_the_weather(monkeypatch):
