@@ -5,9 +5,12 @@ Run locally:  uvicorn rowfrog.api:app --reload   (from the backend folder)
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import logging
 import os
 import time
+import weakref
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, fields, replace
@@ -24,6 +27,29 @@ from .prepared import Prepared
 from .score import HAIL_CODES, Light
 from .sources import bafu, dwd_warnings, geosphere_warnings, gkd, meteoalarm, lake_temperature_satellite, open_meteo, pegelonline
 from .sun import sun_days
+
+# Clubs whose inputs load side by side (CLUB_INPUTS_AT_ONCE in the publisher) can need the same
+# station, gauge or lake. The loaders below then run one call at a time per key and event loop,
+# so the second club waits for the first and finds its answer cached: still one request each.
+_KEY_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple, asyncio.Lock]] = weakref.WeakKeyDictionary()
+
+
+def _one_at_a_time(key_of):
+    def wrap(fn):
+        @functools.wraps(fn)
+        async def inner(*args, **kwargs):
+            key = key_of(*args, **kwargs)
+            if key is None:
+                return await fn(*args, **kwargs)
+            locks = _KEY_LOCKS.setdefault(asyncio.get_running_loop(), {})
+            lock = locks.setdefault((fn.__name__, key), asyncio.Lock())
+            async with lock:
+                return await fn(*args, **kwargs)
+
+        return inner
+
+    return wrap
+
 
 CACHE_SECONDS = 30 * 60
 # Warnings can be issued at short notice, so they are fetched more often than the forecast.
@@ -319,6 +345,7 @@ def _failed_recently(key: str) -> bool:
     return time.monotonic() - _failed_at.get(key, float("-inf")) < WATER_CACHE_SECONDS
 
 
+@_one_at_a_time(lambda client, gauge: gauge.id)
 async def _gauge_readings(client: httpx.AsyncClient, gauge: river.Gauge):
     """The gauge's level, discharge and speed of the last two days, cached for clubs sharing it."""
     cached = _gauge_cache.get(gauge.id)
@@ -343,6 +370,7 @@ async def _gauge_readings(client: httpx.AsyncClient, gauge: river.Gauge):
     return tuple(found)
 
 
+@_one_at_a_time(lambda client, lake: lake.station)
 async def _lake_levels(client: httpx.AsyncClient, lake: lake_level.LevelLake):
     """The lake gauge's levels of the last week, cached for clubs on the same lake.
     When GKD fails, the last good levels (kept between runs) stand in while
@@ -557,6 +585,7 @@ _SAMPLE_LOCAL_ENGLISH = dwd_warnings.EnglishText(
 )
 
 
+@_one_at_a_time(lambda client: "all")
 async def _english_texts(client: httpx.AsyncClient) -> dict[str, dwd_warnings.EnglishText]:
     """DWD's English warnings, cached like the warnings; empty when they cannot be loaded."""
     global _english
@@ -575,6 +604,7 @@ def _english_for(w: dwd_warnings.Warning, texts: dict[str, dwd_warnings.EnglishT
     return texts.get(w.identifier) or dwd_warnings.english_fallback(w)
 
 
+@_one_at_a_time(lambda client, club: "all")
 async def _lake_area(client: httpx.AsyncClient, club: locations.Club) -> dwd_warnings.LakeArea | None:
     global _lake_areas
     if _lake_areas is None or time.monotonic() - _lake_areas[0] > LAKE_AREAS_CACHE_SECONDS:
@@ -583,6 +613,7 @@ async def _lake_area(client: httpx.AsyncClient, club: locations.Club) -> dwd_war
     return dwd_warnings.lake_area_for(p.lon, p.lat, _lake_areas[1])
 
 
+@_one_at_a_time(lambda client: "all")
 async def _all_lake_warnings(client: httpx.AsyncClient) -> list[tuple[int, dwd_warnings.Warning]]:
     global _lake_warnings
     if _lake_warnings is None or time.monotonic() - _lake_warnings[0] > WARNINGS_CACHE_SECONDS:
@@ -596,6 +627,7 @@ def _local_service(club: locations.Club) -> dict:
     return {"source": source, "service": name, "url": url, "checked": club.country in CHECKED_COUNTRIES}
 
 
+@_one_at_a_time(lambda client, club: "ch" if club.country == "ch" else None)
 async def _local_warnings(
     client: httpx.AsyncClient, club: locations.Club
 ) -> tuple[list[dwd_warnings.Warning], dict[str, dwd_warnings.EnglishText]]:
@@ -783,6 +815,7 @@ def _ice_json(e: ice.IceEstimate | None) -> dict:
     }
 
 
+@_one_at_a_time(lambda client, lake, today: lake.id)
 async def _air_days(client: httpx.AsyncClient, lake: locations.Lake, today: date) -> list[ice.DayTemperature] | None:
     """The lake's daily mean air temperatures (92 days back, 7 ahead), loaded once a day; None when unavailable."""
     global _air_days_failed, _air_days_paused_until
@@ -852,6 +885,7 @@ def offers_choices(club: locations.Club) -> bool:
     return club.source is None
 
 
+@_one_at_a_time(lambda client, station, now: station.key)
 async def _water(
     client: httpx.AsyncClient, station: water_stations.Station, now: datetime
 ) -> tuple[gkd.WaterTemperature | None, list[gkd.WaterTemperature]]:
@@ -1370,3 +1404,4 @@ def build_lake_view(
             for h in hours
         ],
     }
+
