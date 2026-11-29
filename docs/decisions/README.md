@@ -105,3 +105,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 82 | 2026-11-29 | [Swift lint fails CI one rule at a time](0082-swift-lint-one-rule-at-a-time.md) |
 | 83 | 2026-11-29 | [The website enforces its Content Security Policy](0083-website-csp-enforced.md) |
 | 84 | 2026-11-29 | [The pages before the app follow one statechart](0084-first-start-gate-statechart.md) |
+| 85 | 2026-11-29 | [One swift-format pass, then the formatting rules are enforced](0085-swift-formatting-pass.md) |
