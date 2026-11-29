@@ -43,8 +43,9 @@ struct AllRoutesView: View {
             .surfaceRows()
             if store.routes.isEmpty {
                 Section {
-                    ContentUnavailableView(tr("No saved routes"), systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                                           description: Text(tr("Plan a route on the map and save it from the bookmark menu.")))
+                    ContentUnavailableView(
+                        tr("No saved routes"), systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                        description: Text(tr("Plan a route on the map and save it from the bookmark menu.")))
                 }
                 .listRowBackground(Color.clear)
             }
@@ -53,31 +54,35 @@ struct AllRoutesView: View {
                 let routes = entry.value
                 Section {
                     ForEach(routes) { route in
-                        Button { open(route) } label: { row(route) }
-                            .buttonStyle(.plain)
-                            .swipeActions(edge: .trailing) {
-                                Button(tr("Delete"), systemImage: "trash", role: .destructive) { delete(route) }
+                        Button {
+                            open(route)
+                        } label: {
+                            row(route)
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing) {
+                            Button(tr("Delete"), systemImage: "trash", role: .destructive) { delete(route) }
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button(tr("Rename"), systemImage: "pencil") { startRenaming(route) }
+                                .tint(.orange)
+                        }
+                        .contextMenu {
+                            Button(tr("Rename"), systemImage: "pencil") { startRenaming(route) }
+                            Button(tr("Duplicate"), systemImage: "plus.square.on.square") {
+                                store.duplicate(route)
+                                version += 1
                             }
-                            .swipeActions(edge: .leading) {
-                                Button(tr("Rename"), systemImage: "pencil") { startRenaming(route) }
-                                    .tint(.orange)
+                            if let url = RouteLink.url(for: [route]) {
+                                ShareLink(item: url, subject: Text(route.name)) {
+                                    Label(tr("Share link"), systemImage: "square.and.arrow.up")
+                                }
                             }
-                            .contextMenu {
-                                Button(tr("Rename"), systemImage: "pencil") { startRenaming(route) }
-                                Button(tr("Duplicate"), systemImage: "plus.square.on.square") {
-                                    store.duplicate(route)
-                                    version += 1
-                                }
-                                if let url = RouteLink.url(for: [route]) {
-                                    ShareLink(item: url, subject: Text(route.name)) {
-                                        Label(tr("Share link"), systemImage: "square.and.arrow.up")
-                                    }
-                                }
-                                ShareLink(item: RouteGPXFile(route: route), preview: SharePreview(route.name)) {
-                                    Label(tr("Export GPX"), systemImage: "doc.badge.arrow.up")
-                                }
-                                Button(tr("Delete"), systemImage: "trash", role: .destructive) { delete(route) }
+                            ShareLink(item: RouteGPXFile(route: route), preview: SharePreview(route.name)) {
+                                Label(tr("Export GPX"), systemImage: "doc.badge.arrow.up")
                             }
+                            Button(tr("Delete"), systemImage: "trash", role: .destructive) { delete(route) }
+                        }
                     }
                     .onMove { from, to in
                         store.move(on: lakeID, from: from, to: to)
@@ -134,10 +139,13 @@ struct AllRoutesView: View {
 
     private func row(_ route: Route) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: route.importedFrom != nil ? "figure.rower" : route.isLoop ? "arrow.triangle.capsulepath" : route.outAndBack ? "arrow.left.arrow.right" : "arrow.right")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.tint)
-                .frame(width: 28)
+            Image(
+                systemName: route.importedFrom != nil
+                    ? "figure.rower" : route.isLoop ? "arrow.triangle.capsulepath" : route.outAndBack ? "arrow.left.arrow.right" : "arrow.right"
+            )
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.tint)
+            .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(route.name)
                 Text(ManageRoutesView.details(route))

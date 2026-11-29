@@ -37,16 +37,21 @@ final class HealthRows {
             state = .loaded
             return
         }
-        guard HKHealthStore.isHealthDataAvailable() else { state = .unavailable; return }
+        guard HKHealthStore.isHealthDataAvailable() else {
+            state = .unavailable
+            return
+        }
         state = .loading
         do {
             try await store.requestAuthorization(toShare: [], read: [HKObjectType.workoutType(), HKSeriesType.workoutRoute()])
             let since = Calendar.current.date(byAdding: .day, value: -Self.days, to: .now) ?? .distantPast
             let inRange = HKQuery.predicateForSamples(withStart: since, end: .now)
             let rowing = NSCompoundPredicate(andPredicateWithSubpredicates: [HKQuery.predicateForWorkouts(with: .rowing), inRange])
-            let workouts = try await HKSampleQueryDescriptor(predicates: [.workout(rowing)],
-                                                             sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)],
-                                                             limit: 100).result(for: store)
+            let workouts = try await HKSampleQueryDescriptor(
+                predicates: [.workout(rowing)],
+                sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)],
+                limit: 100
+            ).result(for: store)
             // One query for all routes, matched to their workout by time: a
             // route starts within the workout it belongs to.
             let allRoutes = try await HKSampleQueryDescriptor(predicates: [.workoutRoute(inRange)], sortDescriptors: []).result(for: store)
@@ -57,7 +62,8 @@ final class HealthRows {
             }
             routes = found
             rows = workouts.filter { found[$0.uuid] != nil }.map { workout in
-                Row(id: workout.uuid, start: workout.startDate, end: workout.endDate,
+                Row(
+                    id: workout.uuid, start: workout.startDate, end: workout.endDate,
                     distanceM: workout.totalDistance?.doubleValue(for: .meter()),
                     source: workout.sourceRevision.source.name)
             }
@@ -104,14 +110,20 @@ struct RowImportSheet: View {
                 } header: {
                     Label("Apple Health", systemImage: "heart.text.square")
                 } footer: {
-                    Text(tr("Rowing workouts with a GPS route, e.g. from Apple Watch or a rowing app that saves its rows to Health. Row Frog only reads them, on this iPhone."))
+                    Text(
+                        tr(
+                            "Rowing workouts with a GPS route, e.g. from Apple Watch or a rowing app that saves its rows to Health. Row Frog only reads them, on this iPhone."
+                        ))
                 }
                 Section {
                     Button(tr("Choose a file"), systemImage: "doc") { showingFiles = true }
                 } header: {
                     Label(tr("File"), systemImage: "folder")
                 } footer: {
-                    Text(tr("GPX, TCX or FIT files from CrewNerd, Garmin Connect, Strava and other apps. You can also share a file to Row Frog straight from those apps."))
+                    Text(
+                        tr(
+                            "GPX, TCX or FIT files from CrewNerd, Garmin Connect, Strava and other apps. You can also share a file to Row Frog straight from those apps."
+                        ))
                 }
             }
             .navigationTitle(tr("Import a row"))
@@ -134,24 +146,35 @@ struct RowImportSheet: View {
     @ViewBuilder private var healthRows: some View {
         switch health.state {
         case .idle, .loading:
-            HStack { ProgressView(); Text(tr("Looking in Apple Health …")).foregroundStyle(.secondary) }
+            HStack {
+                ProgressView()
+                Text(tr("Looking in Apple Health …")).foregroundStyle(.secondary)
+            }
         case .unavailable:
             Text(tr("Apple Health is not available on this device.")).foregroundStyle(.secondary)
         case .failed:
             Text(tr("Apple Health could not be read.")).foregroundStyle(.secondary)
         case .loaded where health.rows.isEmpty:
-            Text(tr("No rowing workouts with a route in Apple Health. If you said no to reading them, allow it in the Health app under Sharing › Apps › Row Frog."))
-                .foregroundStyle(.secondary)
+            Text(
+                tr(
+                    "No rowing workouts with a route in Apple Health. If you said no to reading them, allow it in the Health app under Sharing › Apps › Row Frog."
+                )
+            )
+            .foregroundStyle(.secondary)
         case .loaded:
             ForEach(health.rows) { row in
-                Button { Task { await pick(row) } } label: {
+                Button {
+                    Task { await pick(row) }
+                } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Format.day(row.start) + " " + Format.time(row.start)).foregroundStyle(.primary)
-                            Text([row.distanceM.map { Format.distance($0) }, Format.duration(from: row.start, to: row.end), row.source]
-                                    .compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text(
+                                [row.distanceM.map { Format.distance($0) }, Format.duration(from: row.start, to: row.end), row.source]
+                                    .compactMap { $0 }.joined(separator: " · ")
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                         Spacer()
                         if loadingRow == row.id { ProgressView() }

@@ -18,7 +18,10 @@ struct LegendSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if part == .lights || part == .all { lights }
                     if part == .all { Divider() }
-                    if part == .conditions || part == .all { symbols; conditionIcons(Condition.tileOrder) }
+                    if part == .conditions || part == .all {
+                        symbols
+                        conditionIcons(Condition.tileOrder)
+                    }
                     if part == .all { Divider() }
                     if part == .hourly || part == .all { columns }
                 }
@@ -106,7 +109,11 @@ struct LegendSheet: View {
             conditionIcons([.temperature, .feelsLike, .wind, .waves, .precipitation, .visibility])
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "moon.stars.fill").frame(width: 24)
-                Text(tr("Night line: the hours between sunset and sunrise in one line, with the night's lowest temperature and feels-like, strongest wind and gusts, highest waves, all its rain and its poorest visibility. Tap it to see each hour.")).font(.subheadline)
+                Text(
+                    tr(
+                        "Night line: the hours between sunset and sunrise in one line, with the night's lowest temperature and feels-like, strongest wind and gusts, highest waves, all its rain and its poorest visibility. Tap it to see each hour."
+                    )
+                ).font(.subheadline)
             }
             Text(tr("Hours after sunset are dimmed. Tap an hour to see all its values.")).font(.caption).foregroundStyle(.secondary)
         }

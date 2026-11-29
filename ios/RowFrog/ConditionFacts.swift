@@ -13,8 +13,10 @@ struct ConditionFacts: View {
 
     var body: some View {
         if twoColumns {
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
-                      alignment: .leading, spacing: 8) {
+            LazyVGrid(
+                columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
+                alignment: .leading, spacing: 8
+            ) {
                 ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(fact.0).font(.caption).foregroundStyle(.secondary)

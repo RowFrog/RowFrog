@@ -125,8 +125,10 @@ final class ClubPinSplitter {
             oars.coordinate = entry.pin.coordinate
             oars.title = entry.isOwn ? tr("Launch point") : nil
             oars.isOwn = entry.isOwn
-            pairs.append(Pair(pin: entry.pin, launch: entry.pin.coordinate, clubhouse: clubhouse, oars: oars,
-                              withOars: ClubMarks.showsOars(forID: entry.clubID)))
+            pairs.append(
+                Pair(
+                    pin: entry.pin, launch: entry.pin.coordinate, clubhouse: clubhouse, oars: oars,
+                    withOars: ClubMarks.showsOars(forID: entry.clubID)))
             return true
         }
         for index in pairs.indices {

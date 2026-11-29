@@ -85,14 +85,17 @@ struct DetailLakeCard: View {
     @ViewBuilder
     private func note(_ frames: [Date]) -> some View {
         if time.mapOutOfRange, let first = frames.first, let last = frames.last {
-            Text(date > last ? tr("The maps end %@; the chart goes on.", Format.dayTime(last))
-                             : tr("The maps start %@.", Format.dayTime(first)))
-                .font(.caption2)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 9))
-                .padding(8)
+            Text(
+                date > last
+                    ? tr("The maps end %@; the chart goes on.", Format.dayTime(last))
+                    : tr("The maps start %@.", Format.dayTime(first))
+            )
+            .font(.caption2)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 9))
+            .padding(8)
         }
     }
 }

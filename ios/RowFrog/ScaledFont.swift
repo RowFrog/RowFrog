@@ -8,16 +8,19 @@ extension View {
     /// Light only where the text is large; small light text is hard to read.
     /// Big numbers grow by at most `maxGrowth`, so they keep room for the
     /// words beside them, which matter more at large text sizes.
-    func scaledSystemFont(size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body,
-                          maxGrowth: CGFloat = .infinity) -> some View {
+    func scaledSystemFont(
+        size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body,
+        maxGrowth: CGFloat = .infinity
+    ) -> some View {
         modifier(ScaledSystemFont(size: size, weight: weight, style: style, maxGrowth: maxGrowth))
     }
 
     /// A value's number, as on the top tile and in the list: light from 20 pt,
     /// regular below, and growing with the text size by at most a third.
     func valueFont(size: CGFloat) -> some View {
-        scaledSystemFont(size: size, weight: size >= 20 ? .light : .regular,
-                         relativeTo: size >= 28 ? .largeTitle : size >= 20 ? .title2 : .body, maxGrowth: 1.35)
+        scaledSystemFont(
+            size: size, weight: size >= 20 ? .light : .regular,
+            relativeTo: size >= 28 ? .largeTitle : size >= 20 ? .title2 : .body, maxGrowth: 1.35)
     }
 }
 

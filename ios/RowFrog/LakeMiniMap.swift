@@ -110,8 +110,9 @@ struct LakeMiniMap: View {
                 let blend = CGFloat(WindArrows.blendM * MKMapPointsPerMeterAtLatitude(view.grid.centre.lat)) * frame.pointsPerMapPoint
                 var onLand: ((CGPoint) -> (towardDeg: Double, speedMs: Double)?)?
                 if let land { onLand = { land.at(frame.mapPoint($0)) } }
-                let grid = WindArrows.arrows(in: CGRect(x: 0, y: 0, width: size.width, height: max(size.height - Self.logoStrip, 0)), spacing: Self.arrowSpacing, water: water,
-                                             from: samples, land: onLand, shore: WindArrows.Shore(rings: rings), blend: blend)
+                let grid = WindArrows.arrows(
+                    in: CGRect(x: 0, y: 0, width: size.width, height: max(size.height - Self.logoStrip, 0)), spacing: Self.arrowSpacing, water: water,
+                    from: samples, land: onLand, shore: WindArrows.Shore(rings: rings), blend: blend)
                 for light in [false, true] {
                     var arrows = Path()
                     for arrow in grid where (dark && (arrow.ashore || image == nil)) == light {

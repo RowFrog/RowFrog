@@ -37,7 +37,11 @@ struct StickyLeadIn: ViewModifier {
     func body(content: Content) -> some View {
         content
             // The tip and the space under it, before the table's own header.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height + 8 } action: { sticky.leadIn = $0 }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height + 8
+            } action: {
+                sticky.leadIn = $0
+            }
             .onDisappear { sticky.leadIn = 0 }
     }
 }
@@ -57,9 +61,11 @@ struct StickyHourlyCut: ViewModifier {
         // cut tile showed square bottom corners while the header stayed (Mac shots for
         // #607, 27 Nov 2026), so the mask rounds them itself.
         content.mask(alignment: .top) {
-            UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: 16,
-                                   bottomTrailingRadius: 16, topTrailingRadius: radius)
-                .padding(.top, cut)
+            UnevenRoundedRectangle(
+                topLeadingRadius: radius, bottomLeadingRadius: 16,
+                bottomTrailingRadius: 16, topTrailingRadius: radius
+            )
+            .padding(.top, cut)
         }
     }
 }
@@ -80,7 +86,8 @@ struct StickyHourlyHeader: View {
                 // The day whose header has passed under this one. Before the first, the
                 // rows are the day before it (today), not that day: the header said
                 // "Morgen" over today's rows (detail check 14 Nov 2026).
-                let day = dayTops.filter { $0.value <= top + height }.max { $0.value < $1.value }?.key
+                let day =
+                    dayTops.filter { $0.value <= top + height }.max { $0.value < $1.value }?.key
                     ?? dayTops.keys.min().flatMap { Calendar.current.date(byAdding: .day, value: -1, to: $0) }
                 // At the end of the table the last rows push the header up and away,
                 // instead of it vanishing while rows are still under it.

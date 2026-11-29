@@ -47,7 +47,10 @@ struct RowTrack: Equatable {
     var cleaned: RowTrack {
         var out: [Point] = []
         for p in points {
-            guard let last = out.last else { out.append(p); continue }
+            guard let last = out.last else {
+                out.append(p)
+                continue
+            }
             let d = RoutePlanner.distance(last.coordinate, p.coordinate)
             if d < 2 { continue }
             if let ta = last.time, let tb = p.time, tb.timeIntervalSince(ta) > 0, d / tb.timeIntervalSince(ta) > Self.jumpMs { continue }
@@ -83,7 +86,7 @@ enum TrackFile {
     }
 
     static func isFIT(_ data: Data) -> Bool {
-        data.count >= 12 && data[data.startIndex + 8 ..< data.startIndex + 12].elementsEqual(Array(".FIT".utf8))
+        data.count >= 12 && data[data.startIndex + 8..<data.startIndex + 12].elementsEqual(Array(".FIT".utf8))
     }
 
     static func isTrackFile(_ url: URL) -> Bool {
@@ -158,8 +161,16 @@ enum FITReader {
     static let epoch = Date(timeIntervalSince1970: 631_065_600)
     private static let recordMessage = 20
 
-    private struct Field { let number: UInt8; let size: Int }
-    private struct Definition { let global: Int; let bigEndian: Bool; let fields: [Field]; let developerBytes: Int }
+    private struct Field {
+        let number: UInt8
+        let size: Int
+    }
+    private struct Definition {
+        let global: Int
+        let bigEndian: Bool
+        let fields: [Field]
+        let developerBytes: Int
+    }
 
     static func points(_ file: Data) throws -> [RowTrack.Point] {
         let data = [UInt8](file)
@@ -234,8 +245,10 @@ enum FITReader {
                 i += definition.developerBytes
                 if let timestamp, timestamp != UInt32.max { lastTimestamp = timestamp }
                 if definition.global == recordMessage, let lat, let lon, lat != Int32.max, lon != Int32.max {
-                    points.append(RowTrack.Point(lat: degrees(lat), lon: degrees(lon),
-                                                 time: timestamp.map { epoch.addingTimeInterval(TimeInterval($0)) }))
+                    points.append(
+                        RowTrack.Point(
+                            lat: degrees(lat), lon: degrees(lon),
+                            time: timestamp.map { epoch.addingTimeInterval(TimeInterval($0)) }))
                 }
             }
         }
@@ -285,7 +298,8 @@ enum RouteImport {
         // Start at the club when the row started there.
         if let launch = launchPoints.map({ CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) })
             .min(by: { RoutePlanner.distance($0, first) < RoutePlanner.distance($1, first) }),
-           RoutePlanner.distance(launch, first) <= launchSnapM {
+            RoutePlanner.distance(launch, first) <= launchSnapM
+        {
             coordinates[0] = launch
         }
         let start = coordinates[0]
@@ -309,12 +323,13 @@ enum RouteImport {
         }
         let date = track.start ?? now
         let name = tr("Rowed %@, %@", date.formatted(.dateTime.day().month(.abbreviated).locale(AppSettings.shared.locale)), Format.distance(clean.distanceM))
-        return Route(name: name, lakeId: lakeId,
-                     points: turning.map { Coordinate(lat: $0.latitude, lon: $0.longitude) },
-                     outAndBack: outAndBack,
-                     track: keptTrack(coordinates).map { Coordinate(lat: $0.latitude, lon: $0.longitude) },
-                     rowedAt: track.start,
-                     importedFrom: track.source)
+        return Route(
+            name: name, lakeId: lakeId,
+            points: turning.map { Coordinate(lat: $0.latitude, lon: $0.longitude) },
+            outAndBack: outAndBack,
+            track: keptTrack(coordinates).map { Coordinate(lat: $0.latitude, lon: $0.longitude) },
+            rowedAt: track.start,
+            importedFrom: track.source)
     }
 
     /// Route planning goes on at the pace the crew really rowed.
@@ -327,8 +342,10 @@ enum RouteImport {
         let thin = thinned(points, tolerance: toleranceM, max: maxTurningPoints)
         guard thin.count > 2, let last = thin.last else { return thin }
         var out = [thin[0]]
-        for p in thin.dropFirst().dropLast() where RoutePlanner.distance(p, out[out.count - 1]) >= pointSpacingM
-            && RoutePlanner.distance(p, last) >= pointSpacingM {
+        for p in thin.dropFirst().dropLast()
+        where RoutePlanner.distance(p, out[out.count - 1]) >= pointSpacingM
+            && RoutePlanner.distance(p, last) >= pointSpacingM
+        {
             out.append(p)
         }
         out.append(last)
@@ -363,7 +380,10 @@ enum RouteImport {
             var worst = a, worstD = 0.0
             for k in (a + 1)..<b {
                 let d = segmentDistance(xy[k], xy[a], xy[b])
-                if d > worstD { worst = k; worstD = d }
+                if d > worstD {
+                    worst = k
+                    worstD = d
+                }
             }
             if worstD > toleranceM {
                 keep[worst] = true
@@ -418,9 +438,11 @@ enum RouteImport {
             for s in 0..<steps {
                 let t = Double(s) / Double(steps)
                 let wobble = sin(Double(out.count) / 9) * 0.00003
-                out.append(RowTrack.Point(lat: a.latitude + (b.latitude - a.latitude) * t + wobble,
-                                          lon: a.longitude + (b.longitude - a.longitude) * t + wobble,
-                                          time: time))
+                out.append(
+                    RowTrack.Point(
+                        lat: a.latitude + (b.latitude - a.latitude) * t + wobble,
+                        lon: a.longitude + (b.longitude - a.longitude) * t + wobble,
+                        time: time))
                 time.addTimeInterval(d / Double(steps) / 500 * 140)
             }
         }

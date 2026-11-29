@@ -1,12 +1,14 @@
 import XCTest
+
 @testable import RowFrog
 
 /// A launch point suggested from the Location sheet: what is sent, and the
 /// lines the accept workflow (scripts/accept_launch_point.py) reads.
 final class LaunchPointSuggestionTests: XCTestCase {
     private func club(verified: Bool = false, id: String = "ruderclub-musterstadt") -> Club {
-        Club(id: id, name: "Ruderclub Musterstadt", shortName: "RCM", address: "", website: nil,
-             launchPoint: Coordinate(lat: 47.9, lon: 11.3), launchPointVerified: verified)
+        Club(
+            id: id, name: "Ruderclub Musterstadt", shortName: "RCM", address: "", website: nil,
+            launchPoint: Coordinate(lat: 47.9, lon: 11.3), launchPointVerified: verified)
     }
 
     func testOnlyTheClubAndThePointAreSent() throws {

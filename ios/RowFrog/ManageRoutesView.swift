@@ -53,8 +53,9 @@ struct ManageRoutesView: View {
             }
             .overlay {
                 if routes.isEmpty {
-                    ContentUnavailableView(tr("No saved routes"), systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                                           description: Text(tr("Plan a route on the map and save it from the bookmark menu.")))
+                    ContentUnavailableView(
+                        tr("No saved routes"), systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                        description: Text(tr("Plan a route on the map and save it from the bookmark menu.")))
                 }
             }
             .navigationTitle(tr("Manage routes"))
@@ -79,10 +80,13 @@ struct ManageRoutesView: View {
 
     private func row(_ route: Route) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: route.importedFrom != nil ? "figure.rower" : route.isLoop ? "arrow.triangle.capsulepath" : route.outAndBack ? "arrow.left.arrow.right" : "arrow.right")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.tint)
-                .frame(width: 28)
+            Image(
+                systemName: route.importedFrom != nil
+                    ? "figure.rower" : route.isLoop ? "arrow.triangle.capsulepath" : route.outAndBack ? "arrow.left.arrow.right" : "arrow.right"
+            )
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.tint)
+            .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(route.name)
                 Text(Self.details(route))

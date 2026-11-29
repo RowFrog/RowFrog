@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 import XCTest
+
 @testable import RowFrog
 
 /// What the widget says: the line under the light, the conditions grid, the
@@ -16,8 +17,10 @@ final class WidgetContentTests: XCTestCase {
         )
     }
 
-    private func snapshot(_ hours: [ForecastHour], at date: Date? = nil, water: WaterTemperature? = nil,
-                          waterModelC: Double? = nil, daylight: [SunDay]? = nil, radar: RainRadar? = nil) -> RowingSnapshot {
+    private func snapshot(
+        _ hours: [ForecastHour], at date: Date? = nil, water: WaterTemperature? = nil,
+        waterModelC: Double? = nil, daylight: [SunDay]? = nil, radar: RainRadar? = nil
+    ) -> RowingSnapshot {
         var forecast = ClubForecast(
             clubId: "mrc-1880", lakeId: "starnberger-see", generatedAt: start, waterTemperature: water,
             attribution: [], daylight: daylight, hours: hours
@@ -40,9 +43,11 @@ final class WidgetContentTests: XCTestCase {
         let dry = snapshot([green])
         XCTAssertEqual(dry.detailLine(green), "\(tr("Wind")) \(Format.windRange(3, 6))")
 
-        let radar = RainRadar(reference: start, steps: stride(from: 0, through: 120, by: 15).map {
-            RadarStep(time: start.addingTimeInterval(Double($0) * 60), mmPerHour: $0 >= 30 && $0 <= 90 ? 1.2 : 0)
-        })
+        let radar = RainRadar(
+            reference: start,
+            steps: stride(from: 0, through: 120, by: 15).map {
+                RadarStep(time: start.addingTimeInterval(Double($0) * 60), mmPerHour: $0 >= 30 && $0 <= 90 ? 1.2 : 0)
+            })
         let wet = snapshot([green], radar: radar)
         XCTAssertEqual(wet.detailLine(green), tr("%@ from %@", tr("Light rain"), Format.time(start.addingTimeInterval(30 * 60))))
     }
@@ -84,8 +89,9 @@ final class WidgetContentTests: XCTestCase {
     // MARK: Values
 
     func testValuesAreSymbolAndValueWithTheCauseMarked() {
-        let s = snapshot([hour(0, .amber, reasons: [Reason(condition: "gusts", light: .amber)])],
-                         water: WaterTemperature(celsius: 16.24, measuredAt: start))
+        let s = snapshot(
+            [hour(0, .amber, reasons: [Reason(condition: "gusts", light: .amber)])],
+            water: WaterTemperature(celsius: 16.24, measuredAt: start))
         XCTAssertEqual(s.value(.wind).text, Format.windRange(3, 6))
         XCTAssertEqual(s.value(.wind).light, .amber)
         XCTAssertNil(s.value(.waves).light)
@@ -111,13 +117,17 @@ final class WidgetContentTests: XCTestCase {
         wet.precipitationMm = 1.2
         XCTAssertEqual(snapshot([wet]).rainValue.text, Format.rain(1.2))
 
-        let coming = RainRadar(reference: start, steps: stride(from: 0, through: 120, by: 15).map {
-            RadarStep(time: start.addingTimeInterval(Double($0) * 60), mmPerHour: $0 >= 30 ? 1.2 : 0)
-        })
+        let coming = RainRadar(
+            reference: start,
+            steps: stride(from: 0, through: 120, by: 15).map {
+                RadarStep(time: start.addingTimeInterval(Double($0) * 60), mmPerHour: $0 >= 30 ? 1.2 : 0)
+            })
         XCTAssertEqual(snapshot([hour(0)], radar: coming).rainValue.text, tr("From %@", Format.time(start.addingTimeInterval(30 * 60))))
-        let stopping = RainRadar(reference: start, steps: stride(from: 0, through: 120, by: 15).map {
-            RadarStep(time: start.addingTimeInterval(Double($0) * 60), mmPerHour: $0 < 45 ? 1.2 : 0)
-        })
+        let stopping = RainRadar(
+            reference: start,
+            steps: stride(from: 0, through: 120, by: 15).map {
+                RadarStep(time: start.addingTimeInterval(Double($0) * 60), mmPerHour: $0 < 45 ? 1.2 : 0)
+            })
         XCTAssertEqual(snapshot([hour(0)], radar: stopping).rainValue.text, tr("Until %@", Format.time(start.addingTimeInterval(45 * 60))))
     }
 
@@ -174,8 +184,9 @@ final class WidgetContentTests: XCTestCase {
         XCTAssertEqual(whole?.slots, 10)
         XCTAssertEqual(whole?.nightBefore ?? 0, 37.0 / 60, accuracy: 0.001)
         XCTAssertEqual(whole?.nightAfter ?? 0, 35.0 / 60, accuracy: 0.001)
-        XCTAssertEqual(whole?.good, "\(Format.time(start))–\(Format.time(start.addingTimeInterval(8 * 3600)))",
-                       "the good stretch keeps to whole hours")
+        XCTAssertEqual(
+            whole?.good, "\(Format.time(start))–\(Format.time(start.addingTimeInterval(8 * 3600)))",
+            "the good stretch keeps to whole hours")
         let cut = snapshot([dawn] + (0..<5).map { hour($0) }, at: early, daylight: sun).days(1).first
         XCTAssertEqual(cut?.missing, 4)
         XCTAssertEqual(cut?.slots, 10)
@@ -253,11 +264,13 @@ final class WidgetContentTests: XCTestCase {
     @MainActor
     func testEverySizeDrawsForEveryChoice() {
         let sun = [SunDay(sunrise: start.addingTimeInterval(-2 * 3600), sunset: start.addingTimeInterval(5 * 3600))]
-        let full = snapshot((0..<12).map { hour($0, $0 % 4 == 3 ? .amber : .green) },
-                            water: WaterTemperature(celsius: 6, measuredAt: start), daylight: sun)
+        let full = snapshot(
+            (0..<12).map { hour($0, $0 % 4 == 3 ? .amber : .green) },
+            water: WaterTemperature(celsius: 6, measuredAt: start), daylight: sun)
         let empty = RowingSnapshot(date: start, clubName: "MRC 1880", isHome: false, forecast: nil)
-        let night = snapshot((0..<14).map { hour($0, $0 < 7 ? .red : .green, sunUp: $0 >= 7) },
-                             daylight: [SunDay(sunrise: start.addingTimeInterval(6.4 * 3600), sunset: start.addingTimeInterval(15 * 3600))])
+        let night = snapshot(
+            (0..<14).map { hour($0, $0 < 7 ? .red : .green, sunUp: $0 >= 7) },
+            daylight: [SunDay(sunrise: start.addingTimeInterval(6.4 * 3600), sunset: start.addingTimeInterval(15 * 3600))])
         let sizes: [(WidgetFamily, CGSize)] = [
             (.systemSmall, CGSize(width: 170, height: 170)), (.systemMedium, CGSize(width: 364, height: 170)),
             (.systemLarge, CGSize(width: 364, height: 382)), (.systemExtraLarge, CGSize(width: 715, height: 382)),

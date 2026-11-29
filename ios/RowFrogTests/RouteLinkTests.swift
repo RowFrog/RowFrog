@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The app's route links read the same on the website (web/tests/routelink.test.mjs reads this payload shape).
@@ -15,9 +16,10 @@ final class RouteLinkTests: XCTestCase {
     }
 
     func testLinkCarriesNameWaterWayBackAndRoundedPointsButNoTrack() throws {
-        let route = Route(name: "Rund um die Roseninsel – ÄÖÜ", lakeId: "starnberger-see",
-                          points: [Coordinate(lat: 47.9312345, lon: 11.3123456), Coordinate(lat: 47.94, lon: 11.32)],
-                          outAndBack: true, track: [Coordinate(lat: 1, lon: 2)])
+        let route = Route(
+            name: "Rund um die Roseninsel – ÄÖÜ", lakeId: "starnberger-see",
+            points: [Coordinate(lat: 47.9312345, lon: 11.3123456), Coordinate(lat: 47.94, lon: 11.32)],
+            outAndBack: true, track: [Coordinate(lat: 1, lon: 2)])
         let json = try payload(XCTUnwrap(RouteLink.url(for: [route])))
         XCTAssertEqual(json["v"] as? Int, 1)
         let item = try XCTUnwrap((json["routes"] as? [[String: Any]])?.first)

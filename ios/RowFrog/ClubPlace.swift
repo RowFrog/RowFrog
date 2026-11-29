@@ -38,7 +38,8 @@ final class ClubPlaces {
         if let item = found[club.id] { return item }
         let saved = UserDefaults.standard.dictionary(forKey: Self.key) as? [String: [String: Any]] ?? [:]
         if let entry = saved[club.id], let checked = entry["checked"] as? Double,
-           Date.now.timeIntervalSince1970 - checked < Self.keepFor, entry["name"] == nil {
+            Date.now.timeIntervalSince1970 - checked < Self.keepFor, entry["name"] == nil
+        {
             return nil  // looked recently and found nothing
         }
         // A name found before finds the same place again quickest.
@@ -79,7 +80,8 @@ final class ClubPlaces {
         }
         return items.first { item in
             guard let placeName = item.name, let location = item.placemark.location,
-                  location.distance(from: launch) <= Self.maxDistance else { return false }
+                location.distance(from: launch) <= Self.maxDistance
+            else { return false }
             return Self.namesMatch(placeName, club.name) || club.shortName.map { Self.namesMatch(placeName, $0) } == true
         }
     }

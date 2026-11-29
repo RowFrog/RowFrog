@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Runs testdata/states/first-start.json, the cases the website's tests run too,
@@ -41,7 +42,9 @@ final class FirstStartGateTests: XCTestCase {
             case "safetyNeeded": return !stored.safetyAccepted
             case "tourNeeded": return !stored.tourSeen
             case "whatsNewReady": return stored.tourSeen && !stored.whatsNewSeen && stored.clubs > 0
-            default: XCTFail("no guard \(name)"); return false
+            default:
+                XCTFail("no guard \(name)")
+                return false
             }
         }
 
@@ -49,7 +52,9 @@ final class FirstStartGateTests: XCTestCase {
             ran.append(name)
             switch name {
             case "acceptSafety": stored.safetyAccepted = true
-            case "markTourSeen": stored.tourSeen = true; stored.whatsNewSeen = true
+            case "markTourSeen":
+                stored.tourSeen = true
+                stored.whatsNewSeen = true
             case "markWhatsNewSeen": stored.whatsNewSeen = true
             default: XCTFail("no action \(name)")
             }

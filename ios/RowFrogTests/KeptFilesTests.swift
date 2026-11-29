@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Answers from a list the test fills, and records what the app asked.
@@ -28,14 +29,16 @@ final class StubProtocol: URLProtocol {
 final class KeptFilesTests: XCTestCase {
     private var folder: URL!
     private var api: APIClient!
-    private let countries = Data(#"[{"code":"de","name":"Germany","nameDe":"Deutschland","clubs":474,"bounds":{"south":47.5,"west":6.4,"north":54.8,"east":14.6}}]"#.utf8)
+    private let countries = Data(
+        #"[{"code":"de","name":"Germany","nameDe":"Deutschland","clubs":474,"bounds":{"south":47.5,"west":6.4,"north":54.8,"east":14.6}}]"#.utf8)
 
     override func setUp() {
         folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
-        api = APIClient(baseURL: URL(string: "https://api.rowfrog.com/v1")!, session: URLSession(configuration: configuration),
-                        cache: KeptFiles(folder: folder))
+        api = APIClient(
+            baseURL: URL(string: "https://api.rowfrog.com/v1")!, session: URLSession(configuration: configuration),
+            cache: KeptFiles(folder: folder))
         StubProtocol.answers = []
         StubProtocol.requests = []
     }
@@ -50,8 +53,9 @@ final class KeptFilesTests: XCTestCase {
         let url = URL(string: "https://api.rowfrog.com/v1/countries/index")!
         _ = try await api.countries()
         // Old enough to be asked for again.
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-2 * APIClient.catalogAge)],
-                                              ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_countries_index.body").path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-2 * APIClient.catalogAge)],
+            ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_countries_index.body").path)
         XCTAssertGreaterThan(try XCTUnwrap(cache.copy(of: url)).age, APIClient.catalogAge)
         let again = try await api.countries()
         XCTAssertEqual(again.map(\.code), ["de"])
@@ -73,8 +77,9 @@ final class KeptFilesTests: XCTestCase {
     func testOldCatalogServesWhenTheServerAnswersWithAnError() async throws {
         StubProtocol.answers = [(200, ["ETag": #"W/"abc-1""#], countries), (503, [:], Data("busy".utf8)), (200, [:], Data("<html>".utf8))]
         _ = try await api.countries()
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-2 * APIClient.catalogAge)],
-                                              ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_countries_index.body").path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-2 * APIClient.catalogAge)],
+            ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_countries_index.body").path)
         // A server error, then an answer that isn't the file: the old copy serves both times.
         let afterError = try await api.countries()
         XCTAssertEqual(afterError.map(\.code), ["de"])
@@ -86,8 +91,9 @@ final class KeptFilesTests: XCTestCase {
     func testOldCatalogServesWhenOffline() async throws {
         StubProtocol.answers = [(200, ["ETag": #"W/"abc-1""#], countries)]
         _ = try await api.countries()
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-2 * APIClient.catalogAge)],
-                                              ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_countries_index.body").path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-2 * APIClient.catalogAge)],
+            ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_countries_index.body").path)
         // No answers left: the stub fails as if offline.
         let again = try await api.countries()
         XCTAssertEqual(again.map(\.code), ["de"])
@@ -125,8 +131,9 @@ final class KeptFilesTests: XCTestCase {
     func testWidgetAsksAgainWithTheETagAfterAQuarterHour() async throws {
         StubProtocol.answers = [(200, ["ETag": #"W/"f-1""#], Self.sampleForecast), (304, [:], Data())]
         _ = await WidgetForecasts.load("mrc-1880", api: api)
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-WidgetForecasts.reuseFor - 60)],
-                                              ofItemAtPath: folder.appending(path: forecastFile).path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-WidgetForecasts.reuseFor - 60)],
+            ofItemAtPath: folder.appending(path: forecastFile).path)
         let again = await WidgetForecasts.load("mrc-1880", api: api)
         XCTAssertEqual(again?.clubId, "mrc-1880")
         XCTAssertEqual(StubProtocol.requests.count, 2)
@@ -136,8 +143,9 @@ final class KeptFilesTests: XCTestCase {
     func testWidgetShowsTheLastForecastOffline() async throws {
         StubProtocol.answers = [(200, [:], Self.sampleForecast)]
         _ = await WidgetForecasts.load("mrc-1880", api: api)
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-6 * 3600)],
-                                              ofItemAtPath: folder.appending(path: forecastFile).path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-6 * 3600)],
+            ofItemAtPath: folder.appending(path: forecastFile).path)
         // No answers left: the stub fails as if offline. Kept without an ETag too.
         let offline = await WidgetForecasts.load("mrc-1880", api: api)
         XCTAssertEqual(offline?.clubId, "mrc-1880")

@@ -60,8 +60,11 @@ struct BasinGauge: View {
             let k = min(geo.size.width, geo.size.height) / BasinShape.size
             let point = { (p: CGPoint) in CGPoint(x: p.x * k, y: p.y * k) }
             ZStack {
-                Path { p in p.addLines(BasinShape.water(fraction).map(point)); p.closeSubpath() }
-                    .fill(color)
+                Path { p in
+                    p.addLines(BasinShape.water(fraction).map(point))
+                    p.closeSubpath()
+                }
+                .fill(color)
                 Path { p in p.addLines(BasinShape.walls.map(point)) }
                     .stroke(Color.secondary.opacity(0.5), lineWidth: 2)
                 Path { p in p.addLines(BasinShape.mark(1, wholeWidth: true).map(point)) }
@@ -87,8 +90,10 @@ struct BasinShape {
     /// The water's height when full, and its bottom, inside the sides.
     static let fullY: CGFloat = 9, emptyY: CGFloat = 38.5
 
-    static let walls = [CGPoint(x: rimX, y: rimY), CGPoint(x: floorX, y: floorY),
-                        CGPoint(x: size - floorX, y: floorY), CGPoint(x: size - rimX, y: rimY)]
+    static let walls = [
+        CGPoint(x: rimX, y: rimY), CGPoint(x: floorX, y: floorY),
+        CGPoint(x: size - floorX, y: floorY), CGPoint(x: size - rimX, y: rimY),
+    ]
 
     /// How full, 0 at 2 m under the drained mark, 1 at the full mark.
     func fraction(_ levelM: Double) -> Double {
@@ -104,8 +109,10 @@ struct BasinShape {
     /// The water: from the floor up to its height, between the sides.
     static func water(_ fraction: Double) -> [CGPoint] {
         let top = min(y(fraction), emptyY - 2)
-        return [CGPoint(x: leftX(emptyY), y: emptyY), CGPoint(x: size - leftX(emptyY), y: emptyY),
-                CGPoint(x: size - leftX(top), y: top), CGPoint(x: leftX(top), y: top)]
+        return [
+            CGPoint(x: leftX(emptyY), y: emptyY), CGPoint(x: size - leftX(emptyY), y: emptyY),
+            CGPoint(x: size - leftX(top), y: top), CGPoint(x: leftX(top), y: top),
+        ]
     }
 
     /// A mark at a level: right across, or a short line on the right side.
@@ -140,8 +147,12 @@ struct WaterLevelDetailView: View {
                         Text(tr("The gauge has sent no recent reading. Ask your club whether there is enough water to row."))
                             .foregroundStyle(.secondary)
                     }
-                    Text(tr("The lake is let down every winter, for flood protection and power: from mid-November, lowest in February, full again by about the end of May."))
-                        .font(.callout)
+                    Text(
+                        tr(
+                            "The lake is let down every winter, for flood protection and power: from mid-November, lowest in February, full again by about the end of May."
+                        )
+                    )
+                    .font(.callout)
                     notes
                 }
                 .padding()
@@ -160,15 +171,19 @@ struct WaterLevelDetailView: View {
                 Text(now.stateTitle).font(.largeTitle.weight(.semibold))
                 if now.light > .green { TrafficLightDot(light: now.light, size: 14) }
             }
-            Text([LakeLevelFormat.height(now.levelM), tr("%@ below full", LakeLevelFormat.metres(now.belowFullM)), now.trendTitle]
-                .compactMap { $0 }.joined(separator: " · "))
-                .font(.headline)
+            Text(
+                [LakeLevelFormat.height(now.levelM), tr("%@ below full", LakeLevelFormat.metres(now.belowFullM)), now.trendTitle]
+                    .compactMap { $0 }.joined(separator: " · ")
+            )
+            .font(.headline)
             if now.state == "drained" {
                 Label(tr("Too little water at the club to row."), systemImage: "exclamationmark.octagon.fill")
                     .foregroundStyle(.red)
             } else if now.state == "lowered" {
-                Label(tr("Lowered: shallows, sandbanks and a long way to the water. Check the landing stage first."), systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                Label(
+                    tr("Lowered: shallows, sandbanks and a long way to the water. Check the landing stage first."), systemImage: "exclamationmark.triangle.fill"
+                )
+                .foregroundStyle(.orange)
             }
         }
     }
@@ -194,10 +209,11 @@ struct WaterLevelDetailView: View {
             .chartYAxisLabel("m")
             .frame(height: 180)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityChartDescriptor(ChartDescription(
-                title: tr("Water level, last week"), unit: "m",
-                series: [.init(name: tr("Level"), points: now.history.map { ($0.time, $0.levelM) })],
-                summary: LakeLevelFormat.height(now.levelM), digits: 2))
+            .accessibilityChartDescriptor(
+                ChartDescription(
+                    title: tr("Water level, last week"), unit: "m",
+                    series: [.init(name: tr("Level"), points: now.history.map { ($0.time, $0.levelM) })],
+                    summary: LakeLevelFormat.height(now.levelM), digits: 2))
         }
     }
 

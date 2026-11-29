@@ -19,7 +19,8 @@ enum ClubPageTip: CaseIterable {
     /// tip that would show, as before the pacing, so each tip can still be photographed.
     static func pick(_ spots: [Spot]) -> ClubPageTip? {
         let order = Self.allCases
-        return spots
+        return
+            spots
             .filter { $0.shows && $0.placed }
             .min { order.firstIndex(of: $0.tip)! < order.firstIndex(of: $1.tip)! }?
             .tip

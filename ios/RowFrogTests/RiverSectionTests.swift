@@ -1,17 +1,18 @@
 import XCTest
+
 @testable import RowFrog
 
 /// River sections: each river club's stretch is a water of its own (backend data/river-sections.json).
 final class RiverSectionTests: XCTestCase {
     private let json = """
-    [{"id": "river-main-offenbach", "name": "Main", "center": {"lat": 50.1, "lon": 8.72}, "country": "de",
-      "kind": "river", "section": {"place": "Offenbach", "waterway": "river", "lengthKm": 14.5},
-      "hasOutline": true, "clubs": []},
-     {"id": "river-dortmund-ems-kanal-muenster", "name": "Dortmund-Ems-Kanal", "center": {"lat": 51.95, "lon": 7.64},
-      "kind": "river", "section": {"place": "Münster", "waterway": "canal", "lengthKm": 20}, "clubs": []},
-     {"id": "starnberger-see", "name": "Starnberger See", "center": {"lat": 47.9, "lon": 11.3}, "kind": "lake", "clubs": []},
-     {"id": "ammersee", "name": "Ammersee", "center": {"lat": 48.0, "lon": 11.1}, "clubs": []}]
-    """
+        [{"id": "river-main-offenbach", "name": "Main", "center": {"lat": 50.1, "lon": 8.72}, "country": "de",
+          "kind": "river", "section": {"place": "Offenbach", "waterway": "river", "lengthKm": 14.5},
+          "hasOutline": true, "clubs": []},
+         {"id": "river-dortmund-ems-kanal-muenster", "name": "Dortmund-Ems-Kanal", "center": {"lat": 51.95, "lon": 7.64},
+          "kind": "river", "section": {"place": "Münster", "waterway": "canal", "lengthKm": 20}, "clubs": []},
+         {"id": "starnberger-see", "name": "Starnberger See", "center": {"lat": 47.9, "lon": 11.3}, "kind": "lake", "clubs": []},
+         {"id": "ammersee", "name": "Ammersee", "center": {"lat": 48.0, "lon": 11.1}, "clubs": []}]
+        """
 
     func testSectionsDecodeAndNameTheirView() throws {
         let lakes = try JSONDecoder().decode([Lake].self, from: Data(json.utf8))
@@ -36,13 +37,13 @@ final class RiverSectionTests: XCTestCase {
 
     func testRiverBlockDecodesAndPaceFollowsTheCurrent() throws {
         let json = """
-        {"gauge": {"name": "Köln", "water": "Rhein", "riverKm": 688.0, "lat": 50.94, "lon": 6.96, "distanceKm": 1.9,
-                   "meanCm": 300, "meanHighCm": 700, "shippingStopsCm": 830, "meanDischarge": 2100},
-         "limits": {"currentAmberMs": 1.5, "currentRedMs": 2.5}, "attribution": "WSV PEGELONLINE, DL-DE Zero 2.0",
-         "now": {"time": "2026-10-28T16:15:00+01:00", "levelCm": 850, "trend": "rising", "state": "shipping_stopped",
-                 "discharge": 6200, "speedMs": 2.1, "speedMeasured": false, "light": "red",
-                 "history": [{"time": "2026-10-28T15:00:00+01:00", "levelCm": 845}, {"time": "2026-10-28T16:00:00+01:00", "levelCm": 850}]}}
-        """
+            {"gauge": {"name": "Köln", "water": "Rhein", "riverKm": 688.0, "lat": 50.94, "lon": 6.96, "distanceKm": 1.9,
+                       "meanCm": 300, "meanHighCm": 700, "shippingStopsCm": 830, "meanDischarge": 2100},
+             "limits": {"currentAmberMs": 1.5, "currentRedMs": 2.5}, "attribution": "WSV PEGELONLINE, DL-DE Zero 2.0",
+             "now": {"time": "2026-10-28T16:15:00+01:00", "levelCm": 850, "trend": "rising", "state": "shipping_stopped",
+                     "discharge": 6200, "speedMs": 2.1, "speedMeasured": false, "light": "red",
+                     "history": [{"time": "2026-10-28T15:00:00+01:00", "levelCm": 845}, {"time": "2026-10-28T16:00:00+01:00", "levelCm": 850}]}}
+            """
         let river = try APIClient.decoder.decode(RiverConditions.self, from: Data(json.utf8))
         XCTAssertEqual(river.now?.light, .red)
         XCTAssertEqual(river.now?.stateTitle, tr("Shipping stopped"))
@@ -57,17 +58,18 @@ final class RiverSectionTests: XCTestCase {
 
     func testLakeLevelBlockDecodesAndShowsOnlyWhileLowered() throws {
         let json = """
-        {"gauge": "Roßhaupten Seepegel", "fullM": 780.6, "loweredBelowM": 779.8, "drainedBelowM": 777.5,
-         "attribution": "Gewässerkundlicher Dienst Bayern, CC BY 4.0",
-         "now": {"time": "2026-12-10T13:00:00+01:00", "levelM": 776.4, "belowFullM": 4.2, "state": "drained", "trend": "falling",
-                 "light": "red", "history": [{"time": "2026-12-10T12:00:00+01:00", "levelM": 776.45}, {"time": "2026-12-10T13:00:00+01:00", "levelM": 776.4}]}}
-        """
+            {"gauge": "Roßhaupten Seepegel", "fullM": 780.6, "loweredBelowM": 779.8, "drainedBelowM": 777.5,
+             "attribution": "Gewässerkundlicher Dienst Bayern, CC BY 4.0",
+             "now": {"time": "2026-12-10T13:00:00+01:00", "levelM": 776.4, "belowFullM": 4.2, "state": "drained", "trend": "falling",
+                     "light": "red", "history": [{"time": "2026-12-10T12:00:00+01:00", "levelM": 776.45}, {"time": "2026-12-10T13:00:00+01:00", "levelM": 776.4}]}}
+            """
         let level = try APIClient.decoder.decode(LakeLevel.self, from: Data(json.utf8))
         XCTAssertTrue(level.isLowered)
         XCTAssertEqual(level.now?.light, .red)
         XCTAssertEqual(level.now?.stateTitle, tr("Drained"))
         XCTAssertEqual(Reason(condition: "lake_drained", light: .red).symbol, LakeLevel.symbol)
-        let full = try APIClient.decoder.decode(LakeLevel.self, from: Data(#"{"gauge": "X", "fullM": 780.6, "loweredBelowM": 779.8, "drainedBelowM": 777.5, "now": null}"#.utf8))
+        let full = try APIClient.decoder.decode(
+            LakeLevel.self, from: Data(#"{"gauge": "X", "fullM": 780.6, "loweredBelowM": 779.8, "drainedBelowM": 777.5, "now": null}"#.utf8))
         XCTAssertFalse(full.isLowered, "without a reading the ice tile stays")
     }
 }

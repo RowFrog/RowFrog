@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The moves of the shared load state (Loadable), which the forecast and the

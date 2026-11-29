@@ -110,13 +110,17 @@ struct BalancedColumns: Layout {
     // The columns line up with nothing outside them. Without these, an alignment
     // query on them has SwiftUI place every card again to work it out, which
     // froze the app in the top tile grid (TopTileGrid) on the iPhone.
-    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()
+    ) -> CGFloat? {
         nil
     }
 
-    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()
+    ) -> CGFloat? {
         nil
     }
 
@@ -127,8 +131,9 @@ struct BalancedColumns: Layout {
         let used = CGFloat(count) * column + CGFloat(count - 1) * spacing
         let left = bounds.minX + max(0, (bounds.width - used) / 2)
         for (subview, spot) in zip(subviews, placed.spots) {
-            subview.place(at: CGPoint(x: left + spot.origin.x, y: bounds.minY + spot.origin.y),
-                          proposal: ProposedViewSize(width: column, height: spot.grown))
+            subview.place(
+                at: CGPoint(x: left + spot.origin.x, y: bounds.minY + spot.origin.y),
+                proposal: ProposedViewSize(width: column, height: spot.grown))
         }
     }
 
@@ -142,8 +147,9 @@ struct BalancedColumns: Layout {
         let column = columnWidth(width)
         let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }
         let sorted = zip(subviews, heights).map { $0[ColumnSortHeight.self] ?? $1 }
-        let (columns, grow) = Self.balance(sorted: sorted, fillers: subviews.map { $0[ColumnFiller.self] },
-                                           columns: count, spacing: spacing, tallestCard: tallestCard)
+        let (columns, grow) = Self.balance(
+            sorted: sorted, fillers: subviews.map { $0[ColumnFiller.self] },
+            columns: count, spacing: spacing, tallestCard: tallestCard)
 
         // Placed by their real heights, so an opened table runs on below.
         var tops = [CGFloat](repeating: 0, count: count)
@@ -160,8 +166,10 @@ struct BalancedColumns: Layout {
 
     /// Which column each card goes into, and how much each filler grows, from
     /// the heights the cards count with (kept apart from SwiftUI for the tests).
-    static func balance(sorted: [CGFloat], fillers: [Bool], columns count: Int, spacing: CGFloat,
-                        tallestCard: CGFloat) -> (columns: [Int], grow: [CGFloat]) {
+    static func balance(
+        sorted: [CGFloat], fillers: [Bool], columns count: Int, spacing: CGFloat,
+        tallestCard: CGFloat
+    ) -> (columns: [Int], grow: [CGFloat]) {
         // Each card into the column that is shortest at that point (the leftmost on a tie).
         var ends = [CGFloat](repeating: 0, count: count)
         var columns: [Int] = []
@@ -235,9 +243,10 @@ struct ArrangePageSheet: View {
                             layout = only ? settings.pageLayout(for: club.id) : settings.pageLayout
                         }
                     } footer: {
-                        Text(onlyThisClub
-                             ? tr("Only this club's page changes. Changes for all clubs no longer reach it until you reset it.")
-                             : otherClubsNote)
+                        Text(
+                            onlyThisClub
+                                ? tr("Only this club's page changes. Changes for all clubs no longer reach it until you reset it.")
+                                : otherClubsNote)
                     }
                 }
                 Section {
@@ -252,10 +261,12 @@ struct ArrangePageSheet: View {
                     }
                     fixedRow(tr("Warnings"), symbol: "exclamationmark.triangle", note: tr("right under it, while one is issued"))
                     ForEach(movable) { card in
-                        Toggle(isOn: Binding(
-                            get: { !layout.hidden.contains(card) },
-                            set: { on in if on { layout.hidden.remove(card) } else { layout.hidden.insert(card) } }
-                        )) {
+                        Toggle(
+                            isOn: Binding(
+                                get: { !layout.hidden.contains(card) },
+                                set: { on in if on { layout.hidden.remove(card) } else { layout.hidden.insert(card) } }
+                            )
+                        ) {
                             Label(card.title, systemImage: card.symbol)
                                 .foregroundStyle(layout.hidden.contains(card) ? .secondary : .primary)
                         }
@@ -264,8 +275,9 @@ struct ArrangePageSheet: View {
                 } header: {
                     Text(tr("Drag the handles to change the order"))
                 } footer: {
-                    Text(tr("Switched-off cards are left out of the page. The forecast source and credits stay at the end.") + " "
-                         + tr("The rain radar card starts switched off: the rain tile in Current conditions shows the radar."))
+                    Text(
+                        tr("Switched-off cards are left out of the page. The forecast source and credits stay at the end.") + " "
+                            + tr("The rain radar card starts switched off: the rain tile in Current conditions shows the radar."))
                 }
                 Section {
                     if onlyThisClub {
@@ -284,7 +296,10 @@ struct ArrangePageSheet: View {
                     Button(tr("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(tr("Done")) { save(); dismiss() }.fontWeight(.semibold)
+                    Button(tr("Done")) {
+                        save()
+                        dismiss()
+                    }.fontWeight(.semibold)
                 }
             }
         }

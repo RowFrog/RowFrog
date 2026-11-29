@@ -20,8 +20,9 @@ enum WidgetBridge {
             values[WidgetShared.savedKey] = saved.map(\.id)
             values[WidgetShared.namesKey] = Dictionary(saved.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
         }
-        values[WidgetShared.ownPlacesKey] = Dictionary(locations.ownPlaces.map { ($0.id, [$0.coordinate.lat, $0.coordinate.lon]) },
-                                                       uniquingKeysWith: { a, _ in a })
+        values[WidgetShared.ownPlacesKey] = Dictionary(
+            locations.ownPlaces.map { ($0.id, [$0.coordinate.lat, $0.coordinate.lon]) },
+            uniquingKeysWith: { a, _ in a })
         for key in AppSettings.Keys.all {
             values[key] = UserDefaults.standard.object(forKey: key)
         }
@@ -92,7 +93,8 @@ enum WidgetBridge {
                 // "focus|": made once again after the update, so the club's place gets saved too.
                 let key = "focus|\(choice.rawValue)|\(settings.blurWidgetPicture)"
                 if key != shared.string(forKey: WidgetPictures.sourceKey(club.id, .picture)),
-                   let image = BackgroundLibrary.image(for: choice, clubID: club.id) {
+                    let image = BackgroundLibrary.image(for: choice, clubID: club.id)
+                {
                     changed = write(image, to: WidgetPictures.file(club.id, .picture)) || changed
                     // The club page's satellite picture is the whole lake: the widget then needs the
                     // club's place as the satellite background has it, or it shows the lake's middle.
@@ -103,7 +105,8 @@ enum WidgetBridge {
                     }
                     shared.set(key, forKey: WidgetPictures.sourceKey(club.id, .picture))
                 } else if choice == .noPicture, let file = WidgetPictures.file(club.id, .picture),
-                          FileManager.default.fileExists(atPath: file.path) {
+                    FileManager.default.fileExists(atPath: file.path)
+                {
                     try? FileManager.default.removeItem(at: file)
                     shared.removeObject(forKey: WidgetPictures.sourceKey(club.id, .picture))
                     changed = true
@@ -114,7 +117,8 @@ enum WidgetBridge {
                 let store = SatellitePictureStore.shared
                 await store.load(lake)
                 guard let picture = store.pictures[lake], let shot = picture.clearest ?? picture.mostlyClear ?? picture.latest,
-                      let url = store.url(lake, file: shot.image, date: shot.date) else { continue }
+                    let url = store.url(lake, file: shot.image, date: shot.date)
+                else { continue }
                 // The whole picture and the club's place in it: each widget fills its width and shows
                 // the club as near its middle as the picture allows, so a club at the end of a lake
                 // sits at the top (owner 2026-11-12); a square cut lost it on the medium widget.
@@ -122,8 +126,11 @@ enum WidgetBridge {
                 let key = "whole|\(url.absoluteString)|\(settings.blurWidgetPicture)|\(spot.map { "\($0.x),\($0.y)" } ?? "middle")"
                 if key != shared.string(forKey: WidgetPictures.sourceKey(club.id, .satellite)), let image = await store.image(url) {
                     changed = write(image, to: WidgetPictures.file(club.id, .satellite)) || changed
-                    if let spot { shared.set([Double(spot.x), Double(spot.y)], forKey: WidgetPictures.focusKey(club.id)) }
-                    else { shared.removeObject(forKey: WidgetPictures.focusKey(club.id)) }
+                    if let spot {
+                        shared.set([Double(spot.x), Double(spot.y)], forKey: WidgetPictures.focusKey(club.id))
+                    } else {
+                        shared.removeObject(forKey: WidgetPictures.focusKey(club.id))
+                    }
                     shared.set(key, forKey: WidgetPictures.sourceKey(club.id, .satellite))
                 }
             }
@@ -190,8 +197,12 @@ struct WidgetGalleryView: View {
                 if failed {
                     Text("The forecast could not be loaded.").foregroundStyle(.secondary)
                 }
-                let snapshot = galleryNight ? nightSnapshot : galleryAfternoon ? afternoonSnapshot
-                    : RowingSnapshot(date: .now, clubName: "MRC 1880", isHome: true, forecast: forecast)
+                let snapshot =
+                    galleryNight
+                    ? nightSnapshot
+                    : galleryAfternoon
+                        ? afternoonSnapshot
+                        : RowingSnapshot(date: .now, clubName: "MRC 1880", isHome: true, forecast: forecast)
                 caption(sizes.name)
                 // Each size in its layouts (Edit Widget > Layout): fewer values first, the default.
                 caption("Small: fewer values")
@@ -240,11 +251,13 @@ struct WidgetGalleryView: View {
         }
         // A light or a dark home screen, as the device's mode (the widgets follow it too).
         .background(
-            LinearGradient(colors: colorScheme == .dark
-                               ? [Color(red: 0.09, green: 0.13, blue: 0.22), Color(red: 0.2, green: 0.12, blue: 0.24)]
-                               : [Color(red: 0.62, green: 0.79, blue: 0.96), Color(red: 0.91, green: 0.85, blue: 0.95)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .ignoresSafeArea()
+            LinearGradient(
+                colors: colorScheme == .dark
+                    ? [Color(red: 0.09, green: 0.13, blue: 0.22), Color(red: 0.2, green: 0.12, blue: 0.24)]
+                    : [Color(red: 0.62, green: 0.79, blue: 0.96), Color(red: 0.91, green: 0.85, blue: 0.95)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
         )
         .modifier(ScreenshotScroll(page: UserDefaults.standard.integer(forKey: DefaultsKey.scrollPage), ready: (forecast != nil || failed) && satelliteTried))
         .task {
@@ -256,9 +269,11 @@ struct WidgetGalleryView: View {
             // `-RWWidgetRadar YES`: light rain on the radar from 30 minutes on, for the radar line.
             if UserDefaults.standard.bool(forKey: DefaultsKey.widgetRadar), forecast != nil {
                 let now = Date.now
-                forecast?.radar = RainRadar(reference: now, steps: stride(from: 0, through: 120, by: 15).map {
-                    RadarStep(time: now.addingTimeInterval(Double($0) * 60), mmPerHour: $0 >= 30 && $0 <= 90 ? 1.2 : 0)
-                })
+                forecast?.radar = RainRadar(
+                    reference: now,
+                    steps: stride(from: 0, through: 120, by: 15).map {
+                        RadarStep(time: now.addingTimeInterval(Double($0) * 60), mmPerHour: $0 >= 30 && $0 <= 90 ? 1.2 : 0)
+                    })
             }
         }
     }
@@ -288,11 +303,13 @@ struct WidgetGalleryView: View {
     /// The picture WidgetBridge.preparePictures writes for the satellite background, with the club's place.
     private func loadSatellite() async {
         guard let lake = (try? await api.lakes())?.first(where: { $0.clubs.contains { $0.id == homeID } }),
-              let club = lake.clubs.first(where: { $0.id == homeID }) else { return }
+            let club = lake.clubs.first(where: { $0.id == homeID })
+        else { return }
         let store = SatellitePictureStore.shared
         await store.load(lake.id)
         guard let picture = store.pictures[lake.id], let shot = picture.clearest ?? picture.mostlyClear ?? picture.latest,
-              let url = store.url(lake.id, file: shot.image, date: shot.date) else { return }
+            let url = store.url(lake.id, file: shot.image, date: shot.date)
+        else { return }
         satellite = await store.image(url)
         satelliteFocus = BackgroundLibrary.place(of: club.launchPoint, in: picture.bbox).map { UnitPoint(x: $0.x, y: $0.y) }
     }
@@ -302,18 +319,25 @@ struct WidgetGalleryView: View {
     }
 
     private var backgrounds: [(WidgetBackground, String)] {
-        [(.sky, "weather sky"), (.light, "rowing light colour"), (.picture(BackgroundLibrary.samples[3].choice), "picture"),
-         (.satellite, "satellite"), (.system, "plain")]
+        [
+            (.sky, "weather sky"), (.light, "rowing light colour"), (.picture(BackgroundLibrary.samples[3].choice), "picture"),
+            (.satellite, "satellite"), (.system, "plain"),
+        ]
     }
 
-    private func widget(_ snapshot: RowingSnapshot, _ family: WidgetFamily, _ size: CGSize, focus: WidgetFocus = .hourly,
-                        background: WidgetBackground = .sky, layout: WidgetLayout = .fewer, marks: Bool = true) -> some View {
+    private func widget(
+        _ snapshot: RowingSnapshot, _ family: WidgetFamily, _ size: CGSize, focus: WidgetFocus = .hourly,
+        background: WidgetBackground = .sky, layout: WidgetLayout = .fewer, marks: Bool = true
+    ) -> some View {
         RowingWidgetView(snapshot: snapshot, family: family, focus: focus, plain: background == .system, layout: layout, marks: marks)
             .padding(16)
             .frame(width: size.width, height: size.height)
-            .background(WidgetBackdrop(background: background, snapshot: snapshot,
-                                       picture: background == .satellite ? satellite : WidgetBackgroundSwatch.picture(for: background, clubID: homeID),
-                                       focus: background == .satellite ? satelliteFocus : nil))
+            .background(
+                WidgetBackdrop(
+                    background: background, snapshot: snapshot,
+                    picture: background == .satellite ? satellite : WidgetBackgroundSwatch.picture(for: background, clubID: homeID),
+                    focus: background == .satellite ? satelliteFocus : nil)
+            )
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
             // Which fit step the large and extra large widgets landed on (owner, 14 Nov 2026).
@@ -341,13 +365,15 @@ struct WidgetSizes {
     let extraLarge: CGSize
 
     private static func phone(_ name: String, _ small: CGFloat, _ wide: CGFloat, _ tall: CGFloat) -> WidgetSizes {
-        WidgetSizes(name: name, small: CGSize(width: small, height: small), medium: CGSize(width: wide, height: small),
-                    large: CGSize(width: wide, height: tall), extraLarge: CGSize(width: 715, height: 342))
+        WidgetSizes(
+            name: name, small: CGSize(width: small, height: small), medium: CGSize(width: wide, height: small),
+            large: CGSize(width: wide, height: tall), extraLarge: CGSize(width: 715, height: 342))
     }
 
     private static func pad(_ name: String, _ small: CGFloat, _ wide: CGFloat, _ extra: CGFloat) -> WidgetSizes {
-        WidgetSizes(name: name, small: CGSize(width: small, height: small), medium: CGSize(width: wide, height: small),
-                    large: CGSize(width: wide, height: wide), extraLarge: CGSize(width: extra, height: wide))
+        WidgetSizes(
+            name: name, small: CGSize(width: small, height: small), medium: CGSize(width: wide, height: small),
+            large: CGSize(width: wide, height: wide), extraLarge: CGSize(width: extra, height: wide))
     }
 
     static func forScreen(_ screen: CGSize) -> WidgetSizes {

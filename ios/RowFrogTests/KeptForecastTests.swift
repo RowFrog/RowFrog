@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Fails every request as if the phone had no internet, and counts them.
@@ -38,15 +39,16 @@ final class KeptForecastTests: XCTestCase {
     private func keep(club: String, hourFromNow: TimeInterval, keptAgo: TimeInterval) throws {
         let time = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(hourFromNow))
         let json = """
-        {"clubId": "\(club)", "lakeId": "starnberger-see", "generatedAt": "\(ISO8601DateFormatter().string(from: .now.addingTimeInterval(-keptAgo)))",
-         "attribution": [], "daylight": [],
-         "hours": [{"time": "\(time)", "light": "green", "reasons": [], "windSpeedMs": 2, "temperatureC": 10}]}
-        """
+            {"clubId": "\(club)", "lakeId": "starnberger-see", "generatedAt": "\(ISO8601DateFormatter().string(from: .now.addingTimeInterval(-keptAgo)))",
+             "attribution": [], "daylight": [],
+             "hours": [{"time": "\(time)", "light": "green", "reasons": [], "windSpeedMs": 2, "temperatureC": 10}]}
+            """
         let url = base.appending(path: "clubs/\(club)/forecast")
         let files = KeptFiles(folder: folder)
         files.keep(Data(json.utf8), etag: #"W/"k-1""#, for: url)
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-keptAgo)],
-                                              ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_clubs_\(club)_forecast.body").path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-keptAgo)],
+            ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_clubs_\(club)_forecast.body").path)
     }
 
     func testColdStartOfflineShowsTheKeptForecastWithTheReason() async throws {

@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The night after the 48 hours comes from ICON-EU (owner's option B, 12 Nov 2026):

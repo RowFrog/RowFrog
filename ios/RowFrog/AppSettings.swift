@@ -7,15 +7,15 @@ import SwiftUI
 /// which the screenshot workflow uses to show each state.
 @Observable
 final class AppSettings {
-#if WIDGET_EXTENSION
-    /// The widget reads the settings the app copies into the shared app group.
-    /// Its process can live for days, so each new timeline reads them again (`reload`).
-    private(set) static var shared = AppSettings(defaults: WidgetShared.defaults)
+    #if WIDGET_EXTENSION
+        /// The widget reads the settings the app copies into the shared app group.
+        /// Its process can live for days, so each new timeline reads them again (`reload`).
+        private(set) static var shared = AppSettings(defaults: WidgetShared.defaults)
 
-    static func reload() { shared = AppSettings(defaults: WidgetShared.defaults) }
-#else
-    static let shared = AppSettings()
-#endif
+        static func reload() { shared = AppSettings(defaults: WidgetShared.defaults) }
+    #else
+        static let shared = AppSettings()
+    #endif
 
     var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: Keys.language) } }
@@ -289,10 +289,12 @@ final class AppSettings {
         static let combinedTopTile = "RWCombinedTopTile"
         static let topTileOpen = "RWTopTileOpen"
 
-        static let all = [appearance, language, landscape, temperature, wind, waves, rain, distance, pressure, timeFormat, dateFormat,
-                          background, pageBackgrounds, clubBackgrounds, blur, tileStyle, userPictures, boat, myBoats, boatLimits, clubBoats, mapBoat,
-                          developer, pickedModels, columnFill, nightHours, pageLayout, clubPageLayouts, widgetBackground, clubWidgetBackgrounds, widgetBlur, saveMobileData,
-                          widgetUpdates, mapStartZoom, mapApp, launchPointInHeader, combinedTopTile]
+        static let all = [
+            appearance, language, landscape, temperature, wind, waves, rain, distance, pressure, timeFormat, dateFormat,
+            background, pageBackgrounds, clubBackgrounds, blur, tileStyle, userPictures, boat, myBoats, boatLimits, clubBoats, mapBoat,
+            developer, pickedModels, columnFill, nightHours, pageLayout, clubPageLayouts, widgetBackground, clubWidgetBackgrounds, widgetBlur, saveMobileData,
+            widgetUpdates, mapStartZoom, mapApp, launchPointInHeader, combinedTopTile,
+        ]
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -317,7 +319,8 @@ final class AppSettings {
         launchPointInHeader = defaults.object(forKey: Keys.launchPointInHeader) == nil || defaults.bool(forKey: Keys.launchPointInHeader)
         combinedTopTile = defaults.object(forKey: Keys.combinedTopTile) == nil || defaults.bool(forKey: Keys.combinedTopTile)
         // Only a launch argument opens it; the state saved by earlier versions goes.
-        allTopTilesOpen = defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Keys.topTileOpen] as? Bool
+        allTopTilesOpen =
+            defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Keys.topTileOpen] as? Bool
             ?? (defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Keys.topTileOpen] as? String).map { $0 == "YES" || $0 == "1" || $0 == "true" }
             ?? false
         defaults.removeObject(forKey: Keys.topTileOpen)
@@ -328,9 +331,11 @@ final class AppSettings {
             // As a launch argument: `-RWMyBoats '({id = b1; name = Anna; type = gig; class = "4x"; clubs = "mrc-1880,dhrc";})'`.
             myBoats = (defaults.array(forKey: Keys.myBoats) as? [[String: String]] ?? []).compactMap { raw in
                 guard let id = raw["id"], let type = raw["type"].flatMap(BoatType.init(rawValue:)),
-                      let boatClass = raw["class"].flatMap(BoatClass.init(rawValue:)) else { return nil }
-                return Boat(id: id, name: raw["name"] ?? "", type: type, boatClass: boatClass,
-                            clubs: raw["clubs"]?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [])
+                    let boatClass = raw["class"].flatMap(BoatClass.init(rawValue:))
+                else { return nil }
+                return Boat(
+                    id: id, name: raw["name"] ?? "", type: type, boatClass: boatClass,
+                    clubs: raw["clubs"]?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? [])
             }
         }
         boatID = defaults.string(forKey: Keys.boat) ?? Boat.small.id
@@ -338,20 +343,23 @@ final class AppSettings {
         let saved = defaults.dictionary(forKey: Keys.boatLimits) ?? [:]
         boatLimits = saved.compactMapValues { raw -> [RowingLimit: Double]? in
             guard let limits = raw as? [String: Any] else { return nil }
-            return Dictionary(uniqueKeysWithValues: limits.compactMap { key, raw in
-                guard let limit = RowingLimit(rawValue: key),
-                      let number = (raw as? Double) ?? (raw as? String).flatMap(Double.init) else { return nil }
-                return (limit, number)
-            })
+            return Dictionary(
+                uniqueKeysWithValues: limits.compactMap { key, raw in
+                    guard let limit = RowingLimit(rawValue: key),
+                        let number = (raw as? Double) ?? (raw as? String).flatMap(Double.init)
+                    else { return nil }
+                    return (limit, number)
+                })
         }
         // The lake maps had a boat of their own until they followed the ticked one.
         defaults.removeObject(forKey: Keys.mapBoat)
         allPagesBackground = defaults.string(forKey: Keys.background).flatMap(BackgroundChoice.init(rawValue:)) ?? .noPicture
         let pages = defaults.dictionary(forKey: Keys.pageBackgrounds) as? [String: String] ?? [:]
-        pageBackgrounds = Dictionary(uniqueKeysWithValues: pages.compactMap { key, raw in
-            guard let page = PageKind(rawValue: key), let choice = BackgroundChoice(rawValue: raw) else { return nil }
-            return (page, choice)
-        })
+        pageBackgrounds = Dictionary(
+            uniqueKeysWithValues: pages.compactMap { key, raw in
+                guard let page = PageKind(rawValue: key), let choice = BackgroundChoice(rawValue: raw) else { return nil }
+                return (page, choice)
+            })
         let clubs = defaults.dictionary(forKey: Keys.clubBackgrounds) as? [String: String] ?? [:]
         clubBackgrounds = clubs.compactMapValues(BackgroundChoice.init(rawValue:))
         blurBackground = defaults.bool(forKey: Keys.blur)
@@ -366,7 +374,8 @@ final class AppSettings {
         columnFill = value(Keys.columnFill, .fill)
         nightHours = value(Keys.nightHours, .fold)
         // As a launch argument the order is a comma-separated list, e.g. `-RWPageLayout "hourly,radar"`.
-        pageLayout = defaults.data(forKey: Keys.pageLayout).flatMap { try? JSONDecoder().decode(PageLayout.self, from: $0) }
+        pageLayout =
+            defaults.data(forKey: Keys.pageLayout).flatMap { try? JSONDecoder().decode(PageLayout.self, from: $0) }
             ?? defaults.string(forKey: Keys.pageLayout).map(PageLayout.init(list:))
             ?? .standard
         clubPageLayouts = defaults.data(forKey: Keys.clubPageLayouts).flatMap { try? JSONDecoder().decode([String: PageLayout].self, from: $0) } ?? [:]
@@ -429,15 +438,17 @@ final class AppSettings {
     /// iOS picked for the app, so a German phone also gets German on the very
     /// first screen.
     static var deviceLanguage: AppLanguage {
-#if WIDGET_EXTENSION
-        // The language iOS gives the app (Settings › Row Frog › Language), which the
-        // widget's own process doesn't see; the app leaves it in the app group.
-        if let app = WidgetShared.defaults.string(forKey: WidgetShared.appLanguageKey),
-           let language = AppLanguage(rawValue: app), language != .device {
-            return language
-        }
-#endif
-        let known = Locale.preferredLanguages.first { $0.hasPrefix("de") || $0.hasPrefix("en") }
+        #if WIDGET_EXTENSION
+            // The language iOS gives the app (Settings › Row Frog › Language), which the
+            // widget's own process doesn't see; the app leaves it in the app group.
+            if let app = WidgetShared.defaults.string(forKey: WidgetShared.appLanguageKey),
+                let language = AppLanguage(rawValue: app), language != .device
+            {
+                return language
+            }
+        #endif
+        let known =
+            Locale.preferredLanguages.first { $0.hasPrefix("de") || $0.hasPrefix("en") }
             ?? Bundle.main.preferredLocalizations.first
             ?? Locale.current.language.languageCode?.identifier
         return known?.hasPrefix("de") == true ? .german : .english
@@ -717,8 +728,14 @@ enum BackgroundChoice: Hashable {
     case custom(String)
 
     init?(rawValue: String) {
-        if rawValue == "none" { self = .noPicture; return }
-        if rawValue == "satellite" { self = .satellite; return }
+        if rawValue == "none" {
+            self = .noPicture
+            return
+        }
+        if rawValue == "satellite" {
+            self = .satellite
+            return
+        }
         let parts = rawValue.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
         switch parts[0] {

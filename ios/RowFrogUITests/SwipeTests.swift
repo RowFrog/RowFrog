@@ -7,8 +7,10 @@ import XCTest
 /// stack per page (decision 0063) 1,032 swipes went without one.
 final class SwipeTests: XCTestCase {
     /// Four clubs as in the iPhone crash, plus one.
-    static let clubs = ["mrc-1880", "rudergesellschaft-muenchen-1972", "mrsv-bayern",
-                        "der-hamburger-und-germania-ruder-club", "berliner-ruder-club"]
+    static let clubs = [
+        "mrc-1880", "rudergesellschaft-muenchen-1972", "mrsv-bayern",
+        "der-hamburger-und-germania-ruder-club", "berliner-ruder-club",
+    ]
 
     override func setUp() {
         continueAfterFailure = false

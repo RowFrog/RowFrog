@@ -77,7 +77,8 @@ enum Condition: String, CaseIterable, Identifiable {
     var explanation: String {
         switch self {
         case .temperature: tr("Air temperature at 2 m.")
-        case .feelsLike: tr("How warm or cold it feels on the water. Wind makes it feel colder (wind chill); humid air and sun make it feel warmer (heat index).")
+        case .feelsLike:
+            tr("How warm or cold it feels on the water. Wind makes it feel colder (wind chill); humid air and sun make it feel warmer (heat index).")
         case .humidity: tr("Relative humidity. The dew point is the temperature at which the air turns to mist or dew.")
         case .pressure: tr("Air pressure at sea level and where it goes in the next 3 hours. Falling fast often means wind and rain ahead.")
         case .wind: tr("Mean wind – strongest gust, in %@. The arrow points where the wind blows to, as do the arrows above the wind chart.", unit)
@@ -88,8 +89,14 @@ enum Condition: String, CaseIterable, Identifiable {
         case .cloudCover: tr("Share of the sky covered by cloud.")
         case .thunderstorm: tr("Estimated from the forecast. Official thunderstorm warnings for the place appear under the warnings.")
         case .uvIndex: tr("How strong the sun's UV light is (WHO scale). From 3, protect your skin and eyes; the water reflects extra UV.")
-        case .ice: tr("Estimated from the last weeks' frost and the water temperature, and on larger lakes checked against the Copernicus satellite ice map when clouds allow. Likely ice turns the light red, possible ice at the shore or drift ice amber. Never go onto the ice because of this app.")
-        case .daylight: tr("Rowing is only advised while the sun is up. The last hour before sunset is amber, the dark red; an hour in which the light changes shows its dot half and half.")
+        case .ice:
+            tr(
+                "Estimated from the last weeks' frost and the water temperature, and on larger lakes checked against the Copernicus satellite ice map when clouds allow. Likely ice turns the light red, possible ice at the shore or drift ice amber. Never go onto the ice because of this app."
+            )
+        case .daylight:
+            tr(
+                "Rowing is only advised while the sun is up. The last hour before sunset is amber, the dark red; an hour in which the light changes shows its dot half and half."
+            )
         }
     }
 
@@ -194,7 +201,8 @@ enum Format {
     static var locale: Locale { AppSettings.shared.locale }
 
     static func compass(_ degrees: Double) -> String {
-        let points = AppSettings.shared.resolvedLanguage == .german
+        let points =
+            AppSettings.shared.resolvedLanguage == .german
             ? ["N", "NO", "O", "SO", "S", "SW", "W", "NW"]
             : ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
         return points[Int((degrees / 45).rounded()) % 8]

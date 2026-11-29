@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The page dots as Weather's (owner, 12 Nov 2026): a tap moves one club towards the tapped dot.

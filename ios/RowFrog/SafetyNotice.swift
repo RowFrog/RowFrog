@@ -31,20 +31,31 @@ enum SafetyNotice {
 
     static var points: [SafetyPoint] {
         [
-            SafetyPoint(symbol: "info.circle", title: tr("Row Frog gives information and advice, not decisions."),
-                        text: tr("Forecasts, rowing lights, limits and maps are calculated from weather models and measurements by third parties. They can be wrong, late or missing, and conditions on the water can change faster than any forecast.")),
-            SafetyPoint(symbol: "light.beacon.max", title: tr("Green does not mean safe, and red does not cover every danger."),
-                        text: tr("The app does not know your skills, your fitness, your boat and equipment, or what you see on the water.")),
-            SafetyPoint(symbol: "person.fill.checkmark", title: tr("You decide."),
-                        text: tr("Whether you go out and when you turn back is always your own decision, and that of your crew, cox or coach, whatever the app shows.")),
-            SafetyPoint(symbol: "person.2.fill", title: tr("When in doubt, ask or stay ashore."),
-                        text: tr("Ask experienced rowers, your coach or your club's boat warden, or stay ashore.")),
-            SafetyPoint(symbol: "figure.and.child.holdinghands", title: tr("Under 18?"),
-                        text: tr("Decide together with your coach or your parents, and follow your club's rules for young rowers.")),
-            SafetyPoint(symbol: "list.bullet.clipboard", title: tr("Always follow the rules."),
-                        text: tr("Your club's rowing rules, local regulations, official warnings such as storm warning lights, and instructions from authorities and the water police come first.")),
-            SafetyPoint(symbol: "exclamationmark.shield", title: tr("Use at your own risk."),
-                        text: tr("To the extent permitted by law, we accept no liability for decisions made on the basis of the app's data and advice.")),
+            SafetyPoint(
+                symbol: "info.circle", title: tr("Row Frog gives information and advice, not decisions."),
+                text: tr(
+                    "Forecasts, rowing lights, limits and maps are calculated from weather models and measurements by third parties. They can be wrong, late or missing, and conditions on the water can change faster than any forecast."
+                )),
+            SafetyPoint(
+                symbol: "light.beacon.max", title: tr("Green does not mean safe, and red does not cover every danger."),
+                text: tr("The app does not know your skills, your fitness, your boat and equipment, or what you see on the water.")),
+            SafetyPoint(
+                symbol: "person.fill.checkmark", title: tr("You decide."),
+                text: tr("Whether you go out and when you turn back is always your own decision, and that of your crew, cox or coach, whatever the app shows.")),
+            SafetyPoint(
+                symbol: "person.2.fill", title: tr("When in doubt, ask or stay ashore."),
+                text: tr("Ask experienced rowers, your coach or your club's boat warden, or stay ashore.")),
+            SafetyPoint(
+                symbol: "figure.and.child.holdinghands", title: tr("Under 18?"),
+                text: tr("Decide together with your coach or your parents, and follow your club's rules for young rowers.")),
+            SafetyPoint(
+                symbol: "list.bullet.clipboard", title: tr("Always follow the rules."),
+                text: tr(
+                    "Your club's rowing rules, local regulations, official warnings such as storm warning lights, and instructions from authorities and the water police come first."
+                )),
+            SafetyPoint(
+                symbol: "exclamationmark.shield", title: tr("Use at your own risk."),
+                text: tr("To the extent permitted by law, we accept no liability for decisions made on the basis of the app's data and advice.")),
         ]
     }
 
@@ -96,18 +107,21 @@ struct SafetyNoticeView: View {
             // The app speaks the iPhone's language (Settings › Row Frog › Language).
             // With the developer options, the app's own choice shows here too.
             if AppSettings.shared.developerOptions {
-            Picker(tr("Language"), selection: Binding(
-                get: { AppSettings.shared.language },
-                set: { AppSettings.shared.language = $0 }
-            )) {
-                ForEach(AppLanguage.allCases) { language in
-                    Text(language == .device ? tr("Device") : language.title).tag(language)
+                Picker(
+                    tr("Language"),
+                    selection: Binding(
+                        get: { AppSettings.shared.language },
+                        set: { AppSettings.shared.language = $0 }
+                    )
+                ) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(language == .device ? tr("Device") : language.title).tag(language)
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 320)
-            .padding(.top, 8)
-            .padding(.horizontal)
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 320)
+                .padding(.top, 8)
+                .padding(.horizontal)
             }
             ScrollView {
                 ReadToEndStack(readToEnd: $readToEnd) {

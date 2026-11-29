@@ -61,7 +61,9 @@ struct LevelBar: View {
         let low = (gauge?.meanCm ?? levelCm) - 100
         let top = gauge?.shippingStopsCm ?? gauge?.meanHighCm.map { $0 + 100 } ?? levelCm + 100
         let fraction = max(0, min(1, (levelCm - low) / max(top - low, 1)))
-        let color: Color = gauge?.shippingStopsCm.map { levelCm >= $0 } == true ? .red
+        let color: Color =
+            gauge?.shippingStopsCm.map { levelCm >= $0 } == true
+            ? .red
             : (gauge?.highCm ?? gauge?.meanHighCm).map { levelCm >= $0 } == true ? .orange : .teal
         return GeometryReader { geo in
             ZStack(alignment: .bottom) {
@@ -90,10 +92,14 @@ struct CurrentDetailView: View {
                         if now.history.count > 1 { chart(now) }
                         if let speed = now.speedMs { paceTable(speed) }
                     } else {
-                        Text(river.gauge == nil
-                             ? tr("No federal gauge measures this river near the club. Check the water level and current yourself, and ask your club when the river runs high.")
-                             : tr("The gauge has sent no recent reading. Check the water level and current yourself."))
-                            .foregroundStyle(.secondary)
+                        Text(
+                            river.gauge == nil
+                                ? tr(
+                                    "No federal gauge measures this river near the club. Check the water level and current yourself, and ask your club when the river runs high."
+                                )
+                                : tr("The gauge has sent no recent reading. Check the water level and current yourself.")
+                        )
+                        .foregroundStyle(.secondary)
                     }
                     notes
                 }
@@ -128,8 +134,11 @@ struct CurrentDetailView: View {
                 Label(tr("Above the shipping mark: even motor ships stay in. Do not row."), systemImage: "exclamationmark.octagon.fill")
                     .foregroundStyle(.red)
             } else if now.state == "high" {
-                Label(tr("High water: strong current, flotsam and flooded banks. Only experienced crews, with care."), systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                Label(
+                    tr("High water: strong current, flotsam and flooded banks. Only experienced crews, with care."),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .foregroundStyle(.orange)
             } else if now.groynesCovered == true {
                 Label(tr("Groynes may be under water: keep well clear of the groyne fields."), systemImage: "info.circle").foregroundStyle(.secondary)
             }
@@ -160,10 +169,11 @@ struct CurrentDetailView: View {
             .chartYAxisLabel("m")
             .frame(height: 180)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityChartDescriptor(ChartDescription(
-                title: tr("Water level, last two days"), unit: "m",
-                series: [.init(name: tr("Level"), points: now.history.map { ($0.time, $0.levelCm / 100) })],
-                summary: RiverFormat.level(now.levelCm), digits: 2))
+            .accessibilityChartDescriptor(
+                ChartDescription(
+                    title: tr("Water level, last two days"), unit: "m",
+                    series: [.init(name: tr("Level"), points: now.history.map { ($0.time, $0.levelCm / 100) })],
+                    summary: RiverFormat.level(now.levelCm), digits: 2))
         }
     }
 
@@ -195,7 +205,9 @@ struct CurrentDetailView: View {
                 if let time = river.now?.time { Text(tr("Reading %@", Format.dayTime(time))) }
             }
             if let limits = river.limits {
-                Text(tr("Current amber from %@, red above %@. Shipping stopped is red, high water amber.",
+                Text(
+                    tr(
+                        "Current amber from %@, red above %@. Shipping stopped is red, high water amber.",
                         RiverFormat.speed(limits.currentAmberMs), RiverFormat.speed(limits.currentRedMs)))
             }
             Text(tr("Data: %@", river.attribution ?? "WSV PEGELONLINE"))

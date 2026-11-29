@@ -34,26 +34,43 @@ struct LaunchPointTip: PacedTip {
 
 struct BackgroundsTip: PacedTip {
     var title: Text { Text(tr("One picture or many")) }
-    var message: Text? { Text(tr("Pick a picture for all pages, a different one for single pages, or give a club its own. Under Look, choose whether the tiles show the picture or stay solid.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "Pick a picture for all pages, a different one for single pages, or give a club its own. Under Look, choose whether the tiles show the picture or stay solid."
+            ))
+    }
     var image: Image? { Image(systemName: "photo.on.rectangle") }
 }
 
 struct ConditionsExtrasTip: PacedTip {
     var title: Text { Text(tr("More on the air")) }
-    var message: Text? { Text(tr("Feels like now covers wind chill and heat. Humidity shows the dew point underneath, and the gauge shows the air pressure and where it is heading.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "Feels like now covers wind chill and heat. Humidity shows the dew point underneath, and the gauge shows the air pressure and where it is heading."
+            ))
+    }
     var image: Image? { Image(systemName: "gauge.with.dots.needle.33percent") }
 }
 
 struct LakeViewTip: PacedTip {
     var title: Text { Text(tr("Look across the lake")) }
-    var message: Text? { Text(tr("Tap the map to see the rowing light, waves and wind for the whole lake, hour by hour. Tap the water for the details of one spot.")) }
+    var message: Text? {
+        Text(tr("Tap the map to see the rowing light, waves and wind for the whole lake, hour by hour. Tap the water for the details of one spot."))
+    }
     var image: Image? { Image(systemName: "map") }
 }
 
 /// One tip for the rain tile and its radar map (owner, 12 Nov 2026: the two merged).
 struct RainRadarTip: PacedTip {
     var title: Text { Text(tr("Rain on the way?")) }
-    var message: Text? { Text(tr("For the next two hours the rain tile reads the radar of the Deutscher Wetterdienst at the launch point, then the forecast. Open it for the radar map: tap the map to play it, or drag the slider from an hour ago to two hours ahead.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "For the next two hours the rain tile reads the radar of the Deutscher Wetterdienst at the launch point, then the forecast. Open it for the radar map: tap the map to play it, or drag the slider from an hour ago to two hours ahead."
+            ))
+    }
     var image: Image? { Image(systemName: "umbrella") }
 }
 
@@ -65,7 +82,12 @@ struct HourViewTip: PacedTip {
 
 struct SatellitePictureTip: PacedTip {
     var title: Text { Text(tr("Satellite picture")) }
-    var message: Text? { Text(tr("The latest picture from the Sentinel-2 satellites, which pass over every 2 to 5 days, so it can be a few days old and show clouds. Clearest shows the most recent picture with a clear view of the lake. Draw the shore, clubs, your routes, the wind, the waves, the rowing light or the ice map over it.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "The latest picture from the Sentinel-2 satellites, which pass over every 2 to 5 days, so it can be a few days old and show clouds. Clearest shows the most recent picture with a clear view of the lake. Draw the shore, clubs, your routes, the wind, the waves, the rowing light or the ice map over it."
+            ))
+    }
     var image: Image? { Image(systemName: "globe.europe.africa") }
 }
 
@@ -83,14 +105,21 @@ struct MyBoatsTip: PacedTip {
 
 struct ColdWaterTip: MomentTip {
     var title: Text { Text(tr("Cold water")) }
-    var message: Text? { Text(tr("A capsize in water below %@ gets dangerous within minutes. The app then lowers its own wind and gust limits by %@. Limits you set stay as they are, with a reminder on the rowing light.", Format.temperature(RowingLimits.coldWaterC), Format.wind(RowingLimits.coldWindMarginMs))) }
+    var message: Text? {
+        Text(
+            tr(
+                "A capsize in water below %@ gets dangerous within minutes. The app then lowers its own wind and gust limits by %@. Limits you set stay as they are, with a reminder on the rowing light.",
+                Format.temperature(RowingLimits.coldWaterC), Format.wind(RowingLimits.coldWindMarginMs)))
+    }
     var image: Image? { Image(systemName: "thermometer.snowflake") }
 }
 
 /// Under the top tile, the first time its Why line has a "… nearby" reason (#395).
 struct NearbyWaterTip: MomentTip {
     var title: Text { Text(tr("Water nearby")) }
-    var message: Text? { Text(tr("The light also looks at the water within 1 km of the launch point. If it is rougher or foggier out there, the Why line says so.")) }
+    var message: Text? {
+        Text(tr("The light also looks at the water within 1 km of the launch point. If it is rougher or foggier out there, the Why line says so."))
+    }
     var image: Image? { Image(systemName: "scope") }
 }
 
@@ -104,9 +133,10 @@ struct AllValuesTip: PacedTip {
 struct TopTileTip: PacedTip {
     var title: Text { Text(tr("Tap a value")) }
     var message: Text? {
-        Text(AppSettings.shared.combinedTopTile
-             ? tr("Tap a value in the tile above to open its chart; swiping there goes through all values. \"All values\" under the tile opens the rest.")
-             : tr("Tap a value in the tile above to open its chart. Swiping there goes through only this tile's values."))
+        Text(
+            AppSettings.shared.combinedTopTile
+                ? tr("Tap a value in the tile above to open its chart; swiping there goes through all values. \"All values\" under the tile opens the rest.")
+                : tr("Tap a value in the tile above to open its chart. Swiping there goes through only this tile's values."))
     }
     var image: Image? { Image(systemName: "hand.tap") }
 }
@@ -114,20 +144,35 @@ struct TopTileTip: PacedTip {
 /// Only on a lake let down for the winter (Forggensee), once its Water level tile shows.
 struct WaterLevelTip: MomentTip {
     var title: Text { Text(tr("Water level in winter")) }
-    var message: Text? { Text(tr("Forggensee is let down every winter. While it is lowered, the Water level tile below takes the place of the ice estimate. Tap it for the last week's levels.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "Forggensee is let down every winter. While it is lowered, the Water level tile below takes the place of the ice estimate. Tap it for the last week's levels."
+            ))
+    }
     var image: Image? { Image(systemName: LakeLevel.symbol) }
 }
 
 /// On a river or canal club's page, for a club added after the tour (the tour's river page closes it).
 struct RiverCurrentTip: MomentTip {
     var title: Text { Text(tr("Current on the river")) }
-    var message: Text? { Text(tr("The Current tile shows the nearest gauge's flow speed, water level and trend. Tap it for the level chart and your pace upstream and downstream.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "The Current tile shows the nearest gauge's flow speed, water level and trend. Tap it for the level chart and your pace upstream and downstream."
+            ))
+    }
     var image: Image? { Image(systemName: RiverConditions.symbol) }
 }
 
 struct WaterEstimateTip: PacedTip {
     var title: Text { Text(tr("Water temperature from space")) }
-    var message: Text? { Text(tr("No station measures the water here, so the app takes the last satellite reading of the lake and carries it forward with the air temperatures since. Tap the water tile for the satellite and its date.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "No station measures the water here, so the app takes the last satellite reading of the lake and carries it forward with the air temperatures since. Tap the water tile for the satellite and its date."
+            ))
+    }
     var image: Image? { Image(systemName: "thermometer.and.liquid.waves") }
 }
 
@@ -177,13 +222,23 @@ struct StretchPointTip: MomentTip {
 /// The way back: one way, out and back, or a loop (owner, 12 Nov 2026: Row a loop and One way merged).
 struct WayBackTip: MomentTip {
     var title: Text { Text(tr("The way back")) }
-    var message: Text? { Text(tr("New routes go one way. Under the way back, pick Out and back to row the same way back, or Loop. Tapping within 50 m of your club also closes a loop.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "New routes go one way. Under the way back, pick Out and back to row the same way back, or Loop. Tapping within 50 m of your club also closes a loop."
+            ))
+    }
     var image: Image? { Image(systemName: "arrow.uturn.backward") }
 }
 
 struct RowImportTip: PacedTip {
     var title: Text { Text(tr("Import a row")) }
-    var message: Text? { Text(tr("Rowed it before? Bring in a row from Apple Health or a GPX, TCX or FIT file (CrewNerd, Garmin, Strava) in the Routes menu, and plan with your real route and pace.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "Rowed it before? Bring in a row from Apple Health or a GPX, TCX or FIT file (CrewNerd, Garmin, Strava) in the Routes menu, and plan with your real route and pace."
+            ))
+    }
     var image: Image? { Image(systemName: "square.and.arrow.down.on.square") }
 }
 
@@ -206,6 +261,11 @@ struct MapLinkTip: PacedTip {
 /// Settings › Widgets: the layouts and marks of the widget redesign (owner, 12 Nov 2026).
 struct WidgetLayoutTip: PacedTip {
     var title: Text { Text(tr("Layout and marks")) }
-    var message: Text? { Text(tr("Touch and hold a widget on the home screen and choose Edit Widget: Layout picks fewer values or all six, Marks puts a check, ! or × in the light's dots.")) }
+    var message: Text? {
+        Text(
+            tr(
+                "Touch and hold a widget on the home screen and choose Edit Widget: Layout picks fewer values or all six, Marks puts a check, ! or × in the light's dots."
+            ))
+    }
     var image: Image? { Image(systemName: "square.grid.2x2") }
 }

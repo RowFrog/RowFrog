@@ -10,7 +10,8 @@ enum KnownLocation {
 
     static var coordinate: Coordinate? {
         guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus),
-              let location = manager.location else { return nil }
+            let location = manager.location
+        else { return nil }
         return Coordinate(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
     }
 }
@@ -117,10 +118,11 @@ struct CountryWatersView: View {
         let shown = rows(clubs)
             // The water or town, or one of its clubs by name or town.
             .filter { row in
-                query.isEmpty || LocationStore.fold(row.title).contains(query) || row.clubs.contains { club in
-                    [club.name, club.shortName, club.abbreviation, club.town, locations.lake(of: club)?.listTitle].compactMap { $0 }
-                        .contains { LocationStore.fold($0).contains(query) }
-                }
+                query.isEmpty || LocationStore.fold(row.title).contains(query)
+                    || row.clubs.contains { club in
+                        [club.name, club.shortName, club.abbreviation, club.town, locations.lake(of: club)?.listTitle].compactMap { $0 }
+                            .contains { LocationStore.fold($0).contains(query) }
+                    }
             }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let byRegion = clubs.contains { $0.region != nil }
@@ -205,9 +207,11 @@ struct AddPlaceView: View {
         // Start where the user is, else at the home base, else over the Alps' northern lakes.
         let start = KnownLocation.coordinate ?? locations.saved.first?.launchPoint ?? Coordinate(lat: 47.9, lon: 11.3)
         _center = State(initialValue: start)
-        _camera = State(initialValue: .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: start.lat, longitude: start.lon),
-            span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02))))
+        _camera = State(
+            initialValue: .region(
+                MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: start.lat, longitude: start.lon),
+                    span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02))))
     }
 
     private var water: Lake? { locations.nearestLake(to: center) }
@@ -236,7 +240,9 @@ struct AddPlaceView: View {
                     // Map or Apple's satellite pictures with the same round button as the
                     // Location, lake and launch point maps; the last choice is kept.
                     .overlay(alignment: .topTrailing) {
-                        Button { satellite.toggle() } label: {
+                        Button {
+                            satellite.toggle()
+                        } label: {
                             Image(systemName: satellite ? "map" : "globe.europe.africa")
                                 .font(.footnote.weight(.semibold))
                                 .padding(8)
@@ -268,14 +274,21 @@ struct AddPlaceView: View {
                 Section {
                     Toggle(tr("Suggest it for everyone's list"), isOn: $share)
                 } footer: {
-                    Text(share
-                        ? tr("When you save, the name, kind, position, water and website are sent to us. Nothing about you is sent. We check the place and add it to the list for everyone.")
-                        : tr("The place stays on this iPhone and nobody else sees it."))
+                    Text(
+                        share
+                            ? tr(
+                                "When you save, the name, kind, position, water and website are sent to us. Nothing about you is sent. We check the place and add it to the list for everyone."
+                            )
+                            : tr("The place stays on this iPhone and nobody else sees it."))
                 }
                 Section {
-                    Text(tr("The forecast for your own place is worked out on this iPhone: wind, gusts, rain, fog, thunderstorms and daylight. Waves, water temperature and warnings are not available for it."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        tr(
+                            "The forecast for your own place is worked out on this iPhone: wind, gusts, rain, fog, thunderstorms and daylight. Waves, water temperature and warnings are not available for it."
+                        )
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(tr("Add a place"))

@@ -169,8 +169,11 @@ final class LocationStore {
         guard !terms.isEmpty else { return [] }
         let matches = catalog.filter { club in
             guard country == nil || club.countryCode == country else { return false }
-            let haystack = Self.fold([club.name, club.shortName ?? "", club.abbreviation ?? "", club.address,
-                                      lake(of: club)?.name ?? "", club.region ?? ""].joined(separator: " "))
+            let haystack = Self.fold(
+                [
+                    club.name, club.shortName ?? "", club.abbreviation ?? "", club.address,
+                    lake(of: club)?.name ?? "", club.region ?? "",
+                ].joined(separator: " "))
             return terms.allSatisfy { haystack.contains($0) }
         }
         let first = terms[0]
@@ -202,7 +205,11 @@ final class LocationStore {
     func addCountry(_ code: String, lakes: [Lake]) {
         let others = catalog.filter { $0.countryCode != code }
         let otherLakes = Dictionary(grouping: others, by: { lakesByClub[$0.id] }).compactMap { lake, clubs in
-            lake.map { Lake(id: $0.id, name: $0.name, center: $0.center, clubs: clubs, hasOutline: $0.hasOutline, country: $0.country, kind: $0.kind, section: $0.section) }
+            lake.map {
+                Lake(
+                    id: $0.id, name: $0.name, center: $0.center, clubs: clubs, hasOutline: $0.hasOutline, country: $0.country, kind: $0.kind,
+                    section: $0.section)
+            }
         }
         loadedCountries.insert(code)
         apply(otherLakes + lakes)
@@ -449,8 +456,10 @@ final class ForecastStore {
     private func applyTestOutcome(_ clubID: String) {
         let defaults = UserDefaults.standard
         guard let name = defaults.string(forKey: DefaultsKey.forecastFailure),
-              let failure = RefreshFailure(name: name) else { return }
-        states[clubID] = defaults.bool(forKey: DefaultsKey.noForecast)
+            let failure = RefreshFailure(name: name)
+        else { return }
+        states[clubID] =
+            defaults.bool(forKey: DefaultsKey.noForecast)
             ? .failed(failure)
             : ForecastLoad.started(from: states[clubID]).failing(with: failure)
     }
@@ -591,21 +600,37 @@ enum RefreshFailure: Equatable {
     var explanation: String {
         switch self {
         case .offline:
-            tr("Your phone could not reach the internet, or the connection dropped during the download. Check Wi-Fi or mobile data, and in the iPhone settings whether Row Frog may use mobile data. Then pull down to refresh.")
+            tr(
+                "Your phone could not reach the internet, or the connection dropped during the download. Check Wi-Fi or mobile data, and in the iPhone settings whether Row Frog may use mobile data. Then pull down to refresh."
+            )
         case .unreachable:
-            tr("The forecast server (api.rowfrog.com) could not be reached. Either your connection dropped, or the server did not answer properly, which is on our side. Pull down to try again in a minute.")
+            tr(
+                "The forecast server (api.rowfrog.com) could not be reached. Either your connection dropped, or the server did not answer properly, which is on our side. Pull down to try again in a minute."
+            )
         case .timeout:
-            tr("The forecast server (api.rowfrog.com) did not answer in time. That is usually a slow connection or a short hiccup at the server. Pull down to try again in a minute.")
+            tr(
+                "The forecast server (api.rowfrog.com) did not answer in time. That is usually a slow connection or a short hiccup at the server. Pull down to try again in a minute."
+            )
         case .notFound:
-            tr("The server has no forecast file for this club yet. Every club gets one with the server's run for all clubs, which comes every 6 hours. Nothing to fix on your phone.")
+            tr(
+                "The server has no forecast file for this club yet. Every club gets one with the server's run for all clubs, which comes every 6 hours. Nothing to fix on your phone."
+            )
         case let .server(code):
-            tr("The forecast server (api.rowfrog.com) answered with error %d. That is on our side, not your phone's, and usually fixes itself. Try again later.", code)
+            tr(
+                "The forecast server (api.rowfrog.com) answered with error %d. That is on our side, not your phone's, and usually fixes itself. Try again later.",
+                code)
         case let .refused(code):
-            tr("The forecast server (api.rowfrog.com) refused to hand out the forecast (error %d). That is on our side, not your phone's. Trying again will not help until we have fixed it; until then, check the conditions yourself.", code)
+            tr(
+                "The forecast server (api.rowfrog.com) refused to hand out the forecast (error %d). That is on our side, not your phone's. Trying again will not help until we have fixed it; until then, check the conditions yourself.",
+                code)
         case .unreadable:
-            tr("The forecast arrived, but this version of the app could not read it. The server probably sends something newer than the app knows. Update the app; if that doesn't help, tell us.")
+            tr(
+                "The forecast arrived, but this version of the app could not read it. The server probably sends something newer than the app knows. Update the app; if that doesn't help, tell us."
+            )
         case .placeService:
-            tr("Your own places get their forecast straight from Open-Meteo, which did not answer properly. That is on their side and usually passes quickly. Try again later.")
+            tr(
+                "Your own places get their forecast straight from Open-Meteo, which did not answer properly. That is on their side and usually passes quickly. Try again later."
+            )
         case let .other(detail):
             tr("Loading the forecast failed on your phone for an unexpected reason (%@). Pull down to try again; if it keeps failing, please tell us.", detail)
         }
