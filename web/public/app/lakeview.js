@@ -2,7 +2,7 @@
 // with the hours, the layers, a tapped spot and route planning (LakeMapScreen).
 
 import { baseMap, siteConfig, darkMode, darkStreetUrl, OSM } from "./basemap.js";
-import { t, lang } from "./i18n.js";
+import { t, lang, intl } from "./i18n.js";
 import { icon } from "./icons.js";
 import {
   store, getJSON, h, time, dayTime, duration, wind, windRange, windPair, waves, distance, temperature, lightTitle, reasonLabel, coldWaterText,
@@ -1862,7 +1862,7 @@ async function importRow(file) {
     alert(t("This row is too short to make a route of."));
     return;
   }
-  const date = new Intl.DateTimeFormat(document.documentElement.lang || "en", { day: "numeric", month: "short" }).format(row.rowedAt ? new Date(row.rowedAt) : new Date());
+  const date = intl(Intl.DateTimeFormat, document.documentElement.lang || "en", { day: "numeric", month: "short" }).format(row.rowedAt ? new Date(row.rowedAt) : new Date());
   const route = {
     id: crypto.randomUUID?.() ?? `r${Date.now()}`, name: t("Rowed %@, %@", date, distance(row.distanceM)), lakeId: page.lakeId,
     points: row.points, outAndBack: row.outAndBack, track: row.track, rowedAt: row.rowedAt, importedFrom: "file",

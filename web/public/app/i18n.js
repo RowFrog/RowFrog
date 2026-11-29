@@ -71,10 +71,23 @@ export function tk(english, key) {
   return language === "de" ? german[key] ?? english : english;
 }
 
+const formatters = new Map();
+
+/**
+ * One Intl formatter per kind, language and options, made once and kept: making one is slow, and a club
+ * page formats thousands of numbers and times (profile, 29 Nov 2026). `new Kind(tag, options)` otherwise.
+ */
+export function intl(Kind, tag, options) {
+  const key = `${Kind.name}|${tag}|${JSON.stringify(options)}`;
+  let formatter = formatters.get(key);
+  if (!formatter) formatters.set(key, (formatter = new Kind(tag, options)));
+  return formatter;
+}
+
 /** A number in the page's language: 12.7 or 12,7. */
 export function num(value, digits = 0) {
   if (value == null || Number.isNaN(value)) return "–";
   // Rounded to the digits first, so -0.3 shows as 0, not -0.
   const rounded = Number(value.toFixed(digits)) || 0;
-  return new Intl.NumberFormat(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(rounded);
+  return intl(Intl.NumberFormat, locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(rounded);
 }

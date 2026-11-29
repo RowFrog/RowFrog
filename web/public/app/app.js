@@ -5,7 +5,7 @@
 // (api.rowfrog.com/v1). No account and no cookies: the chosen clubs, units,
 // boat, language and the accepted safety notice stay in this browser.
 
-import { t, num, locale, setLanguage, savedLanguage, resolve, lang } from "./i18n.js";
+import { t, num, locale, setLanguage, savedLanguage, resolve, lang, intl } from "./i18n.js";
 import { icon, filledIcon, skyArt } from "./icons.js";
 import { baseMap } from "./basemap.js";
 import { followTextSize } from "./textsize.js";
@@ -2701,7 +2701,7 @@ function renderSettings(topic = null) {
   if (topic && !named) topic = null;
   const again = () => renderSettings(topic);
   setTitle(named ? t(named[1]) : t("Settings"));
-  const accepted = store.safety?.at ? new Intl.DateTimeFormat(locale(), { dateStyle: "long" }).format(new Date(store.safety.at)) : null;
+  const accepted = store.safety?.at ? intl(Intl.DateTimeFormat, locale(), { dateStyle: "long" }).format(new Date(store.safety.at)) : null;
   const back = store.clubs[0] ? `#/club/${encodeURIComponent(store.clubs[0].id)}` : "#/list";
   const row = ([id, title, name, colour]) => `<a class="row-setting topic" href="#/settings/${id}"><span>${settingsIcon(name, colour)} ${h(t(title))}</span>
           <span class="sub"><span data-value="${id}">${h(settingsTopicValue(id))}</span> ${icon("chevron-right")}</span></a>`;
