@@ -4,8 +4,14 @@
 # Builds a throw-away repo with two bare remotes and switches origin -> pi -> origin.
 # Usage: scripts/local/test-hooks-upstream.sh   (exit 0 = all ok; run by backend/tests/test_mac_hooks.py)
 set -u
+# Never touch the calling repository: a caller may have GIT_DIR and friends set (the Pi's follow.sh
+# runs the backend tests with GIT_DIR on its mirror, 29 Nov 2026). Drop every GIT_* variable and
+# keep git away from the global and system config.
+for _v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done; unset _v
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 H=$(cd "$(dirname "$0")/../.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cd "$T"
+export GIT_CEILING_DIRECTORIES="$T"   # no repo above the temp folder is ever found
 git init -q --bare o.git; git init -q --bare p.git; git init -q -b main w; cd w
 git config user.name t; git config user.email t@t
 git remote add origin ../o.git; git remote add pi ../p.git
