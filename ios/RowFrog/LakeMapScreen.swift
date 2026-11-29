@@ -1009,6 +1009,9 @@ struct LakeHourStrip: View {
                     }
                 }
             }
+            // A LazyHStack takes all the height it is offered, unlike an HStack:
+            // without this the lake panel opened at full screen height (29 Nov 2026).
+            .fixedSize(horizontal: false, vertical: true)
             .onAppear { proxy.scrollTo(selection, anchor: .center) }
             .onChange(of: selection) { _, new in withAnimation { proxy.scrollTo(new, anchor: .center) } }
         }
