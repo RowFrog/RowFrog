@@ -1107,3 +1107,31 @@ def test_radar_is_kept_while_its_steps_still_reach_ahead(tmp_path):
         (folder / "forecast").write_text(__import__("json").dumps({"radar": radar}))
     kept = publish.kept_radar(tmp_path, ["fresh", "old", "missing"], now)
     assert list(kept) == ["fresh"]
+
+
+def test_files_gone_since_the_last_run_are_listed_for_the_last_copy(tmp_path):
+    site, state = tmp_path / "v1", tmp_path / "state"
+    state.mkdir()
+    for name in ("clubs/a/forecast", "clubs/b/forecast", "lakes/x/satellite-latest-tiles/0-0.jpg"):
+        (site / name).parent.mkdir(parents=True, exist_ok=True)
+        (site / name).write_text("{}")
+    # First run: no list from a last run, so no deleted-files.txt (the Pi then syncs in full).
+    assert publish.record_deleted_files(site, state) is None
+    assert not (state / publish.DELETED_FILES).exists()
+    # Nothing gone: an empty list.
+    assert publish.record_deleted_files(site, state) == 0
+    assert (state / publish.DELETED_FILES).read_text() == ""
+    # A club and a lake's old tiles gone, a new file added: only the gone ones are listed.
+    (site / "clubs/b/forecast").unlink()
+    publish.shutil.rmtree(site / "lakes/x/satellite-latest-tiles")
+    (site / "clubs/c").mkdir()
+    (site / "clubs/c/forecast").write_text("{}")
+    assert publish.record_deleted_files(site, state) == 2
+    assert (state / publish.DELETED_FILES).read_text().splitlines() == [
+        "clubs/b/forecast", "lakes/x/satellite-latest-tiles/0-0.jpg"]
+    # The next run lists only what went since then.
+    assert publish.record_deleted_files(site, state) == 0
+
+
+def test_no_deleted_files_list_without_a_state_folder(tmp_path):
+    assert publish.record_deleted_files(tmp_path, None) is None

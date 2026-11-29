@@ -1474,6 +1474,48 @@ def start_uploader(out: Path) -> Uploader | None:
         return None
 
 
+SITE_FILES = "site-files.txt.gz"
+DELETED_FILES = "deleted-files.txt"
+
+
+def record_deleted_files(out: Path, folder: Path | None) -> int | None:
+    """Writes which published files are gone since the last run, for the Pi's last copy to R2.
+
+    Every file under `out` is listed (paths relative to it) and kept next to the state
+    (site-files.txt.gz, about 15 KB). The paths in the last run's list that are not on disk
+    any more go to deleted-files.txt, one per line (an empty file: nothing gone). That
+    covers every way a file goes, whichever part of the publisher removed it. The Pi can
+    then delete just those on R2 instead of comparing the whole site (decision 0081).
+    The file only ever names the gap between two runs: when a run skips its last copy,
+    the Pi falls back to a full sync. Returns how many are gone; None when there is
+    no state folder, no list from a last run (the first run), or the folder cannot be read.
+    """
+    if folder is None:
+        return None
+    try:
+        now = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+    except OSError as e:
+        print(f"deleted files: site folder not read ({e})")
+        return None
+    kept = folder / SITE_FILES
+    listed = folder / DELETED_FILES
+    try:
+        before = gzip.decompress(kept.read_bytes()).decode("utf-8").splitlines()
+    except (OSError, EOFError, gzip.BadGzipFile, UnicodeDecodeError):
+        before = None
+    gone = None if before is None else sorted(set(before) - set(now))
+    try:
+        if gone is None:
+            listed.unlink(missing_ok=True)  # no list: the Pi does a full sync
+        else:
+            listed.write_text("".join(f"{path}\n" for path in gone), encoding="utf-8")
+        kept.write_bytes(gzip.compress("\n".join(now).encode("utf-8"), compresslevel=6, mtime=0))
+    except OSError as e:
+        print(f"deleted files: not written ({e})")
+        return None
+    return None if gone is None else len(gone)
+
+
 def usage_now() -> tuple[set[str], set[str], bool]:
     """Club and lake ids in use, and whether the usage counter answered.
 
@@ -1905,6 +1947,10 @@ def main() -> int:
             call_log.run_info(uploads={"sent": UPLOADER.sent, "batches": UPLOADER.batches,
                                        "failed": len(dict.fromkeys(UPLOADER.failed))})
             UPLOADER = None
+        # Files gone since the last run (deleted-files.txt next to the state, decision 0081).
+        deleted = record_deleted_files(args.out, args.state.parent if args.state else None)
+        if deleted is not None:
+            call_log.run_info(deleted_files=deleted)
         source_status.flush()
         call_log.finish()
         if sentinel2.PACER.requests:
