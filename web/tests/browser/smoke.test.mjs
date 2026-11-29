@@ -596,6 +596,34 @@ function squareLake() {
   };
 }
 
+// As the app since #723 (29 Nov 2026): a start asks the server once for each file, on the club page and on the
+// list, also when the list's row, the page and the start's check of the saved clubs all want the forecast, and
+// the page draws its cards twice (kept forecast, new one). Opening the club from the list does not ask again.
+for (const [name, hash, then] of [["the club page", "", null], ["the list", "#/list", null], ["the list, then the club", "#/list", "#/"]]) {
+  test(`a start on ${name} asks the server once for each file`, async () => {
+    const { page, errors, context } = await open(visitor());
+    const lake = squareLake();
+    await context.route((url) => url.pathname.endsWith(`/v1/lakes/${club.lakeId}/view`),
+      (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(lake) }));
+    const asked = [];
+    page.on("request", (r) => r.url().includes("/v1/") && asked.push(new URL(r.url()).pathname));
+    await page.goto(`${base}/app/${hash}`);
+    await page.locator(hash ? "main.list-page a.row" : "main.club .card.now").first().waitFor({ timeout: 20000 });
+    if (then) {
+      await page.waitForTimeout(1000);
+      await page.evaluate((to) => (location.hash = to), then);
+      await page.locator("main.club .card.now").waitFor({ timeout: 20000 });
+    }
+    // Late cards (lake view, pictures, maps) have their time to ask.
+    await page.waitForTimeout(2000);
+    const twice = [...new Set(asked.filter((p, i) => asked.indexOf(p) !== i))];
+    assert.deepEqual(twice, [], `asked more than once: ${twice.join(", ")}`);
+    assert.ok(asked.includes(`/v1/clubs/${club.id}/forecast`), "the forecast was asked for");
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+}
+
 test("wide windows: the page starts 10 px below the line of top buttons, level with the list's search field, the big name full width (PageTopButtons.gapBelow)", async () => {
   const { page, errors, context } = await open(visitor(), { width: 1194, height: 834 });
   await page.goto(`${base}/app/#/club/${club.id}`);

@@ -318,12 +318,16 @@ export let catalog = null;
  * server cannot be read (offline, an error status, an answer that is not
  * JSON), the last good copy serves, however old (app #195).
  */
+/** The countries index on its way: the list's search and the start's check of the saved clubs ask at once, one download for both. */
+let countriesRunning = null;
+const countriesIndex = () => (countriesRunning ??= getJSON("countries/index").finally(() => (countriesRunning = null)));
+
 export async function loadCatalog() {
   if (catalog) return catalog;
   const kept = load("rf.catalog", null);
   if (kept && Date.now() - kept.at < 24 * 3600 * 1000) return (catalog = kept.lakes);
   try {
-    const countries = await getJSON("countries/index");
+    const countries = await countriesIndex();
     const lists = await Promise.all(countries.map((c) => getJSON(`countries/${c.code}/lakes`)));
     catalog = lists.flat();
     save("rf.catalog", { at: Date.now(), lakes: catalog, countries });
@@ -338,7 +342,7 @@ export async function loadCatalog() {
 /** The countries with their club counts (countries/index), else the last good copy kept with the catalog. */
 export async function loadCountryIndex() {
   try {
-    return await getJSON("countries/index");
+    return await countriesIndex();
   } catch (error) {
     const kept = load("rf.catalog", null)?.countries;
     if (kept) return kept;
@@ -380,9 +384,27 @@ export async function refreshSavedClubs() {
 /** Each club's forecast load in this visit, one state at a time (loadable in logic.js). */
 export const forecasts = new Map();
 
-export async function loadForecast(id, fresh = false) {
+/**
+ * The download running per club. A second caller (a list row and the page, or the start's check of the
+ * saved clubs drawing the page again) waits for it instead of asking the server again, forced or not
+ * (ForecastStore.running, app #723, 29 Nov 2026).
+ */
+const running = new Map();
+
+export function loadForecast(id, fresh = false) {
+  if (running.has(id)) return running.get(id);
   const kept = forecasts.get(id);
-  if (kept?.value && !fresh && Date.now() - kept.loadedAt < 5 * 60 * 1000) return kept.value;
+  // A kept forecast shown at a start (renderClub marks it loading) still gets its download (ForecastStore.primed).
+  if (kept?.value && !kept.loading && !fresh && Date.now() - kept.loadedAt < 5 * 60 * 1000) return Promise.resolve(kept.value);
+  // Started here, so the club's state says "started" before this returns (renderClub reads it).
+  const download = fetchForecast(id, kept);
+  running.set(id, download);
+  const done = () => running.get(id) === download && running.delete(id);
+  download.then(done, done);
+  return download;
+}
+
+async function fetchForecast(id, kept) {
   const own = isOwn(id) ? store.clubs.find((c) => c.id === id) : null;
   forecasts.set(id, loadable.started(kept));
   try {

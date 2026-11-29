@@ -116,10 +116,16 @@ function stopAt(palette, value) {
 
 // ---- The model maps ------------------------------------------------------------------
 
-const cache = { index: null, at: 0, grids: new Map(), failed: new Set(), images: new Map() };
+const cache = { index: null, at: 0, running: null, grids: new Map(), failed: new Set(), images: new Map() };
 
 export async function loadIndex() {
   if (cache.index && Date.now() - cache.at < 30 * 60 * 1000) return cache.index;
+  // The cards that show a map ask at once: one download for all of them (as the lake view, app #723).
+  cache.running ??= fetchIndex().finally(() => (cache.running = null));
+  return cache.running;
+}
+
+async function fetchIndex() {
   // "no-cache": the browser keeps a copy and asks with its ETag; the gateway answers 304 for unchanged
   // /v1 files (#400), so an unchanged file is not downloaded again (app #407 does the same).
   const response = await fetch(`${API}/maps/index`, { cache: "no-cache" });
