@@ -1,0 +1,38 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "sources-status.json",
+ "description": "What RowFrog's jobs' own requests say about each outside service. Written by RowFrog (backend/rowfrog/source_status.py, the publisher and the Pi's shell jobs); read by the Pi's connection monitor and pi-rowfrog. Field meanings: the module's docstring. version 1; a field may be added (readers ignore unknown fields), removing or retyping one needs version 2.",
+ "x-sample": "sources-status.json",
+ "x-writer": "RowFrog: backend/rowfrog/source_status.py (merge, write), checked by backend/tests/test_file_schemas.py",
+ "type": "object",
+ "required": ["version", "updated", "sources"],
+ "properties": {
+  "version": { "type": "integer", "enum": [1] },
+  "updated": { "type": "string", "description": "UTC, YYYY-MM-DDTHH:MM:SSZ" },
+  "sources": {
+   "type": "object",
+   "description": "Source key (openmeteo, dwd, gkd, r2, github, ...) -> its entry.",
+   "additionalProperties": {
+    "type": "object",
+    "required": ["job", "last_try", "last_ok", "last_fail", "reason", "tries", "failed", "retried", "expect_min",
+                 "bytes_in", "bytes_out", "bytes_in_total", "bytes_out_total", "bytes_since"],
+    "properties": {
+     "job": { "type": "string" },
+     "last_try": { "type": "string" },
+     "last_ok": { "type": ["string", "null"] },
+     "last_fail": { "type": ["string", "null"] },
+     "reason": { "type": "string", "description": "Empty when the last run had no failure; else timeout, dns, tls, refused, network, http-503, http-429, firewall, ..." },
+     "tries": { "type": "integer" },
+     "failed": { "type": "integer" },
+     "retried": { "type": "integer" },
+     "expect_min": { "type": ["integer", "null"] },
+     "bytes_in": { "type": ["integer", "null"] },
+     "bytes_out": { "type": ["integer", "null"] },
+     "bytes_in_total": { "type": ["integer", "null"] },
+     "bytes_out_total": { "type": ["integer", "null"] },
+     "bytes_since": { "type": ["string", "null"] }
+    }
+   }
+  }
+ }
+}
