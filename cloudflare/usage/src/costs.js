@@ -7,12 +7,26 @@
 // ACCESS_AUD, the application's audience tag) the page does not exist (404).
 //
 //   GET /costs              the page
-//   GET /costs/data?days=35 its data: {days, calls: [...], budget: [...], reports: [...]}
-//                           (reports: the daily budget check's, with the limits; POST /reports)
+//   GET /costs/data?days=35 its data: {days, calls: [...], budget: [...], reports: [...], runs: [...]}
+//                           (reports: the daily budget check's, with the limits; POST /reports;
+//                           runs: the job runs of the last RUN_DAYS days at most, decision 0074)
 //
 // Neither path is a /v1 route, so opening the page never counts as use.
 
 const KEEP_DAYS = 120;
+const RUN_DAYS = 14; // runs on the page: about 50 a day with their summaries
+
+// A stored run with its summary and failures as data again.
+export function runRow(row) {
+  const parse = (text, empty) => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return empty;
+    }
+  };
+  return { ...row, summary: parse(row.summary, {}), failures: parse(row.failures, []) };
+}
 
 export function isCostsPath(pathname) {
   return pathname === "/costs" || pathname === "/costs/" || pathname === "/costs/data";
@@ -40,14 +54,16 @@ export async function costs(request, env, url) {
   if (url.pathname === "/costs/data") {
     const n = Math.min(Math.max(parseInt(url.searchParams.get("days") || "", 10) || 35, 1), KEEP_DAYS);
     const since = new Date(Date.now() - (n - 1) * 86400000).toISOString().slice(0, 10);
-    const [calls, budget, reports] = await Promise.all([
+    const runsSince = new Date(Date.now() - (Math.min(n, RUN_DAYS) - 1) * 86400000).toISOString().slice(0, 10);
+    const [calls, budget, reports, runs] = await Promise.all([
       env.DB.prepare(
         "SELECT day, job, service, category, part, requests, failed, offline, points, calls, variables FROM calls WHERE day >= ? ORDER BY day"
       ).bind(since).all(),
       env.DB.prepare("SELECT day, service, job, calls FROM budget WHERE day >= ? ORDER BY day").bind(since).all(),
       env.DB.prepare("SELECT day, kind, time, summary, markdown FROM reports WHERE day >= ? ORDER BY day").bind(since).all(),
+      env.DB.prepare("SELECT run, day, job, start, seconds, status, net, summary, failures FROM runs WHERE day >= ? ORDER BY start DESC").bind(runsSince).all(),
     ]);
-    const body = { days: n, calls: calls.results, budget: budget.results, reports: reports.results.map(withSummary) };
+    const body = { days: n, calls: calls.results, budget: budget.results, reports: reports.results.map(withSummary), runs: runs.results.map(runRow), run_days: Math.min(n, RUN_DAYS) };
     return new Response(JSON.stringify(body), {
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
@@ -176,7 +192,7 @@ details pre { white-space: pre-wrap; font-size: 12px; border: 1px solid var(--li
 <body>
 <main>
 <h1>Row Frog: what the calls cost</h1>
-<p class="note">From the usage counter (D1): one line per day, job, service, category and part, sent by each job run. Open-Meteo "calls" are Open-Meteo's own count (1 per point and 10 variables); other services have requests only. Days are UTC.</p>
+<p class="note">From the usage counter (D1): one line per day, job, service, category and part, sent by each job run. Open-Meteo "calls" are Open-Meteo's own count (1 per point and 10 variables); other services have requests only. Days are UTC days (01:00 to 01:00 German time in winter, 02:00 to 02:00 in summer); clock times are German time with UTC in brackets.</p>
 <div class="controls">
   <span class="switch" role="group" aria-label="Period"><button id="span-day" type="button" class="on">Day</button><button id="span-month" type="button">Month</button></span>
   <label><span id="day-label">Day</span> <select id="day"></select></label>
@@ -199,6 +215,11 @@ details pre { white-space: pre-wrap; font-size: 12px; border: 1px solid var(--li
 <div class="wrap"><table id="days"></table></div>
 <h2>App side (requests to api.rowfrog.com by kind)</h2>
 <div class="wrap"><table id="app"></table></div>
+<h2 id="runs-title">Job runs</h2>
+<p id="runs-note" class="muted"></p>
+<div class="wrap"><table id="runs"></table></div>
+<h2 id="fail-title">Failed requests and why</h2>
+<div class="wrap"><table id="fails"></table></div>
 <details id="full"><summary><h2 style="display:inline">The budget check's whole report</h2></summary><pre id="report"></pre></details>
 <p class="note">Totals per service and job (budget table) stay the basis of the daily limits check; this page only splits them. "Copy as text" puts this view, with the budget report, on the clipboard as Markdown.</p>
 </main>
@@ -206,7 +227,14 @@ details pre { white-space: pre-wrap; font-size: 12px; border: 1px solid var(--li
 const fmt = (n, d = 0) => Number(n || 0).toLocaleString("en", { maximumFractionDigits: d, minimumFractionDigits: d });
 const el = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-let data = { calls: [], budget: [], reports: [] };
+let data = { calls: [], budget: [], reports: [], runs: [] };
+// "10:30 (09:30 UTC)" from "2026-11-29T09:30:00Z": German time first.
+const clock = (iso) => {
+  const t = new Date(iso);
+  if (isNaN(t)) return String(iso || "");
+  const de = t.toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
+  return de + " (" + iso.slice(11, 16) + " UTC)";
+};
 let view = null; // what render() shows, for the export
 let span = "day"; // "day" or "month": what the chosen key in the Day/Month select means
 const OM_FREE = { day: 10000, month: 300000 }; // Open-Meteo's free limits (backend/rowfrog/limits.py)
@@ -248,7 +276,7 @@ const periodText = (p) => (p === "day" ? "busiest day, last 7" : p === "month" ?
 function renderLimits(report) {
   const s = report && report.summary;
   const what = span === "day" ? "Daily limits" : "Monthly limits";
-  el("limits-title").textContent = report ? what + " (budget check of " + report.day + ", " + report.time.slice(11, 16) + " UTC" + (s && s.level ? ", " + s.level : "") + ")" : what + " (daily budget check)";
+  el("limits-title").textContent = report ? what + " (budget check of " + report.day + ", " + clock(report.time) + (s && s.level ? ", " + s.level : "") + ")" : what + " (daily budget check)";
   if (!s) {
     el("limits").innerHTML = '<tr><td class="muted">No budget check report for this day yet (the Pi sends one after each daily check).</td></tr>';
     el("notes").innerHTML = "";
@@ -313,10 +341,75 @@ function render() {
     perDay.map((x) => "<tr><td>" + x.d + "</td><td class=n>" + fmt(x.used + x.other, 1) + "</td><td class=n>" + ((x.used + x.other) ? fmt((100 * x.used) / (x.used + x.other)) + " %" : "–") +
       '</td><td class="barcell" style="width:220px"><div class="split" style="width:' + Math.max(1, (100 * (x.used + x.other)) / dayMax) + '%"><div class="u" style="flex:' + x.used + '"></div><div class="o" style="flex:' + x.other + '"></div></div></td><td class="muted">' + x.top + "</td></tr>").join("");
   const app = merged(data.calls.filter((r) => r.job === "app" && inSpan(r.day, day))).sort((a, b) => b.requests - a.requests);
-  view = { span, day, service, tiles, limits, notes: (report && report.summary && report.summary.notes) || [], report, rows, perDay, app };
+  const runs = renderRuns(day, service);
+  view = { span, day, service, runs, tiles, limits, notes: (report && report.summary && report.summary.notes) || [], report, rows, perDay, app };
   el("app").innerHTML = app.length
     ? "<tr><th>Kind</th><th class=n>Requests</th></tr>" + app.map((r) => "<tr><td>" + esc(r.category) + "</td><td class=n>" + fmt(r.requests) + "</td></tr>").join("")
     : '<tr><td class="muted">No app-side lines for this ' + span + ' (the budget check sends them for the day before).</td></tr>';
+}
+
+// --- Job runs (decision 0074): each run of the Pi's jobs with its summary and failures.
+
+const fresh = (x) => (x ? fmt(x.fresh) + "/" + fmt(x.kept) + "/" + fmt(x.none) : "");
+const reasonText = (r) => Object.entries(r || {}).map(([k, n]) => k + " " + fmt(n)).join(", ");
+
+function runsIn(key) {
+  return (data.runs || []).filter((r) => inSpan(r.day, key));
+}
+
+// Failures of the runs, added up by service and category, with their reasons.
+function failuresOf(runs, service) {
+  const by = new Map();
+  for (const r of runs) for (const f of r.failures || []) {
+    if (service && f.service !== service) continue;
+    const k = f.service + "|" + f.category;
+    const m = by.get(k) || { service: f.service, category: f.category, failed: 0, runs: 0, reasons: {} };
+    m.failed += f.failed; m.runs += 1;
+    for (const [why, n] of Object.entries(f.reasons || {})) m.reasons[why] = (m.reasons[why] || 0) + n;
+    by.set(k, m);
+  }
+  return [...by.values()].sort((a, b) => b.failed - a.failed).map((m) => ({ ...m, reasons: Object.fromEntries(Object.entries(m.reasons).sort((a, b) => b[1] - a[1])) }));
+}
+
+function renderRuns(key, service) {
+  const runs = runsIn(key);
+  const kept = data.run_days || 14;
+  const bad = runs.filter((r) => r.status !== "ok");
+  const longest = runs.reduce((m, r) => Math.max(m, r.seconds), 0);
+  el("runs-title").textContent = span === "day" ? "Job runs on the chosen day" : "Job runs per day in the chosen month";
+  el("runs-note").textContent = runs.length
+    ? fmt(runs.length) + " runs, " + fmt(bad.length) + " not ok, longest " + fmt(longest / 60, 1) + " min. The page loads runs of the last " + kept + " days."
+    : "No runs for this " + span + " (the page loads runs of the last " + kept + " days; runs are sent since decision 0074).";
+  let rows;
+  if (span === "day") {
+    rows = runs.map((r) => ({ when: clock(r.start), job: r.job, min: fmt(r.seconds / 60, 1), status: r.status, net: r.net,
+      clubs: fresh(r.summary.clubs), lakes: fresh(r.summary.lakes), failed: (r.failures || []).reduce((s, f) => s + f.failed, 0) }));
+    el("runs").innerHTML = runs.length
+      ? "<tr><th>Start</th><th>Job</th><th class=n>Minutes</th><th>Status</th><th>Network</th><th>Clubs fresh/kept/none</th><th>Lakes fresh/kept/none</th><th class=n>Failed</th></tr>" +
+        rows.map((x) => "<tr><td>" + esc(x.when) + "</td><td>" + esc(x.job) + "</td><td class=n>" + x.min + '</td><td class="lvl-' + (x.status === "ok" ? "ok" : "warn") + '">' + esc(x.status) +
+          "</td><td>" + esc(x.net) + "</td><td>" + x.clubs + "</td><td>" + x.lakes + "</td><td class=n>" + fmt(x.failed) + "</td></tr>").join("")
+      : "";
+  } else {
+    const days = [...new Set(runs.map((r) => r.day))].sort().reverse();
+    rows = days.map((d) => {
+      const these = runs.filter((r) => r.day === d);
+      return { day: d, runs: these.length, bad: these.filter((r) => r.status !== "ok").length,
+        longest: fmt(Math.max(...these.map((r) => r.seconds)) / 60, 1),
+        failed: these.reduce((s, r) => s + (r.failures || []).reduce((t, f) => t + f.failed, 0), 0) };
+    });
+    el("runs").innerHTML = rows.length
+      ? "<tr><th>Day</th><th class=n>Runs</th><th class=n>Not ok</th><th class=n>Longest (min)</th><th class=n>Failed requests</th></tr>" +
+        rows.map((x) => "<tr><td>" + x.day + "</td><td class=n>" + fmt(x.runs) + '</td><td class="n' + (x.bad ? " lvl-warn" : "") + '">' + fmt(x.bad) +
+          "</td><td class=n>" + x.longest + "</td><td class=n>" + fmt(x.failed) + "</td></tr>").join("")
+      : "";
+  }
+  const fails = failuresOf(runs, service);
+  el("fails").innerHTML = fails.length
+    ? "<tr><th>Service</th><th>Category</th><th class=n>Failed</th><th class=n>Runs</th><th>Why</th></tr>" +
+      fails.map((f) => "<tr><td>" + esc(f.service) + "</td><td>" + esc(f.category) + "</td><td class=n>" + fmt(f.failed) + "</td><td class=n>" + fmt(f.runs) +
+        '</td><td class="vars">' + esc(reasonText(f.reasons)) + "</td></tr>").join("")
+    : '<tr><td class="muted">No failed requests in the runs of this ' + span + ".</td></tr>";
+  return { rows, fails };
 }
 
 // --- Export: the view as Markdown (to paste into a chat) or the raw data.
@@ -335,7 +428,7 @@ function asMarkdown() {
   out.push("# Row Frog costs, " + (v.span === "day" ? "day " : "month ") + v.day + " (UTC)" + (v.service ? ", service " + v.service : ""), "");
   out.push(v.tiles.map(([k, n]) => "- " + k + ": " + n).join("\\n"), "");
   if (v.report && v.report.summary) {
-    out.push("## " + (v.span === "day" ? "Daily" : "Monthly") + " limits (budget check of " + v.report.day + ", " + v.report.time.slice(11, 16) + " UTC, " + (v.report.summary.level || "") + ")", "");
+    out.push("## " + (v.span === "day" ? "Daily" : "Monthly") + " limits (budget check of " + v.report.day + ", " + clock(v.report.time) + ", " + (v.report.summary.level || "") + ")", "");
     out.push(mdTable(["Service", "Period", "Used", "Limit", "Share", "Level"],
       v.limits.map((r) => [r.name || r.key, periodText(r.period), fmt(r.used), fmt(r.limit), fmt(100 * r.share, 1) + " %", r.level])), "");
     if (v.notes.length) out.push(v.notes.map((n) => "- " + n.level + ": " + n.text).join("\\n"), "");
@@ -350,6 +443,13 @@ function asMarkdown() {
     v.perDay.map((x) => [x.d, fmt(x.used + x.other, 1), (x.used + x.other) ? fmt((100 * x.used) / (x.used + x.other)) + " %" : "–", x.topText])), "");
   out.push("## App side (requests to api.rowfrog.com by kind)", "");
   out.push(v.app.length ? mdTable(["Kind", "Requests"], v.app.map((r) => [r.category, fmt(r.requests)])) : "No app-side lines for this " + v.span + ".", "");
+  out.push(v.span === "day" ? "## Job runs" : "## Job runs per day", "");
+  if (!v.runs.rows.length) out.push("No runs for this " + v.span + ".", "");
+  else if (v.span === "day") out.push(mdTable(["Start", "Job", "Minutes", "Status", "Network", "Clubs fresh/kept/none", "Lakes fresh/kept/none", "Failed"],
+    v.runs.rows.map((x) => [x.when, x.job, x.min, x.status, x.net, x.clubs, x.lakes, fmt(x.failed)])), "");
+  else out.push(mdTable(["Day", "Runs", "Not ok", "Longest (min)", "Failed requests"], v.runs.rows.map((x) => [x.day, fmt(x.runs), fmt(x.bad), x.longest, fmt(x.failed)])), "");
+  out.push("## Failed requests and why", "");
+  out.push(v.runs.fails.length ? mdTable(["Service", "Category", "Failed", "Runs", "Why"], v.runs.fails.map((f) => [f.service, f.category, fmt(f.failed), fmt(f.runs), reasonText(f.reasons)])) : "None.", "");
   if (v.report && v.report.markdown) out.push("## The budget check's whole report", "", v.report.markdown.trim(), "");
   return out.join("\\n");
 }

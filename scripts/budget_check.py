@@ -69,6 +69,7 @@ def main() -> int:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(text + "\n")
     print(text)
+    call_log.run_info("ok", level=level)
     call_log.finish()
     return 2 if level != "ok" else 0
 

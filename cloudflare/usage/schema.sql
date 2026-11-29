@@ -52,3 +52,20 @@ CREATE TABLE IF NOT EXISTS reports (
   markdown TEXT NOT NULL,
   PRIMARY KEY (day, kind)
 );
+
+-- Each job run as a whole (decision 0074), sent with its call lines (POST /calls, "info"):
+-- when it started (UTC), how long it took, how it ended, the Pi's network state, the job's own
+-- summary (JSON: the forecast run's clubs and lakes fresh/kept/none, forecasts, lake views ...)
+-- and its failed requests by service and category with their reasons (JSON).
+CREATE TABLE IF NOT EXISTS runs (
+  run TEXT PRIMARY KEY,
+  day TEXT NOT NULL,
+  job TEXT NOT NULL,
+  start TEXT NOT NULL,
+  seconds INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  net TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  failures TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runs_day ON runs (day);

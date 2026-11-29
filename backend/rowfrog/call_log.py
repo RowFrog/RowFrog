@@ -18,6 +18,13 @@ and are sent again by the next run, and day files of past months are packed
 into <archive>/<year>/call-log-YYYY-MM.jsonl.gz (CALL_LOG_ARCHIVE, else
 ../archive next to the folder's parent).
 
+Each POST also carries the run itself ("info", decision 0074): when it started, how
+long it took, how it ended (status), the Pi's network state from its connection
+monitor, the job's own summary (run_info(); the forecast run: clubs and lakes fresh,
+kept or without weather, forecasts, lake views) and the failed requests by service
+and category with their reasons (timeout, dns, http-503 ...). The counter keeps one
+row per run (D1 table "runs") for the Costs page.
+
 No request is made for counting: only the POST to our own counter, once per run.
 """
 
@@ -32,6 +39,7 @@ import re
 import sys
 import tempfile
 import threading
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -43,6 +51,8 @@ LIMIT_TEXT = "limit exceeded"
 SLEET_VARIABLES = ("rain", "snowfall")  # sleet.HOURLY; here to keep this module free of imports
 OUTBOX_MAX_DAYS = 100  # the counter keeps 120 days; older lines are dropped from the outbox
 POST_MAX_LINES = 300   # the counter takes at most this many lines in one POST
+MAX_FAILURES = 40      # failure rows in a run's info (the counter takes at most 50)
+MAX_REASONS = 6        # reasons per failure row
 
 # Which part a request serves: "used", "other" or "all" (the default).
 _PART: contextvars.ContextVar[str] = contextvars.ContextVar("call_log_part", default="all")
@@ -146,6 +156,7 @@ class Line:
     points: int = 0
     calls: float = 0.0
     variables: set[str] = field(default_factory=set)
+    reasons: Counter = field(default_factory=Counter)  # failed requests by reason (only in the run's info)
 
     def body(self) -> dict:
         return {"requests": self.requests, "failed": self.failed, "points": self.points,
@@ -160,11 +171,13 @@ class Log:
         self.lock = threading.Lock()
 
     def add(self, service: str, category: str, part_: str, requests: int = 1, failed: bool = False,
-            points: int = 0, calls: float = 0.0, variables=()) -> None:
+            points: int = 0, calls: float = 0.0, variables=(), reason: str = "") -> None:
         with self.lock:
             line = self.lines.setdefault((service, category, part_), Line())
             line.requests += requests
             line.failed += 1 if failed else 0
+            if failed:
+                line.reasons[reason or "error"] += 1
             line.points += points
             line.calls += calls
             line.variables.update(variables)
@@ -174,11 +187,25 @@ class Log:
             return [{"service": s, "category": c, "part": p, **line.body()}
                     for (s, c, p), line in sorted(self.lines.items())]
 
+    def failures(self) -> list[dict]:
+        """Failed requests by service and category (parts added), with their reasons, most first."""
+        with self.lock:
+            out: dict[tuple[str, str], dict] = {}
+            for (s, c, _p), line in self.lines.items():
+                if line.failed:
+                    f = out.setdefault((s, c), {"service": s, "category": c, "failed": 0, "reasons": Counter()})
+                    f["failed"] += line.failed
+                    f["reasons"].update(line.reasons)
+        rows = sorted(out.values(), key=lambda f: (-f["failed"], f["service"], f["category"]))
+        return [{**f, "reasons": dict(f["reasons"].most_common(MAX_REASONS))} for f in rows[:MAX_FAILURES]]
+
 
 LOG: Log | None = None
 JOB: str | None = None
 _PID: int | None = None
 _DEFAULT_DIR: Path | None = None
+_STARTED: datetime | None = None
+_INFO: dict = {}  # run_info(): the job's status and summary for the run's info
 
 
 def _params(request) -> dict[str, str]:
@@ -198,14 +225,16 @@ def listen(source: str, request, response=None, error=None) -> None:
     service = SERVICE_NAMES.get(source, source)
     where = _PART.get()
     failed = _failed(response, error)
+    reason = "" if not failed else source_status.reason_for_error(error) if error is not None \
+        else source_status.reason_for_status(response.status_code)
     host, path = request.url.host, request.url.path
     if source != "openmeteo":
-        log.add(service, category_for(source, host, path), where, failed=failed)
+        log.add(service, category_for(source, host, path), where, failed=failed, reason=reason)
         return
     params = _params(request)
     category = open_meteo_category(host, path, params)
     if category == "model-run-check":
-        log.add(service, category, where, failed=failed)
+        log.add(service, category, where, failed=failed, reason=reason)
         return
     from .sources import open_meteo  # here: open_meteo imports nothing from this module
 
@@ -218,10 +247,10 @@ def listen(source: str, request, response=None, error=None) -> None:
     if sleet and base:
         # The extra rain and snowfall are Schneeregen's: what the request costs above the same without them.
         without = open_meteo.params_weight({**params, "hourly": ",".join(base)}) * models
-        log.add(service, category, where, failed=failed, points=points, calls=without, variables=base)
+        log.add(service, category, where, failed=failed, points=points, calls=without, variables=base, reason=reason)
         log.add(service, "sleet", where, requests=0, points=points, calls=weight - without, variables=sleet)
     else:
-        log.add(service, category, where, failed=failed, points=points, calls=weight, variables=names)
+        log.add(service, category, where, failed=failed, points=points, calls=weight, variables=names, reason=reason)
 
 
 def limit_hit(service: str = "open-meteo") -> None:
@@ -233,12 +262,22 @@ def limit_hit(service: str = "open-meteo") -> None:
 def start(job: str, default_dir: Path | None = None) -> Log:
     """Starts this run's lines for `job`; finish() sends them. `default_dir`: where
     sources-status.json goes without SOURCES_STATUS (the publisher: next to its state)."""
-    global LOG, JOB, _PID, _DEFAULT_DIR
+    global LOG, JOB, _PID, _DEFAULT_DIR, _STARTED, _INFO
     LOG, JOB, _PID, _DEFAULT_DIR = Log(), job, os.getpid(), default_dir
+    _STARTED, _INFO = datetime.now(timezone.utc), {}
     source_status.hook_httpx()
     if listen not in source_status.LISTENERS:
         source_status.LISTENERS.append(listen)
     return LOG
+
+
+def run_info(status: str | None = None, **summary) -> None:
+    """The job says how its run ended ("ok", "error", "exit-2" ...; "unknown" when it never
+    says) and adds figures to the run's summary (small: numbers, short texts, small dicts)."""
+    if status is not None:
+        _INFO["status"] = status
+    if summary:
+        _INFO.setdefault("summary", {}).update(summary)
 
 
 # --- where the lines go -------------------------------------------------------------------
@@ -272,6 +311,35 @@ def net_state(now: datetime) -> str | None:
     if when.tzinfo is None or abs((now - when).total_seconds()) > 600:
         return None
     return state if state in ("down", "lan") else None
+
+
+def services_state(now: datetime) -> str:
+    """The connection monitor's whole state for the run's info: ok, partial, lan, down;
+    "old" when its file is more than 10 minutes old, "none" without the file."""
+    path = Path(os.environ.get("SERVICES_STATE", "~/data/connection/services-state.json")).expanduser()
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+        state = re.sub(r"[^a-z]", "", str(body.get("state", "")).lower())[:12] or "none"
+        when = datetime.fromisoformat(str(body.get("time")).replace("Z", "+00:00"))
+    except OSError:
+        return "none"
+    except (ValueError, AttributeError, TypeError):
+        return "old"
+    if when.tzinfo is None or abs((now - when).total_seconds()) > 600:
+        return "old"
+    return state
+
+
+def info_for(log: Log, now: datetime) -> dict:
+    started = _STARTED or now
+    return {
+        "start": started.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "seconds": max(0, round((now - started).total_seconds())),
+        "status": _INFO.get("status", "unknown"),
+        "net": services_state(now),
+        "summary": _INFO.get("summary", {}),
+        "failures": log.failures(),
+    }
 
 
 def _write_whole(path: Path, text: str) -> None:
@@ -371,13 +439,13 @@ def finish(job: str | None = None, client=None, now: datetime | None = None) -> 
 
 def _finish(job: str, log: Log, client, now: datetime) -> dict | None:
     lines = log.rows()
-    if not lines:
-        return None
     net = net_state(now)
     day = now.astimezone(timezone.utc).date().isoformat()
     stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    # A run without outside requests still sends its info (lines may then be empty).
     post = {"run": f"{job}-{stamp}-{os.getpid()}", "job": job, "day": day,
-            "lines": [{**line, "offline": line["failed"] if net else 0} for line in lines]}
+            "lines": [{**line, "offline": line["failed"] if net else 0} for line in lines],
+            "info": info_for(log, now)}
     base = folder()
     if base is not None:
         _append(base / f"{day}.jsonl", {"time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -391,8 +459,10 @@ def _finish(job: str, log: Log, client, now: datetime) -> dict | None:
     before = read_outbox(base) if base is not None else []
     oldest = (now.date() - timedelta(days=OUTBOX_MAX_DAYS)).isoformat()
     # The counter takes at most POST_MAX_LINES lines at a time: a bigger run goes in parts.
-    parts = [{**post, "run": f"{post['run']}-{n // POST_MAX_LINES + 1}" if n else post["run"],
-              "lines": post["lines"][n:n + POST_MAX_LINES]} for n in range(0, len(post["lines"]), POST_MAX_LINES)]
+    # The run's info goes with the first part only.
+    parts = [{**{k: v for k, v in post.items() if k != "info" or not n},
+              "run": f"{post['run']}-{n // POST_MAX_LINES + 1}" if n else post["run"],
+              "lines": post["lines"][n:n + POST_MAX_LINES]} for n in range(0, max(1, len(post["lines"])), POST_MAX_LINES)]
     waiting = [p for p in before if str(p.get("day", "")) >= oldest] + parts
     left = send(waiting, client)
     if base is not None:

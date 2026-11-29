@@ -89,3 +89,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 71 | 2026-11-29 | [The forecast run logs where its time goes, stops waiting for services that are down, and paces Copernicus by the minute](0071-run-timing-outage-rule-copernicus-pacing.md) |
 | 72 | 2026-11-29 | [The browser may keep the website's files, but asks each time](0072-website-files-kept-by-the-browser.md) |
 | 73 | 2026-11-29 | [Costs page: limits, Day / Month switch and export](0073-costs-page-limits-month-and-export.md) |
+| 74 | 2026-11-29 | [Each job run goes to the usage counter, with its failures and the network state](0074-job-runs-to-the-usage-counter.md) |

@@ -14,8 +14,10 @@
 //   POST /budget          {"service", "job", "calls"} adds calls     (key needed)
 //   GET  /calls?days=35   calls by job, service, category and part   (key needed)
 //   GET  /costs           the Costs page, behind Cloudflare Access (costs.js)
-//   POST /calls           {"run", "job", "lines": [...]} one run's lines by category,
+//   POST /calls           {"run", "job", "lines": [...], "info": {...}} one run's lines by category
+//                         and the run itself (start, seconds, status, net, summary, failures),
 //                         sent once per run (backend/rowfrog/call_log.py; key needed)
+//   GET  /runs?days=7     the job runs, newest first                           (key needed)
 //   GET  /reports?days=35 the daily budget check's reports              (key needed)
 //   POST /reports         {"kind": "budget", "day", "time", "summary", "markdown"}, once a
 //                         day from the budget check; sent again it replaces (key needed)
@@ -40,7 +42,7 @@
 // header "X-RowFrog-Test" still get the file but are not counted. On 17 Nov
 // such requests made 37 clubs "used" instead of about 10.
 
-import { costs, isCostsPath, withSummary } from "./costs.js";
+import { costs, isCostsPath, runRow, withSummary } from "./costs.js";
 
 const COUNTED = /^\/v1\/(clubs|lakes)\/([a-z0-9][a-z0-9-]{0,79})\/(forecast|view)$/;
 const KEEP_DAYS = 120;
@@ -48,7 +50,7 @@ const KEEP_DAYS = 120;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls" || url.pathname === "/reports") {
+    if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls" || url.pathname === "/reports" || url.pathname === "/runs") {
       return api(request, env, url);
     }
     if (isCostsPath(url.pathname)) {
@@ -69,6 +71,7 @@ export default {
       env.DB.prepare("DELETE FROM hits WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM budget WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM calls WHERE day < ?").bind(oldest),
+      env.DB.prepare("DELETE FROM runs WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM call_runs WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM reports WHERE day < ?").bind(oldest),
     ]);
@@ -269,8 +272,20 @@ async function api(request, env, url) {
       ).bind(checked.day, checked.job, l.service, l.category, l.part, l.requests, l.failed, l.offline, l.points, l.calls, l.variables)
     );
     statements.push(env.DB.prepare("INSERT INTO call_runs (run, day) VALUES (?, ?)").bind(checked.run, checked.day));
+    const i = checked.info;
+    if (i) {
+      statements.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO runs (run, day, job, start, seconds, status, net, summary, failures) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(checked.run, checked.day, checked.job, i.start, i.seconds, i.status, i.net, i.summary, i.failures));
+    }
     await env.DB.batch(statements);
     return json({ ok: true, lines: checked.lines.length });
+  }
+
+  if (url.pathname === "/runs" && request.method === "GET") {
+    const n = days(url, 7);
+    const { results } = await env.DB.prepare("SELECT * FROM runs WHERE day >= ? ORDER BY start DESC").bind(day(-(n - 1))).all();
+    return json({ days: n, rows: results.map(runRow) });
   }
 
   if (url.pathname === "/reports" && request.method === "GET") {
@@ -336,7 +351,8 @@ function callLines(body) {
   const when = body && body.day;
   if (!RUN.test(run || "") || !NAME.test(job || "")) return "run and job needed";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(when || "") || when < day(-KEEP_DAYS) || when > day(1)) return "day needed (within the kept days)";
-  if (!Array.isArray(lines) || lines.length === 0 || lines.length > MAX_LINES) return `1 to ${MAX_LINES} lines needed`;
+  // A run without outside requests sends no lines, only its info.
+  if (!Array.isArray(lines) || lines.length > MAX_LINES || (lines.length === 0 && !body.info)) return `1 to ${MAX_LINES} lines needed`;
   const out = [];
   for (const l of lines) {
     if (!l || !NAME.test(l.service || "") || !NAME.test(l.category || "") || !PARTS.has(l.part)) return "service, category and part needed";
@@ -346,5 +362,35 @@ function callLines(body) {
     if (typeof variables !== "string" || !VARIABLES.test(variables)) return "variables: names with commas";
     out.push({ ...l, offline: l.offline ?? 0, variables });
   }
-  return { run, job, day: when, lines: out };
+  let info = null;
+  if (body.info !== undefined) {
+    info = runInfo(body.info);
+    if (typeof info === "string") return info;
+  }
+  return { run, job, day: when, lines: out, info };
+}
+
+const STATUS = /^[a-z0-9-]{1,20}$/;
+const INFO_MAX = 4000; // characters of JSON for the summary and for the failures
+const MAX_FAILURES = 50;
+
+// The run's info (call_log.info_for), checked; summary and failures as JSON text.
+function runInfo(i) {
+  if (!i || typeof i !== "object" || Array.isArray(i)) return "info: an object";
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(i.start || "")) return "info.start needed";
+  if (!whole(i.seconds, 86400)) return "info.seconds needed";
+  if (!STATUS.test(i.status || "") || !/^[a-z]{1,12}$/.test(i.net || "")) return "info.status and info.net needed";
+  const summary = i.summary ?? {};
+  if (typeof summary !== "object" || Array.isArray(summary) || summary === null) return "info.summary: an object";
+  const failures = i.failures ?? [];
+  if (!Array.isArray(failures) || failures.length > MAX_FAILURES) return `info.failures: at most ${MAX_FAILURES}`;
+  for (const f of failures) {
+    if (!f || !NAME.test(f.service || "") || !NAME.test(f.category || "") || !whole(f.failed, 1e6)) return "info.failures: service, category, failed";
+    const reasons = f.reasons ?? {};
+    if (typeof reasons !== "object" || Array.isArray(reasons)) return "info.failures: reasons an object";
+    for (const [k, v] of Object.entries(reasons)) if (!STATUS.test(k) || !whole(v, 1e6)) return "info.failures: reason names and counts";
+  }
+  const s = JSON.stringify(summary), f = JSON.stringify(failures);
+  if (s.length > INFO_MAX || f.length > INFO_MAX) return "info too long";
+  return { start: i.start, seconds: i.seconds, status: i.status, net: i.net, summary: s, failures: f };
 }
