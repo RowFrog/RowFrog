@@ -73,8 +73,13 @@ def test_archive_goes_next_to_v1_in_the_same_bucket(monkeypatch):
     ps = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ps)
     monkeypatch.delenv("WATER_LOG_ARCHIVE", raising=False)
+    # The Pi's upload target with the slash (no 404 for "v1", 29 Nov 2026) and without it (before).
+    monkeypatch.setenv("PUBLISH_UPLOAD", "rclone copy /home/rowfrog/site/v1 r2:rowfrog-api/v1/ --files-from-raw {files}")
+    assert ps.water_log_archive() == "r2:rowfrog-api/archive/water-log/"
     monkeypatch.setenv("PUBLISH_UPLOAD", "rclone copy /home/rowfrog/site/v1 r2:rowfrog-api/v1 --files-from-raw {files}")
-    assert ps.water_log_archive() == "r2:rowfrog-api/archive/water-log"
+    assert ps.water_log_archive() == "r2:rowfrog-api/archive/water-log/"
+    monkeypatch.setenv("PUBLISH_UPLOAD", "rclone copy /home/rowfrog/site/v1 /tmp/v1 --files-from-raw {files}")
+    assert ps.water_log_archive() is None  # a local folder, not a bucket
     monkeypatch.setenv("WATER_LOG_ARCHIVE", "r2:other/log")
     assert ps.water_log_archive() == "r2:other/log"
     monkeypatch.delenv("WATER_LOG_ARCHIVE")
