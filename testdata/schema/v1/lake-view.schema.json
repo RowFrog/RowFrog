@@ -1,0 +1,327 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "/v1/lakes/{id}/view",
+  "description": "Conditions across one lake or river section, hour by hour (the app's lake view, LakeView.swift). Required: what the app decodes without a fallback; built 2026-11-29 from the sample, so fields real files carry only sometimes are optional.",
+  "x-sample": "lakes/starnberger-see/view",
+  "type": "object",
+  "properties": {
+    "lakeId": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "generatedAt": {
+      "type": "string"
+    },
+    "sample": {
+      "type": "boolean"
+    },
+    "attribution": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "kind": {
+      "type": "string"
+    },
+    "waterC": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "section": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "grid": {
+      "type": "object",
+      "properties": {
+        "south": {
+          "type": "number"
+        },
+        "west": {
+          "type": "number"
+        },
+        "dLat": {
+          "type": "number"
+        },
+        "dLon": {
+          "type": "number"
+        },
+        "cols": {
+          "type": "integer"
+        },
+        "rows": {
+          "type": "integer"
+        },
+        "cellM": {
+          "type": "integer"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "cellPoint": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "cellZone": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "south",
+        "west",
+        "dLat",
+        "dLon",
+        "cols",
+        "rows",
+        "cellM",
+        "cells",
+        "cellPoint",
+        "cellZone"
+      ]
+    },
+    "zones": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "outline": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ]
+      }
+    },
+    "clubs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "shortName": {
+            "type": "string"
+          },
+          "launchPoint": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lon": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "lat",
+              "lon"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "shortName",
+          "launchPoint"
+        ]
+      }
+    },
+    "hours": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string"
+          },
+          "lakeWide": {
+            "type": "object",
+            "properties": {
+              "light": {
+                "type": "string",
+                "enum": [
+                  "green",
+                  "amber",
+                  "red"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "condition": {
+                      "type": "string"
+                    },
+                    "light": {
+                      "type": "string",
+                      "enum": [
+                        "green",
+                        "amber",
+                        "red"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "condition",
+                    "light"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "light",
+              "reasons"
+            ]
+          },
+          "lights": {
+            "type": "string"
+          },
+          "wavesMm": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "wind": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "speedMs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "gustMs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "fromDeg": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "other": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "visM": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "storm": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "rainMm": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "hail": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "light": {
+                  "type": "string",
+                  "enum": [
+                    "green",
+                    "amber",
+                    "red"
+                  ]
+                },
+                "maxWaveM": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "light",
+                "maxWaveM"
+              ]
+            }
+          }
+        },
+        "required": [
+          "time",
+          "lakeWide",
+          "lights",
+          "wind",
+          "zones"
+        ]
+      }
+    }
+  },
+  "required": [
+    "lakeId",
+    "name",
+    "generatedAt",
+    "sample",
+    "attribution",
+    "grid",
+    "zones",
+    "outline",
+    "points",
+    "clubs",
+    "hours"
+  ]
+}
