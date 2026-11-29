@@ -2,7 +2,8 @@ import math
 
 import pytest
 
-from rowfrog.waves import fetch_m, significant_wave_height
+from rowfrog import locations, outlines, waves
+from rowfrog.waves import Fetcher, fetch_m, significant_wave_height
 
 # A 10 km (north-south) by about 2 km rectangular lake around 11.30 E, 47.90 N.
 LAT0, LON0 = 47.90, 11.30
@@ -60,3 +61,29 @@ def test_island_shortens_fetch():
     lat = LAT0 + 100 / 111_195
     lon = LON0 + DLON_2KM / 2
     assert fetch_m(lon, lat, 0, LAKE + [island]) == pytest.approx(4_900, rel=0.01)
+
+
+def _real_cases():
+    """Every club on a lake with an outline in the catalog: its launch point and the outline."""
+    clubs = locations.load().clubs
+    for club in clubs.values() if isinstance(clubs, dict) else clubs:
+        rings = outlines.load(club.lake_id)
+        if rings:
+            yield club.launch_point.lon, club.launch_point.lat, rings
+
+
+@pytest.mark.parametrize("with_numpy", [True, False])
+def test_fetcher_gives_the_very_same_floats_as_fetch_m(monkeypatch, with_numpy):
+    """Fetcher (outline turned into metres once, numpy where there is numpy) must not move a single bit."""
+    if with_numpy:
+        pytest.importorskip("numpy")
+    else:
+        monkeypatch.setattr(waves, "np", None)
+    island = [(LON0 + DLON_2KM * 0.4, LAT0 + 0.04), (LON0 + DLON_2KM * 0.6, LAT0 + 0.04), (LON0 + DLON_2KM * 0.5, LAT0 + 0.045)]
+    cases = [(LON0 + DLON_2KM / 2, LAT0 + 100 / 111_195, LAKE + [island]), (LON0 + DLON_2KM / 2, LAT0 - 50 / 111_195, LAKE)]
+    cases += list(_real_cases())[:: 6 if with_numpy else 30]
+    assert len(cases) > 20
+    for lon, lat, rings in cases:
+        fetcher = Fetcher(lon, lat, rings)
+        for deg in [*range(0, 360, 7), 0.5, 359.9, 90, 90]:
+            assert fetcher(deg) == fetch_m(lon, lat, deg, rings), (lon, lat, deg)

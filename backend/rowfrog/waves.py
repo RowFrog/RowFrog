@@ -16,6 +16,11 @@ from __future__ import annotations
 import math
 from typing import Sequence
 
+try:  # only the publishing job has numpy (satellite extra); without it the plain loop is used
+    import numpy as np
+except ImportError:  # pragma: no cover - the app's own server has no numpy
+    np = None
+
 G = 9.81
 EARTH_RADIUS_M = 6_371_000.0
 # A boathouse sits on the shore, so a launch point may geocode just onto land.
@@ -56,6 +61,18 @@ def _ray_hits(dx: float, dy: float, rings_m: list[list[tuple[float, float]]]) ->
     return sorted(hits)
 
 
+def _fetch_from_hits(hits: Sequence[float]) -> float:
+    """Fetch from the sorted ray hits: inside the lake the first hit, on land only water near the shore."""
+    if not len(hits):
+        return 0.0
+    if len(hits) % 2 == 1:  # inside the lake
+        return float(hits[0])
+    # On land: only count water that starts within the shore tolerance.
+    if hits[0] <= SHORE_TOLERANCE_M and len(hits) >= 2:
+        return float(hits[1] - hits[0])
+    return 0.0
+
+
 def fetch_m(
     lon: float,
     lat: float,
@@ -66,18 +83,59 @@ def fetch_m(
 
     `rings` is the lake outline: the shoreline first, then any islands.
     Returns 0 when the wind blows off the land at the launch point.
+    For many wind directions at one point, Fetcher does the same much faster.
     """
     rings_m = [[_to_local_m(x, y, lon, lat) for x, y in ring] for ring in rings]
     # Upwind is the direction the wind comes from; 0 deg = north, clockwise.
     theta = math.radians(wind_from_deg)
-    dx, dy = math.sin(theta), math.cos(theta)
-    hits = _ray_hits(dx, dy, rings_m)
-    if not hits:
-        return 0.0
-    inside = len(hits) % 2 == 1
-    if inside:
-        return hits[0]
-    # On land: only count water that starts within the shore tolerance.
-    if hits[0] <= SHORE_TOLERANCE_M and len(hits) >= 2:
-        return hits[1] - hits[0]
-    return 0.0
+    return _fetch_from_hits(_ray_hits(math.sin(theta), math.cos(theta), rings_m))
+
+
+class Fetcher:
+    """fetch_m for one point and outline, for many wind directions.
+
+    The outline is turned into metres around the point once (fetch_m does it on every call), and
+    each wind direction is worked out once. With numpy the ray is crossed with all edges at once.
+    The results are the same floats as fetch_m: the same operations in the same order, and the
+    sine and cosine still come from math (numpy's may round apart).
+    """
+
+    def __init__(self, lon: float, lat: float, rings: Sequence[Ring]):
+        self._known: dict[float, float] = {}
+        if np is None:
+            self._rings_m = [[_to_local_m(x, y, lon, lat) for x, y in ring] for ring in rings]
+            return
+        x1s, y1s, x2s, y2s = [], [], [], []
+        coslat = math.cos(math.radians(lat))
+        for ring in rings:
+            pts = np.asarray(ring, dtype=float).reshape(-1, 2)
+            # As _to_local_m, operation by operation.
+            x = np.radians(pts[:, 0] - lon) * EARTH_RADIUS_M * coslat
+            y = np.radians(pts[:, 1] - lat) * EARTH_RADIUS_M
+            x1s.append(x)
+            y1s.append(y)
+            x2s.append(np.roll(x, -1))
+            y2s.append(np.roll(y, -1))
+        self._x1 = np.concatenate(x1s) if x1s else np.zeros(0)
+        self._y1 = np.concatenate(y1s) if y1s else np.zeros(0)
+        self._ex = (np.concatenate(x2s) if x2s else np.zeros(0)) - self._x1
+        self._ey = (np.concatenate(y2s) if y2s else np.zeros(0)) - self._y1
+
+    def __call__(self, wind_from_deg: float) -> float:
+        known = self._known.get(wind_from_deg)
+        if known is None:
+            known = self._known[wind_from_deg] = self._fetch(wind_from_deg)
+        return known
+
+    def _fetch(self, wind_from_deg: float) -> float:
+        theta = math.radians(wind_from_deg)
+        dx, dy = math.sin(theta), math.cos(theta)
+        if np is None:
+            return _fetch_from_hits(_ray_hits(dx, dy, self._rings_m))
+        x1, y1, ex, ey = self._x1, self._y1, self._ex, self._ey
+        denom = dx * ey - dy * ex
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (x1 * ey - y1 * ex) / denom  # distance along the ray
+            u = (x1 * dy - y1 * dx) / denom  # position along the edge
+        hit = (np.abs(denom) >= 1e-12) & (t > 1e-6) & (u >= 0.0) & (u < 1.0)
+        return _fetch_from_hits(np.sort(t[hit]))

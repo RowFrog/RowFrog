@@ -12,7 +12,7 @@ from .score import Assessment, HourConditions, LakeWarning, Light, Thresholds, a
 from .sources.dwd_warnings import Warning
 from .sources.open_meteo import ForecastHour
 from .sun import SunDay, sun_days
-from .waves import fetch_m, significant_wave_height
+from .waves import Fetcher, significant_wave_height
 
 # Placeholder thunderstorm signal from CAPE until DWD warnings are wired in.
 CAPE_AMBER_JKG = 500.0
@@ -164,11 +164,12 @@ def rowing_forecast(
     hours = []
     p = club.launch_point
     days = sun_days(weather[0].time, weather[-1].time, p.lat, p.lon) if weather else []
+    fetcher = Fetcher(p.lon, p.lat, outline) if outline is not None else None
     for h in weather:
         daylight_name, daylight, sun_up = _daylight(h, days)
         fetch = wave = None
         if outline is not None and h.wind_from_deg is not None and h.wind_speed_ms is not None:
-            fetch = fetch_m(club.launch_point.lon, club.launch_point.lat, h.wind_from_deg, outline)
+            fetch = fetcher(h.wind_from_deg)
             wave = significant_wave_height(h.wind_speed_ms, fetch)
         conditions = HourConditions(
             wind_speed_ms=h.wind_speed_ms or 0.0,
