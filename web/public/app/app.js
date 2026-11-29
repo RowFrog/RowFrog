@@ -450,7 +450,11 @@ async function wireList(again) {
 const nameWatch = new ResizeObserver((entries) => {
   for (const { target } of entries) {
     target.classList.remove("short");
-    target.classList.toggle("short", target.scrollWidth > target.clientWidth + 1);
+    // Measured in fractions of a pixel: scrollWidth and clientWidth are whole pixels, and a name 0.3 px too wide
+    // showed with "…" instead of the short name (Mac Chromium at 820 px, weekly comparison, 29 Nov 2026).
+    const long = target.querySelector(".fit-long");
+    const need = long ? long.getBoundingClientRect().width : target.scrollWidth;
+    target.classList.toggle("short", need > target.getBoundingClientRect().width + 0.01);
   }
 });
 new MutationObserver(() => {
