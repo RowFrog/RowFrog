@@ -675,7 +675,8 @@ async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: dateti
     block["checkedAt"] = now.replace(microsecond=0).isoformat()
     result = (block, current)
     _warnings_cache[club.id] = (time.monotonic(), result)
-    prepared.last_warnings[club.id] = (now, block, current)
+    before = prepared.last_warnings.get(club.id)
+    prepared.last_warnings[club.id] = (now, block, current, None if before is None else now - before[0])
     return result
 
 
@@ -685,15 +686,23 @@ async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: dateti
 # (owner's screenshot, MRC 1880, 17 Nov 2026 14:38 CET); the card now shows the
 # warnings from that check, with its time, and drops those that have ended.
 KEPT_WARNINGS_MAX_AGE = timedelta(hours=3)
+# A club checked only in the all-clubs runs (every 6 h) keeps its last check until one
+# hour past its next one, at most KEPT_WARNINGS_LONGEST: on 29 Nov 2026 (10:00 UTC) a
+# failed DWD check left 606 clubs without warnings, their last check being 6 h old.
+KEPT_WARNINGS_LONGEST = timedelta(hours=7)
 
 
 def _kept_warnings(club_id: str, now: datetime) -> tuple[dict, list] | None:
     """The club's last good warnings block, with the warnings ended since left out; None when there is
     none or it is older than KEPT_WARNINGS_MAX_AGE."""
     kept = prepared.last_warnings.get(club_id)
-    if kept is None or now - kept[0] > KEPT_WARNINGS_MAX_AGE:
+    if kept is None:
         return None
-    checked, block, current = kept
+    checked, block, current = kept[:3]
+    every = kept[3] if len(kept) > 3 else None  # time between the club's last two checks
+    longest = KEPT_WARNINGS_MAX_AGE if every is None else min(KEPT_WARNINGS_LONGEST, max(KEPT_WARNINGS_MAX_AGE, every + timedelta(hours=1)))
+    if now - checked > longest:
+        return None
 
     def ended(expires: str | None) -> bool:
         return expires is not None and datetime.fromisoformat(expires) <= now
