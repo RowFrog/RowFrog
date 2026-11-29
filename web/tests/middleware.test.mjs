@@ -100,7 +100,7 @@ test("the right user and password open the page, still marked noindex", async ()
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "page");
   assert.equal(response.headers.get("X-Robots-Tag"), NO_ROBOTS);
-  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(response.headers.get("Cache-Control"), "private, no-cache");
 });
 
 test("only robots.txt and the home-screen icons open without a password", async () => {
