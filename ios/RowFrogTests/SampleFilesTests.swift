@@ -48,6 +48,14 @@ final class SampleFilesTests: XCTestCase {
         }
     }
 
+    func testSampleLakeViewDecodes() throws {
+        let view = try APIClient.decoder.decode(LakeView.self, from: sample("lakes/starnberger-see/view"))
+        XCTAssertEqual(view.lakeId, "starnberger-see")
+        XCTAssertEqual(view.hours.count, 48)
+        XCTAssertFalse(view.grid.cells.isEmpty)
+        XCTAssertEqual(view.hours.first?.lights.count, view.grid.cells.count, "one light per water cell")
+    }
+
     func testSampleLakesDecode() throws {
         let lakes = try APIClient.decoder.decode([Lake].self, from: sample("lakes/index"))
         XCTAssertTrue(lakes.flatMap(\.clubs).contains { $0.id == "mrc-1880" })

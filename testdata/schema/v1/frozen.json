@@ -729,6 +729,125 @@
     "string"
    ]
   },
+  "lake-view.schema.json": {
+   "$.lakeId": [
+    "string"
+   ],
+   "$.name": [
+    "string"
+   ],
+   "$.generatedAt": [
+    "string"
+   ],
+   "$.sample": [
+    "boolean"
+   ],
+   "$.attribution": [
+    "array"
+   ],
+   "$.grid": [
+    "object"
+   ],
+   "$.grid.south": [
+    "number"
+   ],
+   "$.grid.west": [
+    "number"
+   ],
+   "$.grid.dLat": [
+    "number"
+   ],
+   "$.grid.dLon": [
+    "number"
+   ],
+   "$.grid.cols": [
+    "integer"
+   ],
+   "$.grid.rows": [
+    "integer"
+   ],
+   "$.grid.cellM": [
+    "integer"
+   ],
+   "$.grid.cells": [
+    "array"
+   ],
+   "$.grid.cellPoint": [
+    "array"
+   ],
+   "$.grid.cellZone": [
+    "array"
+   ],
+   "$.zones": [
+    "array"
+   ],
+   "$.outline": [
+    "array"
+   ],
+   "$.points": [
+    "array"
+   ],
+   "$.points[].lat": [
+    "number"
+   ],
+   "$.points[].lon": [
+    "number"
+   ],
+   "$.clubs": [
+    "array"
+   ],
+   "$.clubs[].id": [
+    "string"
+   ],
+   "$.clubs[].shortName": [
+    "string"
+   ],
+   "$.clubs[].launchPoint": [
+    "object"
+   ],
+   "$.clubs[].launchPoint.lat": [
+    "number"
+   ],
+   "$.clubs[].launchPoint.lon": [
+    "number"
+   ],
+   "$.hours": [
+    "array"
+   ],
+   "$.hours[].time": [
+    "string"
+   ],
+   "$.hours[].lakeWide": [
+    "object"
+   ],
+   "$.hours[].lakeWide.light": [
+    "string"
+   ],
+   "$.hours[].lakeWide.reasons": [
+    "array"
+   ],
+   "$.hours[].lakeWide.reasons[].condition": [
+    "string"
+   ],
+   "$.hours[].lakeWide.reasons[].light": [
+    "string"
+   ],
+   "$.hours[].lights": [
+    "string"
+   ],
+   "$.hours[].wind": [
+    "array"
+   ],
+   "$.hours[].zones": [
+    "array"
+   ],
+   "$.hours[].zones[].light": [
+    "string"
+   ],
+   "$.hours[].zones[].maxWaveM": [
+    "number"
+   ]
+  },
   "lakes-index.schema.json": {
    "$[].center": [
     "object"
