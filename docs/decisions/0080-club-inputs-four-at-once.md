@@ -25,7 +25,7 @@ On the simulated Pi with that run's answer times (p50/p95 per service), the club
 | 4 | 38.4 s | 26.2 s |
 | 8 | 37.8 s | 20.8 s |
 
-All 1,004 published files were the same apart from build times, and the requests were the same, source by source. The simulation uses far less computing time per club than the Pi (no real water data), so the expected gain on the Pi is the drop in waiting: about 20 s per all-clubs run, about 1 s per half-hourly run.
+All 1,004 published files were the same apart from build times, and the requests were the same, source by source. The simulation's club builds use less computing time than the Pi's (main process 2.7 s of the cloud's CPU, about 24 s on a Pi core, against 42.6 s on the Pi; the simulation has no real water data), so the expected gain on the Pi is the drop in waiting: about 20 s per all-clubs run, about 1 s per half-hourly run.
 
 ## Turned down
 
