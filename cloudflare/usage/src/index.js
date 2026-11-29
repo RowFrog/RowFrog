@@ -16,6 +16,9 @@
 //   GET  /costs           the Costs page, behind Cloudflare Access (costs.js)
 //   POST /calls           {"run", "job", "lines": [...]} one run's lines by category,
 //                         sent once per run (backend/rowfrog/call_log.py; key needed)
+//   GET  /reports?days=35 the daily budget check's reports              (key needed)
+//   POST /reports         {"kind": "budget", "day", "time", "summary", "markdown"}, once a
+//                         day from the budget check; sent again it replaces (key needed)
 //
 // The key is the Worker secret USAGE_KEY, sent as "Authorization: Bearer <key>".
 //
@@ -37,7 +40,7 @@
 // header "X-RowFrog-Test" still get the file but are not counted. On 17 Nov
 // such requests made 37 clubs "used" instead of about 10.
 
-import { costs, isCostsPath } from "./costs.js";
+import { costs, isCostsPath, withSummary } from "./costs.js";
 
 const COUNTED = /^\/v1\/(clubs|lakes)\/([a-z0-9][a-z0-9-]{0,79})\/(forecast|view)$/;
 const KEEP_DAYS = 120;
@@ -45,7 +48,7 @@ const KEEP_DAYS = 120;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls") {
+    if (url.pathname === "/usage" || url.pathname === "/budget" || url.pathname === "/calls" || url.pathname === "/reports") {
       return api(request, env, url);
     }
     if (isCostsPath(url.pathname)) {
@@ -67,6 +70,7 @@ export default {
       env.DB.prepare("DELETE FROM budget WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM calls WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM call_runs WHERE day < ?").bind(oldest),
+      env.DB.prepare("DELETE FROM reports WHERE day < ?").bind(oldest),
     ]);
   },
 };
@@ -269,7 +273,50 @@ async function api(request, env, url) {
     return json({ ok: true, lines: checked.lines.length });
   }
 
+  if (url.pathname === "/reports" && request.method === "GET") {
+    const n = days(url, 35);
+    const { results } = await env.DB.prepare("SELECT day, kind, time, summary, markdown FROM reports WHERE day >= ? ORDER BY day, kind")
+      .bind(day(-(n - 1)))
+      .all();
+    return json({ days: n, rows: results.map(withSummary) });
+  }
+
+  if (url.pathname === "/reports" && request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "JSON body needed" }, 400);
+    }
+    const checked = report(body);
+    if (typeof checked === "string") return json({ error: checked }, 400);
+    await env.DB.prepare(
+      "INSERT INTO reports (day, kind, time, summary, markdown) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (day, kind) DO UPDATE SET time = excluded.time, summary = excluded.summary, markdown = excluded.markdown"
+    )
+      .bind(checked.day, checked.kind, checked.time, checked.summary, checked.markdown)
+      .run();
+    return json({ ok: true });
+  }
+
   return json({ error: "not found" }, 404);
+}
+
+const REPORT_KINDS = new Set(["budget"]);
+const REPORT_MAX = 200000; // characters of Markdown, and of the summary as JSON
+
+// The checked report, or what is wrong with it.
+function report(body) {
+  const { kind, time, summary, markdown } = body || {};
+  const when = body && body.day;
+  if (!REPORT_KINDS.has(kind)) return "kind needed";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(when || "") || when < day(-KEEP_DAYS) || when > day(1)) return "day needed (within the kept days)";
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(time || "")) return "time needed";
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) return "summary needed";
+  const text = JSON.stringify(summary);
+  if (text.length > REPORT_MAX) return "summary too long";
+  if (typeof markdown !== "string" || markdown.length > REPORT_MAX) return "markdown needed";
+  return { kind, day: when, time, summary: text, markdown };
 }
 
 const NAME = /^[a-z0-9-]{1,40}$/;
