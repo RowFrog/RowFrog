@@ -3,7 +3,7 @@
 Measures only; nothing here changes what a job fetches or writes. Each job run ends with
 
     times: run 828 s wall, 412 s CPU (main 168, helpers 244), peak 610 MB main / 900 MB helpers
-      weather          270 s = net 168 · wait 96 (open-meteo pacing) · cpu 6 · idle 0
+      weather          270 s · net 168 · wait 96 (open-meteo pacing 96) · cpu 6
       ...
     net: openmeteo 18 req 168 s 41.0 MB · dwd 74 req 39 s 2.1 MB · ...
     wait: open-meteo pacing 2× 96 s · copernicus pacing 0× 0 s · ...
@@ -21,10 +21,11 @@ go to files next to the job's state (TIMING_DIR, else <state folder>/timing):
 RW_TIMING=summary (level 1), detail (level 2, the default) or trace (level 3).
 
 Network time comes from source_status's request hook (one hook on every httpx
-client). "net" in a step is the wall time with at least one request open, so the
-columns add up: wall = net + wait + cpu + idle, where idle is what is left (other
-threads, helper processes, disk). Requests run side by side, so the sum of seconds
-in flight per source (the net: line) can be larger than the step's net.
+client). "net" in a step is the wall time with at least one request open, "wait"
+the named pauses and "cpu" the main process's CPU time. They overlap (a named wait
+can hold a request open, and CPU runs while requests are in flight), so they are
+side by side, not parts of the wall time. Requests run side by side too, so the sum
+of seconds in flight per source (the net: line) can be larger than the step's net.
 
 Bookkeeping must never stop a job: every write is guarded.
 """
@@ -213,10 +214,10 @@ class Timing:
             counted += step.wall
             net = self._net_wall(step.windows)
             waited = sum(step.waits.values())
-            idle = max(0.0, step.wall - net - waited - step.cpu)
-            named = ", ".join(f"{n} {s:.0f}" for n, s in step.waits.most_common())
-            row = (f"    {step.name:<{width}} {step.wall:6.1f} s = net {net:.1f} · wait {waited:.1f}"
-                   f"{' (' + named + ')' if named else ''} · cpu {step.cpu:.1f} · idle {idle:.1f}")
+            named = ", ".join(f"{n} {s:.1f}" for n, s in step.waits.most_common())
+            # side by side, not a sum: net, wait and CPU overlap (radar: net 6.5, wait 6.5, cpu 0.5 in 6.5 s)
+            row = (f"    {step.name:<{width}} {step.wall:6.1f} s · net {net:.1f} · wait {waited:.1f}"
+                   f"{' (' + named + ')' if named else ''} · cpu {step.cpu:.1f}")
             if step.cpu_helpers >= 0.05:
                 row += f" · helpers cpu {step.cpu_helpers:.1f}"
             if step.write_bytes >= 100_000:
