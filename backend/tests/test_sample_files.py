@@ -130,7 +130,13 @@ def made_up_sources(monkeypatch):
     async def no_english(client):
         return {}
 
+    async def fetch_many(client, points, hours=48, hourly=None):
+        # The lake view's points: the same made-up day, the wind turning a little from point to point.
+        return [[replace(h, wind_from_deg=(h.wind_from_deg + 5 * i) % 360) for h in _hours(NOW, hours)]
+                for i in range(len(points))]
+
     monkeypatch.setattr(open_meteo, "fetch", fetch)
+    monkeypatch.setattr(open_meteo, "fetch_many", fetch_many)
     monkeypatch.setattr(open_meteo, "fetch_outlook", fetch_outlook)
     monkeypatch.setattr(open_meteo, "fetch_daily_mean", fetch_daily_mean)
     monkeypatch.setattr(api.gkd, "fetch_recent", fetch_recent)
@@ -141,10 +147,11 @@ def made_up_sources(monkeypatch):
     # The made-up storm and frost warnings that screenshots use, so the files carry both kinds.
     monkeypatch.setattr(api, "SAMPLE_WARNING_CLUBS", {CLUB})
     monkeypatch.setattr(api, "SAMPLE_FROST_CLUBS", {CLUB})
-    for cache in (api._cache, api._warnings_cache, api.prepared.ice_temps):
+    caches = (api._cache, api._warnings_cache, api.prepared.ice_temps, api._lake_view_cache, api.prepared.lake_weather)
+    for cache in caches:
         cache.clear()
     yield
-    for cache in (api._cache, api._warnings_cache, api.prepared.ice_temps):
+    for cache in caches:
         cache.clear()
 
 
@@ -165,8 +172,13 @@ def _sample_files() -> dict[str, object]:
         "bounds": {"south": min(p["lat"] for p in points), "west": min(p["lon"] for p in points),
                    "north": max(p["lat"] for p in points), "east": max(p["lon"] for p in points)},
     }
+    # The club's lake view, built as the publish run does (lake_views: inputs, then lake_view_json).
+    view, problem = api.lake_view_json(asyncio.run(api.lake_view_inputs("starnberger-see")))
+    assert problem is None, problem
     return {
         f"clubs/{CLUB}/forecast": body,
+        # The app's lake view, its UI tests and profiling runs (-RWOpenLakeView) read this.
+        "lakes/starnberger-see/view": view,
         # Just the sample club's lake, so the files stay small; the app reads the same shape.
         "lakes/index": [starnberg],
         # What the website's club search loads (loadCatalog in shared.js).
@@ -175,8 +187,11 @@ def _sample_files() -> dict[str, object]:
     }
 
 
-def _text(body) -> str:
-    # Pretty-printed so a change shows up line by line in a review.
+def _text(body, path: str = "") -> str:
+    # Pretty-printed so a change shows up line by line in a review; the lake view's
+    # thousand cells per hour on one line each, as no one reads those lists in a review.
+    if path.endswith("/view"):
+        return json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n"
     return json.dumps(body, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
 
 
@@ -185,11 +200,11 @@ def test_sample_files_match_what_the_backend_writes(made_up_sources):
     if os.environ.get("UPDATE_SAMPLES"):
         for path, body in files.items():
             (SAMPLES / path).parent.mkdir(parents=True, exist_ok=True)
-            (SAMPLES / path).write_text(_text(body), encoding="utf-8")
+            (SAMPLES / path).write_text(_text(body, path), encoding="utf-8")
     for path, body in files.items():
         saved = SAMPLES / path
         assert saved.exists(), f"{saved} is missing: run UPDATE_SAMPLES=1 pytest tests/test_sample_files.py"
-        assert saved.read_text(encoding="utf-8") == _text(body), (
+        assert saved.read_text(encoding="utf-8") == _text(body, path), (
             f"The backend now writes {path} differently. If that is meant, run "
             "UPDATE_SAMPLES=1 pytest tests/test_sample_files.py and check the app and website tests still pass."
         )
