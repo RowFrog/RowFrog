@@ -7,6 +7,10 @@ import TipKit
 /// account), so the radar is as fresh as DWD's 5-minute updates whatever
 /// hosts the backend.
 struct RadarClient {
+    /// Made once: a new ISO 8601 formatter for every radar request and answer cost time for nothing (review of 29 Nov 2026).
+    /// Thread safe; UTC with whole seconds, the default.
+    static let isoTime = ISO8601DateFormatter()
+
     static let wms = URL(string: "https://maps.dwd.de/geoserver/dwd/wms")!
     /// A reading that has not answered within 20 seconds counts as failed, so the
     /// rain tile says so instead of waiting a minute. DWD usually answers in one or
@@ -54,15 +58,15 @@ struct RadarClient {
             .init(name: "INFO_FORMAT", value: "application/json"),
         ]
         if let time {
-            components.queryItems?.append(.init(name: "TIME", value: ISO8601DateFormatter().string(from: time)))
+            components.queryItems?.append(.init(name: "TIME", value: RadarClient.isoTime.string(from: time)))
         }
         let (data, response) = try await session.data(from: components.url!)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw URLError(.badServerResponse)
         }
         guard let props = try JSONDecoder().decode(FeatureInfo.self, from: data).features.first?.properties,
-              let at = ISO8601DateFormatter().date(from: props.time),
-              let reference = ISO8601DateFormatter().date(from: props.reference) else {
+              let at = RadarClient.isoTime.date(from: props.time),
+              let reference = RadarClient.isoTime.date(from: props.reference) else {
             throw URLError(.cannotParseResponse)
         }
         return (RadarStep(time: at, mmPerHour: max(0, props.value ?? 0)), reference)
@@ -745,7 +749,7 @@ struct RadarRegion: Hashable {
             // The satellite's fog picture has many and stays full PNG.
             .init(name: "FORMAT", value: server == RadarClient.wms ? "image/png8" : "image/png"),
             .init(name: "TRANSPARENT", value: "TRUE"),
-            .init(name: "TIME", value: ISO8601DateFormatter().string(from: time)),
+            .init(name: "TIME", value: RadarClient.isoTime.string(from: time)),
         ]
         return components.url!
     }
