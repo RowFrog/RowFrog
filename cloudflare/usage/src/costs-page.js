@@ -491,7 +491,7 @@ function main() {
     const perDay = daysBetween(data.from, data.to) > 1;
     let rows;
     if (!perDay) {
-      rows = runs.map((x) => ({ when: clock(x.start), job: x.job, min: fmt(x.seconds / 60, 1), status: x.status, net: x.net,
+      rows = runs.map((x) => ({ when: clock(x.start), job: x.job, min: fmt(x.seconds / 60, 1), status: x.status + ((x.summary.uploads || {}).failed ? ", " + x.summary.uploads.failed + " uploads failed" : ""), net: x.net,
         clubs: fresh(x.summary.clubs), lakes: fresh(x.summary.lakes), om: fmt((x.summary.calls || {})["open-meteo"] || 0, 1), failed: (x.failures || []).reduce((s, f) => s + f.failed, 0) }));
       el("runs").innerHTML = rows.length
         ? "<tr><th>Start</th><th>Job</th><th class=n>Minutes</th><th>Status</th><th>Network</th><th>Clubs fresh/kept/none</th><th>Lakes fresh/kept/none</th><th class=n>Open-Meteo calls</th><th class=n>Failed</th></tr>" +
