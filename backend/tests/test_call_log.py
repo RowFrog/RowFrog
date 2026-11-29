@@ -167,7 +167,7 @@ def test_unsent_lines_wait_in_the_outbox_and_go_with_the_next_run(net, tmp_path)
         client.get("https://api.existenz.ch/apiv1/hydro/latest")
     second = call_log.finish(now=NOW.replace(minute=30))
     assert [p["run"] for p in posts] == [first["run"], second["run"]]
-    assert by_key(second)[("bafu", "water-stations", "all")]["offline"] == 0  # pi-connection's state is too old now
+    assert by_key(second)[("bafu", "water-stations", "all")]["offline"] == 0  # the connection monitor's state is too old now
     assert not outbox.exists()
     assert len((tmp_path / "state" / "call-log" / "2026-11-28.jsonl").read_text().splitlines()) == 2
 
