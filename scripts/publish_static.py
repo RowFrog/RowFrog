@@ -81,6 +81,13 @@ try:  # the usage counter (PR #15) may not be part of this checkout yet
 except ImportError:
     usage = None
 
+# Offline runs only (Pi simulator, tests): RW_TRANSPORT answers every request with sample data,
+# RW_FROZEN_NOW fixes the clock (rowfrog/offline.py, decision 0086). Unset, this does nothing.
+# Here at import, so the "spawn" worker processes install them too.
+from rowfrog import offline  # noqa: E402
+
+offline.install()
+
 # Points per Open-Meteo request. Loading forecasts in batches takes a few
 # requests instead of one per point; single requests from GitHub's shared
 # runners often timed out or were refused.
