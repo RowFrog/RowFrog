@@ -328,6 +328,9 @@ test("48 hours: the table's last line stops the pinned header, and the two leave
   const { page, errors, context } = await openIn({ name: "short phone", viewport: { width: 390, height: 330 }, touch: true });
   await page.goto(`${base}/app/#/club/mrc-1880`);
   await page.locator(".hhead").waitFor();
+  // Under a busy runner the forecast can still re-draw after the header shows; measure once it is done.
+  await page.locator("main.page.club .card:not(.loading)").first().waitFor();
+  await page.waitForLoadState("networkidle");
   const at = () => page.evaluate(() => {
     const head = document.querySelector(".hhead");
     const last = [...head.nextElementSibling.children].filter((x) => x.offsetParent).at(-1).getBoundingClientRect();
@@ -337,8 +340,8 @@ test("48 hours: the table's last line stops the pinned header, and the two leave
   const end = await page.evaluate(() => document.querySelector(".hourly").getBoundingClientRect().bottom + scrollY);
   let met = 0;
   for (let y = end - 330; y <= end - 40; y += 10) {
-    await page.evaluate((to) => scrollTo(0, to), y);
-    await page.waitForTimeout(60);
+    // Two frames after the scroll the page's scroll handler has run, however slow the machine (was a fixed 60 ms).
+    await page.evaluate((to) => new Promise((done) => { scrollTo(0, to); requestAnimationFrame(() => requestAnimationFrame(done)); }), y);
     const now = await at();
     if (!now.stuck) continue;
     assert.ok(now.bottom <= now.lastTop + 0.5, `at ${y}: the header (bottom ${now.bottom}) lies over the last line (top ${now.lastTop})`);
