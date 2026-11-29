@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  PAGE, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, monthPace, periodRange, placeRows, placeTotals, sumLines,
+  PAGE, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, measuredAs, monthPace, periodRange, placeRows, placeTotals, sumLines,
 } from "../usage/src/costs-page.js";
 
 test("the page's script parses", () => {
@@ -78,6 +78,17 @@ test("the month so far and at the last week's pace", () => {
   const p = monthPace(v, "2026-11-29");
   assert.equal(p.soFar, 28000);
   assert.equal(p.projected, 30000); // 29 and 30 Nov at 1,000 a day
+  // R2's billing period from the 10th: 10 to 28 Nov so far, 29 Nov to 9 Dec to come.
+  const r2 = monthPace(v, "2026-11-29", 10);
+  assert.equal(r2.month, "2026-11-10 to 2026-12-09");
+  assert.equal(r2.soFar, 19000);
+  assert.equal(r2.projected, 30000);
+  assert.equal(monthPace({ "2026-12-03": 5 }, "2026-12-04", 10).month, "2026-11-10 to 2026-12-09");
+});
+
+test("how the budget check measured a limit", () => {
+  assert.equal(measuredAs("hour"), "busiest 60 minutes, last 7 days");
+  assert.equal(measuredAs("month"), "month, projected");
 });
 
 test("the busiest hour from the runs' calls", () => {

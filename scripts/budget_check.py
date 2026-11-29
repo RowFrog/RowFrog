@@ -38,6 +38,11 @@ def main() -> int:
         cloudflare = cloudflare_usage.daily(today)
         r2 = cloudflare_usage.r2_daily(today)
         findings = limits.check(rows + (cloudflare or []) + (r2 or []), today)
+        # Open-Meteo's hour and day as any 60 minutes and any 24 hours, from the Pi's call log (decision 0077).
+        findings += limits.window_check(call_log.recent_entries(call_log.folder(), today), now)
+        stored = limits.storage_finding(cloudflare_usage.r2_storage(today)) if r2 is not None else None
+        if stored:
+            findings.append(stored)
         if cloudflare is None:
             findings.append(limits.Finding("cloudflare", "warn", "cloudflare: Worker and D1 figures could not be read (token or analytics answer)."))
         if r2 is None:

@@ -13,7 +13,7 @@
 ## Limit resets (checked 29 Nov 2026)
 
 - Cloudflare Workers requests (100,000 a day) and D1 (100,000 rows written, 5 million read a day): 00:00 UTC; D1 queries fail above the free daily limits since 1 Sep 2026.
-- Cloudflare R2 (1 million class A, 10 million class B a month): monthly; calendar month or billing period not stated.
+- Cloudflare R2 (1 million class A, 10 million class B a month): monthly; calendar month or billing period not stated. (Later: the billing period, from the 10th for this account, decision 0077.)
 - Copernicus (10,000 requests and 10,000 processing units a month): reset on the 1st of the month; time zone not stated.
 - Open-Meteo (600 a minute, 5,000 an hour, 10,000 a day, 300,000 a month, per IP): no reset time published; the monthly limit is not enforced yet. So the page also shows the busiest hour from the job runs.
 
