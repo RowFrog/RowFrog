@@ -24,11 +24,12 @@
  * What the pages may load, and from where (Content Security Policy). Scripts only
  * from the site itself; styles from the site plus inline style attributes (the
  * pages build their HTML with them); pictures and data from the forecast server
- * and the map, radar and satellite services the pages use. Sent as
- * "Report-Only" for now: the browser only reports what it would block (in the
- * console), so nothing on the site can break. Once a few days show no reports,
- * CSP_ENFORCED turns it on. The browser test enforces it already
- * (web/tests/browser/smoke.test.mjs). A new outside service goes here too.
+ * and the map, radar and satellite services the pages use. Enforced
+ * since 29 Nov 2026 (decision 0083): it was sent as "Report-Only" from 12 Nov,
+ * and the owner's click through every page showed nothing it would block. The
+ * browser test enforces it too (web/tests/browser/smoke.test.mjs), so a page
+ * that needs an unlisted source fails there first. A new outside service goes
+ * here, or the browser blocks it.
  */
 export const CSP_SOURCES = {
   "default-src": ["'self'"],
@@ -47,7 +48,7 @@ export const CSP_SOURCES = {
   "frame-ancestors": ["'none'"],
 };
 export const CSP = Object.entries(CSP_SOURCES).map(([k, v]) => `${k} ${v.join(" ")}`).join("; ");
-export const CSP_ENFORCED = false;
+export const CSP_ENFORCED = true;
 /** Browser features the pages may use: location for "Suggest the launch point", nothing else. */
 export const PERMISSIONS = "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()";
 

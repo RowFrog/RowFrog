@@ -103,3 +103,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 80 | 2026-11-29 | [Four clubs' inputs load side by side](0080-club-inputs-four-at-once.md) |
 | 81 | 2026-11-29 | [The publisher lists the files gone since the last run](0081-deleted-files-list-for-the-last-copy.md) |
 | 82 | 2026-11-29 | [Swift lint fails CI one rule at a time](0082-swift-lint-one-rule-at-a-time.md) |
+| 83 | 2026-11-29 | [The website enforces its Content Security Policy](0083-website-csp-enforced.md) |
