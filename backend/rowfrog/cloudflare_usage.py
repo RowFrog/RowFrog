@@ -32,6 +32,13 @@ R2_QUERY = """query($a: String!, $s: Date!, $e: Date!) { viewer { accounts(filte
   r2OperationsAdaptiveGroups(limit: 10000, filter: {date_geq: $s, date_leq: $e}) { sum { requests } dimensions { date actionType } }
 } } }"""
 
+# The buckets' stored bytes and objects per day and bucket, for R2's free 10 GB (query tried
+# on the Pi with its token on 29 Nov 2026: 1,898 files, 0.21 GB).
+R2_STORAGE_QUERY = """query($a: String!, $s: Date!, $e: Date!) { viewer { accounts(filter: {accountTag: $a}) {
+  r2StorageAdaptiveGroups(limit: 1000, filter: {date_geq: $s, date_leq: $e}) {
+    max { payloadSize metadataSize objectCount } dimensions { date bucketName } }
+} } }"""
+
 # Cloudflare's R2 price list: class A changes or lists, class B reads; deletes are free.
 R2_CLASS_A = {
     "ListBuckets", "PutBucket", "ListObjects", "PutObject", "CopyObject", "CompleteMultipartUpload",
@@ -98,6 +105,33 @@ def r2_daily(today: date, days: int = R2_MAX_DAYS, client: httpx.Client | None =
         return parse_r2(_ask(R2_QUERY, variables, token, client))
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         print(f"Cloudflare R2 analytics: {e!r}")
+        return None
+
+
+def parse_r2_storage(answer: dict) -> dict | None:
+    """{"day", "bytes", "objects"} of all buckets together on the newest day; None when there is no row."""
+    if answer.get("errors"):
+        raise ValueError(answer["errors"][0].get("message", "GraphQL error"))
+    days: dict[str, dict] = {}
+    for account in answer["data"]["viewer"]["accounts"]:
+        for r in account.get("r2StorageAdaptiveGroups") or []:
+            m = r["max"]
+            d = days.setdefault(r["dimensions"]["date"], {"day": r["dimensions"]["date"], "bytes": 0, "objects": 0})
+            d["bytes"] += int(m.get("payloadSize") or 0) + int(m.get("metadataSize") or 0)
+            d["objects"] += int(m.get("objectCount") or 0)
+    return days[max(days)] if days else None
+
+
+def r2_storage(today: date, client: httpx.Client | None = None) -> dict | None:
+    """What R2 holds now (the newest day of the last 3); None when it cannot be read."""
+    token, account = os.environ.get("CLOUDFLARE_API_TOKEN"), os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    if not token or not account:
+        return None
+    variables = {"a": account, "s": (today - timedelta(days=3)).isoformat(), "e": today.isoformat()}
+    try:
+        return parse_r2_storage(_ask(R2_STORAGE_QUERY, variables, token, client))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        print(f"Cloudflare R2 storage: {e!r}")
         return None
 
 

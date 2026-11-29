@@ -203,3 +203,87 @@ def test_daily_figures_per_limited_service():
         "open-meteo": {"2026-11-28": 5300.5},
         "cloudflare-workers": {"2026-11-27": 4380.0},
     }
+
+
+def _run(start, end, calls, service="open-meteo"):
+    return {"time": end, "day": end[:10], "info": {"start": start}, "lines": [{"service": service, "calls": calls}]}
+
+
+def test_open_meteo_hour_and_day_are_also_checked_as_any_60_minutes_and_24_hours():
+    from datetime import datetime, timezone
+
+    from rowfrog import limits
+
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    entries = [
+        _run("2026-11-29T04:00:05Z", "2026-11-29T04:11:00Z", 1257),
+        _run("2026-11-29T04:30:05Z", "2026-11-29T04:38:00Z", 1304),
+        _run("2026-11-29T04:40:00Z", "2026-11-29T04:42:00Z", 110),
+        _run("2026-11-29T05:05:00Z", "2026-11-29T05:06:00Z", 40),     # within 60 min of the first run's end
+        _run("2026-11-29T06:30:00Z", "2026-11-29T06:31:00Z", 20),
+        _run("2026-11-29T06:00:00Z", "2026-11-29T06:01:00Z", 9, service="dwd"),
+        _run("2026-11-20T04:00:00Z", "2026-11-20T04:10:00Z", 4000),    # older than 7 days
+        {"time": "2026-11-29T07:00:00Z", "day": "2026-11-29", "lines": [{"service": "open-meteo", "calls": 30}]},  # no info: start = end
+    ]
+    found = {f.period: f for f in limits.window_check(entries, now)}
+    assert found["hour"].used == 1257 + 1304 + 110 + 40 and found["hour"].limit == 5000 and found["hour"].level == "ok"
+    assert "2026-11-29 04:11 UTC" in found["hour"].text
+    assert found["24h"].used == 1257 + 1304 + 110 + 40 + 20 + 30 and found["24h"].limit == 10000
+
+
+def test_a_busy_hour_warns_from_70_percent():
+    from datetime import datetime, timezone
+
+    from rowfrog import limits
+
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    entries = [_run("2026-11-29T04:00:00Z", "2026-11-29T04:20:00Z", 2000), _run("2026-11-29T04:50:00Z", "2026-11-29T05:10:00Z", 1600)]
+    found = {f.period: f for f in limits.window_check(entries, now)}
+    assert found["hour"].level == "warn"  # 3,600 of 5,000 = 72 %
+    assert limits.window_check([], now) == []
+
+
+def test_recent_entries_reads_day_files_and_last_months_pack(tmp_path):
+    import gzip
+    import json
+    from datetime import date
+
+    from rowfrog import call_log
+
+    base = tmp_path / "state" / "call-log"   # the archive sits next to the state folder
+    base.mkdir(parents=True)
+    (base / "2026-12-01.jsonl").write_text(json.dumps({"day": "2026-12-01", "run": "a"}) + "\n{half", encoding="utf-8")
+    pack = tmp_path / "archive" / "2026" / "call-log-2026-11.jsonl.gz"
+    pack.parent.mkdir(parents=True)
+    pack.write_bytes(gzip.compress((json.dumps({"day": "2026-11-30", "run": "b"}) + "\n" + json.dumps({"day": "2026-11-01", "run": "old"}) + "\n").encode()))
+    runs = {e["run"] for e in call_log.recent_entries(base, date(2026, 12, 1))}
+    assert runs == {"a", "b"}
+    assert call_log.recent_entries(None, date(2026, 12, 1)) == []
+
+
+def test_r2_is_projected_over_its_billing_period_from_the_10th():
+    from datetime import date
+
+    from rowfrog import limits
+
+    assert limits.month_period(date(2026, 11, 29), 10) == (date(2026, 11, 10), date(2026, 12, 10))
+    assert limits.month_period(date(2026, 12, 4), 10) == (date(2026, 11, 10), date(2026, 12, 10))
+    assert limits.month_period(date(2026, 12, 31)) == (date(2026, 12, 1), date(2027, 1, 1))
+    rows = [{"day": f"2026-11-{d:02d}", "service": "cloudflare-r2-writes", "job": "all", "calls": 9000} for d in range(1, 29)]
+    f = next(f for f in limits.check(rows, date(2026, 11, 29)) if f.service == "cloudflare-r2-writes" and f.period == "month")
+    assert f.used == 19 * 9000 + 11 * 9000  # 10-28 Nov so far, 29 Nov to 9 Dec at 9,000 a day
+    assert "2026-11-10 to 2026-12-09" in f.text
+
+
+def test_r2_storage_against_10_gb():
+    from rowfrog import cloudflare_usage, limits
+
+    answer = {"data": {"viewer": {"accounts": [{"r2StorageAdaptiveGroups": [
+        {"max": {"payloadSize": 1, "metadataSize": 0, "objectCount": 1}, "dimensions": {"date": "2026-11-28", "bucketName": "rowfrog-api"}},
+        {"max": {"payloadSize": 205_000_000, "metadataSize": 950_000, "objectCount": 1890}, "dimensions": {"date": "2026-11-29", "bucketName": "rowfrog-api"}},
+        {"max": {"payloadSize": 0, "metadataSize": 0, "objectCount": 10}, "dimensions": {"date": "2026-11-29", "bucketName": "other"}}]}]}}}
+    stored = cloudflare_usage.parse_r2_storage(answer)
+    assert stored == {"day": "2026-11-29", "bytes": 205_950_000, "objects": 1900}
+    f = limits.storage_finding(stored)
+    assert f.level == "ok" and round(f.used, 2) == 205.95 and f.limit == 10_000 and "1,900 files" in f.text
+    assert limits.storage_finding(None) is None

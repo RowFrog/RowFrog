@@ -16,17 +16,19 @@ export const LIMITS = {
   "cloudflare-r2-writes": { month: 1000000, name: "R2 writes, class A (Cloudflare)", unit: "operations" },
   "cloudflare-r2-reads": { month: 10000000, name: "R2 reads, class B (Cloudflare)", unit: "operations" },
 };
+// R2's billing period starts on the 10th (Cloudflare dashboard, seen 29 Nov 2026).
+export const PERIOD_START_DAY = { "cloudflare-r2-writes": 10, "cloudflare-r2-reads": 10 };
 
 // When each limit starts again (checked 29 Nov 2026; see docs/decisions/0075).
 export const RESETS = {
-  "open-meteo": "reset time not published; counted per UTC day here",
+  "open-meteo": "reset time not published; counted per UTC day, and as any 60 minutes and 24 hours in the budget check",
   copernicus: "1st of the month",
   "copernicus-units": "1st of the month",
   "cloudflare-workers": "00:00 UTC",
   "cloudflare-d1-writes": "00:00 UTC",
   "cloudflare-d1-reads": "00:00 UTC",
-  "cloudflare-r2-writes": "monthly",
-  "cloudflare-r2-reads": "monthly",
+  "cloudflare-r2-writes": "billing period, the 10th of each month",
+  "cloudflare-r2-reads": "billing period, the 10th of each month",
 };
 
 // Open-Meteo categories by what they load: clubs, lakes, or neither.
@@ -189,15 +191,18 @@ export function limitBlock(values, service, from, to, per) {
 }
 
 // The month so far and where it ends at the pace of the last 7 days with figures.
-export function monthPace(values, today) {
-  const month = today.slice(0, 7);
-  const days = Object.keys(values).filter((d) => d.slice(0, 7) === month && d <= today).sort();
-  const soFar = days.reduce((s, d) => s + values[d], 0);
-  const last7 = Object.keys(values).filter((d) => d < today && d >= addDays(today, -7)).map((d) => values[d]);
+export function monthPace(values, today, startDay = 1) {
+  // The monthly period holding today: calendar month, or e.g. R2's billing period from the 10th.
+  const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)), d = Number(today.slice(8, 10));
+  const back = d >= startDay ? 0 : 1;
+  const first = new Date(Date.UTC(y, m - 1 - back, startDay)).toISOString().slice(0, 10);
+  const end = addDays(new Date(Date.UTC(y, m - back, startDay)).toISOString().slice(0, 10), -1);
+  const days = Object.keys(values).filter((k) => k >= first && k <= today).sort();
+  const soFar = days.reduce((s, k) => s + values[k], 0);
+  const last7 = Object.keys(values).filter((k) => k < today && k >= addDays(today, -7)).map((k) => values[k]);
   const avg = last7.length ? last7.reduce((s, v) => s + v, 0) / last7.length : 0;
-  const end = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
   const left = daysBetween(today, end) - (values[today] !== undefined ? 1 : 0);
-  return { month, soFar, projected: soFar + avg * Math.max(0, left), days: days.length };
+  return { month: startDay === 1 ? today.slice(0, 7) : first + " to " + end, soFar, projected: soFar + avg * Math.max(0, left), days: days.length };
 }
 
 // The busiest UTC hour by a service's calls, from the job runs (start hour; runs are short).
@@ -217,6 +222,11 @@ export function change(now, before) {
   if (!before) return now ? "new" : "–";
   const p = (100 * (now - before)) / before;
   return (p > 0 ? "+" : "") + fmt(p) + " %";
+}
+
+// How the budget check measured a limit (limits.py: "day", "month", and the windows "hour", "24h").
+export function measuredAs(period) {
+  return { day: "busiest UTC day, last 7", month: "month, projected", hour: "busiest 60 minutes, last 7 days", "24h": "busiest 24 hours, last 7 days" }[period] || period;
 }
 
 export function mdCell(v) {
@@ -253,7 +263,7 @@ export function placeTotals(rows) {
 }
 
 const HELPERS = [fmt, esc, addDays, daysBetween, minusYear, periodRange, compareRange, kindOf, filterLines, sumLines, groups,
-  dailyValues, limitBlock, monthPace, busiestHour, change, mdCell, mdTable, placeRows, placeTotals];
+  dailyValues, limitBlock, monthPace, busiestHour, change, measuredAs, mdCell, mdTable, placeRows, placeTotals];
 
 // --- The page's own code (browser only) ------------------------------------------------------
 
@@ -396,7 +406,7 @@ function main() {
       const values = dailyValues(data.budget, data.reports, service);
       const block = limitBlock(values, service, r.from, r.to, state.per);
       if (!block.known) continue;
-      const pace = r.to === todayUtc && LIMITS[service].month ? monthPace(values, todayUtc) : null;
+      const pace = r.to === todayUtc && LIMITS[service].month ? monthPace(values, todayUtc, PERIOD_START_DAY[service] || 1) : null;
       const lim = LIMITS[service];
       const max = Math.max(1, ...block.bars.map((x) => (x.share === null ? 0 : x.share)));
       html += '<div class="blk"><div class="blk-t"><b>' + esc(block.name) + '</b><span class="muted">' +
@@ -405,7 +415,7 @@ function main() {
         block.bars.slice().reverse().slice(0, 62).map((x) => '<div class="d"><span>' + esc(x.key) + '</span><div class="track"><div class="fill' + (x.share >= 0.85 ? " alert" : x.share >= 0.7 ? " warn" : "") +
           '" style="width:' + (x.share === null ? 0 : Math.max(0.5, (100 * x.share) / Math.max(1, max))) + '%"></div><div class="mark" style="left:' + 100 / Math.max(1, max) + '%"></div></div><span class="n">' +
           (x.used === undefined ? "–" : fmt(x.used)) + '</span><span class="n">' + (x.share === null ? "" : fmt(100 * x.share) + " %") + "</span></div>").join("") +
-        (pace ? '<div class="muted">This month so far ' + fmt(pace.soFar) + " of " + fmt(lim.month) + " (" + fmt((100 * pace.soFar) / lim.month) + " %); at the pace of the last 7 days about " + fmt(pace.projected) + " at the month's end (" + fmt((100 * pace.projected) / lim.month) + " %).</div>" : "") +
+        (pace ? '<div class="muted">' + (pace.month.length > 7 ? "This billing period (" + pace.month + ") so far " : "This month so far ") + fmt(pace.soFar) + " of " + fmt(lim.month) + " (" + fmt((100 * pace.soFar) / lim.month) + " %); at the pace of the last 7 days about " + fmt(pace.projected) + " at its end (" + fmt((100 * pace.projected) / lim.month) + " %).</div>" : "") +
         (state.per === "month" && !lim.month ? '<div class="muted">No monthly limit: the bar compares with 30 times the daily limit.</div>' : "") +
         (state.per === "day" && !lim.day ? '<div class="muted">No daily limit: the bar compares with a 30th of the monthly limit.</div>' : "") +
         "</div>";
@@ -425,10 +435,10 @@ function main() {
       return null;
     }
     el("latest-title").textContent = "Latest budget check (" + rep.day + ", " + clock(rep.time) + ", " + (s.level || "") + ")";
-    const rows = (s.services || []).filter((x) => x.period === state.per).sort((a, b) => b.share - a.share);
+    const rows = (s.services || []).filter((x) => (state.per === "month") === (x.period === "month")).sort((a, b) => b.share - a.share);
     el("latest").innerHTML = "<tr><th>Service</th><th>Measured as</th><th class=n>Used</th><th class=n>Limit</th><th class=n>Share</th><th>Level</th></tr>" +
       (rows.length ? "" : '<tr><td class="muted" colspan="6">No ' + (state.per === "day" ? "daily" : "monthly") + " limits in this report.</td></tr>") +
-      rows.map((x) => "<tr><td>" + esc(x.name || x.key) + "</td><td>" + (x.period === "day" ? "busiest day, last 7" : "month, projected") + "</td><td class=n>" + fmt(x.used) + "</td><td class=n>" + fmt(x.limit) +
+      rows.map((x) => "<tr><td>" + esc(x.name || x.key) + "</td><td>" + measuredAs(x.period) + "</td><td class=n>" + fmt(x.used) + "</td><td class=n>" + fmt(x.limit) +
         "</td><td class=n>" + fmt(100 * x.share, 1) + ' %</td><td class="lvl-' + esc(x.level) + '">' + esc(x.level) + "</td></tr>").join("");
     el("notes").innerHTML = (s.notes || []).map((n) => '<li class="lvl-' + esc(n.level) + '">' + esc(n.text) + "</li>").join("");
     el("report").textContent = rep.markdown || "";
@@ -578,11 +588,11 @@ function main() {
     for (const b of v.blocks) {
       out.push("### " + b.name, "");
       out.push(mdTable([v.per === "day" ? "Day" : "Month", "Used", "Share"], b.bars.slice().reverse().filter((x) => x.used !== undefined).map((x) => [x.key, fmt(x.used), x.share === null ? "" : fmt(100 * x.share) + " %"])), "");
-      if (b.pace) out.push("This month so far " + fmt(b.pace.soFar) + "; at the pace of the last 7 days about " + fmt(b.pace.projected) + " at the month's end.", "");
+      if (b.pace) out.push((b.pace.month.length > 7 ? "This billing period (" + b.pace.month + ") so far " : "This month so far ") + fmt(b.pace.soFar) + "; at the pace of the last 7 days about " + fmt(b.pace.projected) + " at its end.", "");
     }
     if (v.latest) {
       out.push("## Latest budget check (" + v.latest.day + ", " + clock(v.latest.time) + ", " + v.latest.level + ")", "");
-      out.push(mdTable(["Service", "Measured as", "Used", "Limit", "Share", "Level"], v.latest.rows.map((x) => [x.name || x.key, x.period === "day" ? "busiest day, last 7" : "month, projected", fmt(x.used), fmt(x.limit), fmt(100 * x.share, 1) + " %", x.level])), "");
+      out.push(mdTable(["Service", "Measured as", "Used", "Limit", "Share", "Level"], v.latest.rows.map((x) => [x.name || x.key, measuredAs(x.period), fmt(x.used), fmt(x.limit), fmt(100 * x.share, 1) + " %", x.level])), "");
       if (v.latest.notes.length) out.push(v.latest.notes.map((n) => "- " + n.level + ": " + n.text).join("\n"), "");
     }
     out.push("## Open-Meteo calls by group", "");
@@ -795,6 +805,7 @@ ${BODY}
 const __name = (f) => f;
 const LIMITS = ${JSON.stringify(LIMITS)};
 const RESETS = ${JSON.stringify(RESETS)};
+const PERIOD_START_DAY = ${JSON.stringify(PERIOD_START_DAY)};
 const CLUB_CATEGORIES = ${JSON.stringify(CLUB_CATEGORIES)};
 const LAKE_CATEGORIES = ${JSON.stringify(LAKE_CATEGORIES)};
 ${HELPERS.map(String).join("\n")}

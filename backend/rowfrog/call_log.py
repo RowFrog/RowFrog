@@ -487,6 +487,33 @@ def _finish(job: str, log: Log, client, now: datetime) -> dict | None:
     return post
 
 
+def recent_entries(base: Path | None, today: date, days: int = 8) -> list[dict]:
+    """The runs kept on the Pi (day files, and the month packs for days already packed) of the last `days` UTC days."""
+    if base is None:
+        return []
+    wanted = {(today - timedelta(days=i)).isoformat() for i in range(days)}
+    texts = []
+    for day in sorted(wanted):
+        path = base / f"{day}.jsonl"
+        if path.exists():
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
+    months = {d[:7] for d in wanted} - {today.isoformat()[:7]}
+    for month in sorted(months):
+        pack = archive_folder(base) / month[:4] / f"call-log-{month}.jsonl.gz"
+        if pack.exists():
+            texts.append(gzip.decompress(pack.read_bytes()).decode("utf-8", errors="replace"))
+    out = []
+    for text in texts:
+        for line in text.splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue  # a half last line
+            if isinstance(entry, dict) and str(entry.get("day", "")) in wanted:
+                out.append(entry)
+    return out
+
+
 def summary_lines(rows: list[dict]) -> list[dict]:
     """Adds rows of the same day, job, service, category and part (outbox resends may split them)."""
     out: dict[tuple, dict] = {}

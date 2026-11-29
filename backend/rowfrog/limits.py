@@ -27,6 +27,16 @@ LIMITS = {
     "cloudflare-r2-writes": {"month": 1_000_000},
     "cloudflare-r2-reads": {"month": 10_000_000},
 }
+# R2's free operations count per billing period, which for this account runs from the 10th
+# to the 10th (Cloudflare dashboard, R2 usage "November 10 - December 10", seen 29 Nov 2026).
+PERIOD_START_DAY = {"cloudflare-r2-writes": 10, "cloudflare-r2-reads": 10}
+# R2 storage: 10 GB free (as MB here, so the figures read well).
+R2_STORAGE_MB = 10_000
+
+# Limits over a sliding window (decision 0077): Open-Meteo publishes no reset time, so its
+# hour and day are also checked as any 60 minutes and any 24 hours, from the Pi's call log.
+WINDOWS = {"open-meteo": {"hour": (3600, 5_000), "24h": (86400, 10_000)}}
+WINDOW_TEXT = {"hour": "busiest 60 minutes", "24h": "busiest 24 hours"}
 # Reported only since 29 Nov 2026 (#684): left out until the first run reports units.
 OPTIONAL = {"copernicus-units"}
 WARN = 0.70
@@ -44,6 +54,7 @@ NAMES = {
     "cloudflare-d1-reads": "D1 rows read",
     "cloudflare-r2-writes": "R2 writes (class A)",
     "cloudflare-r2-reads": "R2 reads (class B)",
+    "cloudflare-r2-storage": "R2 storage (MB)",
 }
 
 
@@ -101,14 +112,91 @@ def check(rows: list[dict], today: date) -> list[Finding]:
                     f"{service}: growing by about {growth:,.0f} calls a day each day; {ALERT:.0%} of the daily limit in about {room / growth:,.0f} days.",
                 ))
         if "month" in limits:
-            month_days = calendar.monthrange(today.year, today.month)[1]
-            so_far = sum(v for d, v in totals.items() if d.year == today.year and d.month == today.month and d < today)
-            projected = so_far + avg * (month_days - today.day + 1)
+            first, end = month_period(today, PERIOD_START_DAY.get(service, 1))
+            so_far = sum(v for d, v in totals.items() if first <= d < today)
+            projected = so_far + avg * (end - today).days
             share = projected / limits["month"]
+            what = "this month" if first.day == 1 else f"this period ({first.isoformat()} to {(end - timedelta(days=1)).isoformat()})"
             findings.append(Finding(
                 service, _level(share),
-                f"{service}: this month projected {projected:,.0f} calls = {share:.0%} of {limits['month']:,} a month.",
+                f"{service}: {what} projected {projected:,.0f} calls = {share:.0%} of {limits['month']:,} a month.",
                 "month", projected, limits["month"],
+            ))
+    return findings
+
+
+def month_period(today: date, start_day: int = 1) -> tuple[date, date]:
+    """The monthly period that holds `today`: its first day and the day after its last."""
+    first = today.replace(day=start_day) if today.day >= start_day else _month_shift(today, -1).replace(day=start_day)
+    return first, _month_shift(first, 1)
+
+
+def _month_shift(d: date, n: int) -> date:
+    y, m = divmod(d.month - 1 + n, 12)
+    year, month = d.year + y, m + 1
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+
+
+def storage_finding(storage: dict | None) -> Finding | None:
+    """R2's stored size against its free 10 GB (None: not read)."""
+    if not storage:
+        return None
+    mb = storage["bytes"] / 1_000_000
+    share = mb / R2_STORAGE_MB
+    return Finding(
+        "cloudflare-r2-storage", _level(share),
+        f"cloudflare-r2-storage: {mb:,.1f} MB in {storage['objects']:,} files on {storage['day']} = {share:.0%} of {R2_STORAGE_MB / 1000:,.0f} GB.",
+        "month", mb, R2_STORAGE_MB,
+    )
+
+
+def run_calls(entries: list[dict], service: str) -> list[tuple[datetime, datetime, float]]:
+    """(start, end, calls) of each run in the Pi's call-log entries (call_log day files) with calls to `service`.
+    A run without its start (before decision 0074) counts as starting when it ended."""
+    out = []
+    for e in entries:
+        calls = sum(float(l.get("calls") or 0) for l in e.get("lines") or [] if l.get("service") == service)
+        if calls <= 0:
+            continue
+        try:
+            end = datetime.fromisoformat(str(e["time"]).replace("Z", "+00:00"))
+            start = datetime.fromisoformat(str((e.get("info") or {}).get("start") or e["time"]).replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        out.append((min(start, end), end, calls))
+    return sorted(out)
+
+
+def busiest_window(runs: list[tuple[datetime, datetime, float]], seconds: int) -> tuple[float, datetime | None]:
+    """The most calls in any `seconds` long window, and where it starts. A run counts whole in every
+    window it touches (its calls are not known by the minute), so this is never too low."""
+    best, at = 0.0, None
+    span = timedelta(seconds=seconds)
+    # Sliding a window later only adds runs until one drops out at its end: so the busiest
+    # window starts where some run ends.
+    for _, end, _ in runs:
+        total = sum(c for s, e, c in runs if s < end + span and e >= end)
+        if total > best:
+            best, at = total, end
+    return best, at
+
+
+def window_check(entries: list[dict], now: datetime, days: int = 7) -> list[Finding]:
+    """Each sliding-window limit against the runs of the last `days` days."""
+    findings = []
+    since = now - timedelta(days=days)
+    for service, windows in WINDOWS.items():
+        runs = [r for r in run_calls(entries, service) if r[1] >= since]
+        if not runs:
+            continue
+        for period, (seconds, limit) in windows.items():
+            used, at = busiest_window(runs, seconds)
+            share = used / limit
+            when = at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if at else ""
+            findings.append(Finding(
+                service, _level(share),
+                f"{service}: {WINDOW_TEXT[period]} of the last {days} days {used:,.0f} calls (window from {when}) = {share:.0%} of {limit:,}.",
+                period, used, limit,
             ))
     return findings
 
