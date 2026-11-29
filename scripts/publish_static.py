@@ -805,12 +805,16 @@ def satellite_ice(state: State, lake_ids: list[str], now: datetime) -> None:
 def water_log_archive() -> str | None:
     """Where the water log is copied once a day, off the Pi: WATER_LOG_ARCHIVE (an rclone
     destination), else the bucket PUBLISH_UPLOAD sends /v1 to, under archive/water-log
-    (outside /v1, so api.rowfrog.com does not serve it). None: no copy."""
+    (outside /v1, so api.rowfrog.com does not serve it). None: no copy.
+    The bucket target may end in "/v1" or "/v1/". The archive ends in "/": a target that ends
+    in a slash is a folder to rclone, so it does not first ask R2 whether it is a single file
+    (that asking answered 404 about 236 times a day for "v1"; owner, 29 Nov 2026)."""
     if os.environ.get("WATER_LOG_ARCHIVE"):
         return os.environ["WATER_LOG_ARCHIVE"]
     for word in shlex.split(os.environ.get("PUBLISH_UPLOAD", "")):
-        if word.endswith("/v1") and ":" in word:
-            return word[: -len("/v1")] + "/archive/water-log"
+        bucket = word.removesuffix("/")
+        if bucket.endswith("/v1") and ":" in bucket:
+            return bucket[: -len("/v1")] + "/archive/water-log/"
     return None
 
 
@@ -1364,7 +1368,7 @@ class Uploader:
     """Puts each changed file online while the run goes on, instead of all at the end.
 
     PUBLISH_UPLOAD is a command with `{files}` in it, for example on the Raspberry Pi
-        rclone copy ~/site/v1 r2:rowfrog-api/v1 --files-from-raw {files} --no-check-dest
+        rclone copy ~/site/v1 r2:rowfrog-api/v1/ --files-from-raw {files} --no-check-dest
     Every few seconds the files written since the last time are listed (one path per
     line, relative to the output folder) in a temporary file, and the command is run
     with that file's path for `{files}`. One file is one upload either way, so this

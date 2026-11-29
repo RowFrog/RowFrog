@@ -88,12 +88,12 @@ fi
 echo "Clubs: $CLUBS"
 # Each file goes online a few seconds after it is written (PUBLISH_UPLOAD); the early
 # copy of all club files (PUBLISH_CLUBS_DONE) is no longer set (Pi speed-up #4, Nov 2026).
-export PUBLISH_UPLOAD="rclone copy $SITE/v1 r2:$BUCKET/v1 --files-from-raw {files} --no-check-dest --transfers 8 --stats 0 --log-level NOTICE"
+export PUBLISH_UPLOAD="rclone copy $SITE/v1 r2:$BUCKET/v1/ --files-from-raw {files} --no-check-dest --transfers 8 --stats 0 --log-level NOTICE"
 cd "$REPO"
 "$VENV/bin/python" scripts/publish_static.py "$SITE/v1" --clubs "$CLUBS" --state "$STATE/publish.pickle"
 
 # 4. Upload. Only files whose checksum differs are sent; files gone from the
 #    Pi are deleted from the bucket, so the bucket always matches ~/site/v1.
-rclone sync "$SITE/v1" "r2:$BUCKET/v1" --checksum --fast-list --transfers 8 --stats 0 --log-level NOTICE
+rclone sync "$SITE/v1" "r2:$BUCKET/v1/" --checksum --fast-list --transfers 8 --stats 0 --log-level NOTICE
 git -C "$REPO" rev-parse HEAD > "$STATE/good.commit"
 echo "Published $(date -u +%Y-%m-%dT%H:%MZ)"
