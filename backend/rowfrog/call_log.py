@@ -187,6 +187,14 @@ class Log:
             return [{"service": s, "category": c, "part": p, **line.body()}
                     for (s, c, p), line in sorted(self.lines.items())]
 
+    def calls_by_service(self) -> dict[str, float]:
+        with self.lock:
+            out: dict[str, float] = {}
+            for (s, _c, _p), line in self.lines.items():
+                if line.calls:
+                    out[s] = out.get(s, 0.0) + line.calls
+        return {s: round(v, 2) for s, v in sorted(out.items())}
+
     def failures(self) -> list[dict]:
         """Failed requests by service and category (parts added), with their reasons, most first."""
         with self.lock:
@@ -337,7 +345,8 @@ def info_for(log: Log, now: datetime) -> dict:
         "seconds": max(0, round((now - started).total_seconds())),
         "status": _INFO.get("status", "unknown"),
         "net": services_state(now),
-        "summary": _INFO.get("summary", {}),
+        # The run's calls by service (Open-Meteo's own count), for the busiest hour on the Costs page.
+        "summary": {**_INFO.get("summary", {}), "calls": log.calls_by_service()},
         "failures": log.failures(),
     }
 

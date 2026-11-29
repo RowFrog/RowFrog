@@ -43,9 +43,10 @@
 // such requests made 37 clubs "used" instead of about 10.
 
 import { costs, isCostsPath, runRow, withSummary } from "./costs.js";
+import { DETAIL_DAYS, monthTotals } from "./retention.js";
 
 const COUNTED = /^\/v1\/(clubs|lakes)\/([a-z0-9][a-z0-9-]{0,79})\/(forecast|view)$/;
-const KEEP_DAYS = 120;
+const KEEP_DAYS = 120; // how far back a job may still send lines (the Pi's outbox) and runs are kept
 
 export default {
   async fetch(request, env, ctx) {
@@ -66,14 +67,15 @@ export default {
   },
 
   async scheduled(event, env) {
-    const oldest = day(-KEEP_DAYS);
+    const oldest = day(-KEEP_DAYS), detail = day(-DETAIL_DAYS);
     await env.DB.batch([
-      env.DB.prepare("DELETE FROM hits WHERE day < ?").bind(oldest),
-      env.DB.prepare("DELETE FROM budget WHERE day < ?").bind(oldest),
-      env.DB.prepare("DELETE FROM calls WHERE day < ?").bind(oldest),
+      ...monthTotals(env),
+      env.DB.prepare("DELETE FROM hits WHERE day < ?").bind(detail),
+      env.DB.prepare("DELETE FROM budget WHERE day < ?").bind(detail),
+      env.DB.prepare("DELETE FROM calls WHERE day < ?").bind(detail),
+      env.DB.prepare("DELETE FROM reports WHERE day < ?").bind(detail),
       env.DB.prepare("DELETE FROM runs WHERE day < ?").bind(oldest),
       env.DB.prepare("DELETE FROM call_runs WHERE day < ?").bind(oldest),
-      env.DB.prepare("DELETE FROM reports WHERE day < ?").bind(oldest),
     ]);
   },
 };

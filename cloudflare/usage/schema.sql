@@ -69,3 +69,21 @@ CREATE TABLE IF NOT EXISTS runs (
   failures TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS runs_day ON runs (day);
+
+-- Monthly totals of the call lines (decision 0075), kept for good: the nightly job adds up the
+-- current and the previous month from calls, so they stay after the day lines are deleted
+-- (25 months). points: the most on one day; calls/requests/failed/offline: summed.
+CREATE TABLE IF NOT EXISTS call_months (
+  month TEXT NOT NULL,       -- YYYY-MM (UTC)
+  job TEXT NOT NULL,
+  service TEXT NOT NULL,
+  category TEXT NOT NULL,
+  part TEXT NOT NULL,
+  requests INTEGER NOT NULL,
+  failed INTEGER NOT NULL,
+  offline INTEGER NOT NULL,
+  points INTEGER NOT NULL,
+  calls REAL NOT NULL,
+  days INTEGER NOT NULL,     -- days with lines
+  PRIMARY KEY (month, job, service, category, part)
+);

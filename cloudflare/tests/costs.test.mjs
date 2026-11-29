@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import worker from "../usage/src/index.js";
-import { resetAccessKeys } from "../usage/src/costs.js";
+import { period, resetAccessKeys } from "../usage/src/costs.js";
 import { FakeD1, fakeCtx, fakeFetch } from "./fakes.mjs";
 
 const SCHEMA = fileURLToPath(new URL("../usage/schema.sql", import.meta.url));
@@ -51,11 +51,13 @@ test("with a valid Access token the page and its data are served", async () => {
   assert.match(page.headers.get("content-type"), /text\/html/);
   assert.match(await page.text(), /what the calls cost/);
   const data = await (await get("/costs/data?days=7", auth)).json();
-  assert.equal(data.days, 7);
-  assert.equal(data.calls.length, 1);
-  assert.equal(data.calls[0].category, "club-48h");
+  assert.equal(data.to, today());
+  assert.equal(data.grain, "day");
+  assert.equal(data.lines.length, 1);
+  assert.equal(data.lines[0].category, "club-48h");
   assert.deepEqual(data.budget, [{ day: today(), service: "open-meteo", job: "publish", calls: 56 }]);
-  assert.deepEqual(data.reports, [{ day: today(), kind: "budget", time: "2026-11-29T06:10:25Z", summary: { level: "ok", services: [] }, markdown: "# Usage limits" }]);
+  assert.deepEqual(data.reports, [{ day: today(), kind: "budget", time: "2026-11-29T06:10:25Z", summary: { level: "ok", services: [] } }]);
+  assert.deepEqual(data.report_latest, { day: today(), kind: "budget", time: "2026-11-29T06:10:25Z", summary: { level: "ok", services: [] }, markdown: "# Usage limits" });
   assert.deepEqual(data.runs, [{ run: "publish-1", day: today(), job: "publish", start: "2026-11-29T09:30:00Z", seconds: 76, status: "ok", net: "ok", summary: { views: 4 }, failures: [] }]);
   assert.equal(data.run_days, 7);
   assert.deepEqual(env.DB.rows("SELECT * FROM hits"), []); // never counted as use
@@ -83,4 +85,27 @@ test("without, or with a wrong, Access token nothing is served", async () => {
 test("until Access is set up the page does not exist", async () => {
   delete env.ACCESS_AUD;
   assert.equal((await get("/costs", { "cf-access-jwt-assertion": await token() })).status, 404);
+});
+
+test("a period over 93 days gets its lines per month; months without day lines come from the monthly totals", async () => {
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  env.DB.db.exec(`INSERT INTO calls VALUES ('${day(1)}', 'publish', 'open-meteo', 'club-48h', 'used', 4, 0, 0, 40, 56, 'cape'),
+                    ('${day(2)}', 'publish', 'open-meteo', 'club-48h', 'used', 2, 1, 0, 60, 30, 'cape');
+                  INSERT INTO call_months VALUES ('2020-01', 'publish', 'dwd', 'radar', 'all', 9, 0, 0, 0, 0, 31)`);
+  const auth = { "cf-access-jwt-assertion": await token() };
+  const data = await (await get(`/costs/data?from=2020-01-01&to=${today()}`, auth)).json();
+  assert.equal(data.grain, "month");
+  const om = data.lines.filter((r) => r.service === "open-meteo");
+  const months = [...new Set([day(1), day(2)].map((d) => d.slice(0, 7)))];
+  assert.equal(om.reduce((s, r) => s + r.calls, 0), 86);
+  assert.deepEqual(om.map((r) => r.day).sort(), months.sort());
+  assert.deepEqual(data.lines.filter((r) => r.service === "dwd").map((r) => [r.day, r.requests]), [["2020-01", 9]]);
+});
+
+test("the period: from/to, or the last days, never reversed", () => {
+  const u = (q) => new URL("https://api.rowfrog.com/costs/data?" + q);
+  assert.deepEqual(period(u("from=2026-11-01&to=2026-11-29"), "2026-11-29"), { from: "2026-11-01", to: "2026-11-29" });
+  assert.deepEqual(period(u("from=2026-11-29&to=2026-11-01"), "2026-11-29"), { from: "2026-11-01", to: "2026-11-29" });
+  assert.deepEqual(period(u("days=7"), "2026-11-29"), { from: "2026-11-23", to: "2026-11-29" });
+  assert.deepEqual(period(u("from=junk"), "2026-11-29"), { from: "2026-10-26", to: "2026-11-29" });
 });

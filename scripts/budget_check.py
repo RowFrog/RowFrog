@@ -58,6 +58,10 @@ def main() -> int:
             usage.report_lines(post)
     out.write_text(text + "\n", encoding="utf-8")
     summary_data = limits.summary(findings, now)
+    # Each limited service's figures per day (last 35 days), for the Costs page's "Limits over time":
+    # Cloudflare's come only from here (decision 0075).
+    if rows is not None:
+        summary_data["daily"] = limits.daily(rows + (cloudflare or []) + (r2 or []))
     write_json(out.with_suffix(".json"), summary_data)
     # The same report for the Costs page (api.rowfrog.com/costs): limits next to the calls, kept 120 days.
     if rows is not None:

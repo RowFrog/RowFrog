@@ -324,7 +324,7 @@ def test_a_run_sends_its_info_with_failures_and_reasons(net, tmp_path):
     post = call_log.finish(now=NOW)
     info = post["info"]
     assert info["status"] == "ok" and info["net"] == "partial"
-    assert info["summary"] == {"clubs": {"fresh": 5, "kept": 1, "none": 0}, "views": 4}
+    assert info["summary"] == {"clubs": {"fresh": 5, "kept": 1, "none": 0}, "views": 4, "calls": {}}
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", info["start"]) and info["seconds"] >= 0
     assert [(f["service"], f["failed"], f["reasons"]) for f in info["failures"]] == [
         ("dwd", 2, {"http-503": 2}), ("gkd", 1, {"timeout": 1})]
