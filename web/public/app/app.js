@@ -224,7 +224,7 @@ function bottomBar(currentId) {
   const clubs = store.clubs;
   if (sideShown()) return `<nav class="bottom"></nav>`;
   const dots = `<span class="glass piece dots">${clubs.map((c, i) => `<a href="#/club/${encodeURIComponent(c.id)}" class="${c.id === currentId ? "on" : ""}" aria-label="${h(c.shortName || c.name)}">${i === 0 ? icon("house") : "<span></span>"}</a>`).join("")}</span>`;
-  if (sideList.matches) return `<nav class="bottom"><span class="bar-side"></span>${dots}<span class="bar-side end"></span></nav>`;
+  if (topButtons()) return `<nav class="bottom"><span class="bar-side"></span>${dots}<span class="bar-side end"></span></nav>`;
   return `<nav class="bottom">
     <span class="bar-side"><a href="#/settings" class="glass piece round tool" aria-label="${h(t("Settings"))}">${icon("settings")}</a>${boatButton()}${boatsElsewhereTip()}</span>
     ${dots}
@@ -251,16 +251,16 @@ const boatsElsewhereTip = () => (store.boats.some((b) => !isKept(b)) ? tip("boat
  * before on wide windows). Narrow windows have none: their cog and boat sit in the bottom bar.
  */
 function pageButtons(side, boatsTip = false) {
-  if (!sideList.matches) return "";
+  if (!topButtons()) return "";
   if (side === "right") return `<span class="head-side end">${boatButton()}${boatsTip ? boatsElsewhereTip() : ""}</span>`;
   return `<span class="head-side">
-    ${sideHidden ? `<button class="glass round tool ${slideIn ? "slide-in" : ""}" data-show-list aria-label="${h(t("Show the club list"))}">${icon("panel-left")}</button>` : ""}
+    ${sideHidden || !sideList.matches ? `<button class="glass round tool ${slideIn ? "slide-in" : ""}" data-show-list aria-label="${h(t("Show the club list"))}">${icon("panel-left")}</button>` : ""}
     <a href="#/settings" class="glass round tool" aria-label="${h(t("Settings"))}">${icon("settings")}</a>
   </span>`;
 }
 
 /** What each side of the big and small title keeps free for these buttons (PageTopButtons.sideRoom). */
-const sideRoom = () => (!sideList.matches ? 0 : sideHidden ? 104 : 56);
+const sideRoom = () => (!topButtons() ? 0 : sideHidden || !sideList.matches ? 104 : 56);
 
 /** The boat button's symbol: the class in a small frame, dashed for the two groups, in the accent colour for an own boat (BoatClassTag). */
 function boatClassTag(boat) {
@@ -713,15 +713,17 @@ async function renderClub(id, fresh = false) {
     if (shown !== clubRenders) return;
     if (old && !forecasts.get(id)?.value) forecasts.set(id, { ...loadable.loaded(old.forecast, old.at), loading: true });
   }
-  const side = sideShown();
+  const side = sideShown() || overShown();
   root.innerHTML = `<div class="split">
-      ${side ? `<aside class="side">${sideListHtml(id)}</aside>` : ""}
+      ${overShown() ? `<div class="side-scrim" aria-hidden="true"></div>` : ""}
+      ${side ? `<aside class="side ${overShown() ? "over" : ""}">${sideListHtml(id)}</aside>` : ""}
       <main class="page club">
         ${clubHeader(club, name, isHome, null, false, null, true)}
         ${loadingCards(id)}
       </main>
     </div>${bottomBar(id)}`;
   if (side) wireSideList(id);
+  root.querySelector(".side-scrim")?.addEventListener("click", () => slideList(true));
   wireBottomBar(null);
   wireSwipe(id);
   wireLaunchOpen(club);
@@ -892,14 +894,49 @@ function showRadar(club, forecast, hour) {
 
 /** The list beside the club page from this size on (RootView's side list). */
 const sideList = matchMedia("(min-width: 860px) and (min-height: 560px)");
+/**
+ * An iPad upright and windows like it (PageChrome.pad): too narrow for the list beside the page, but no phone.
+ * The page's buttons sit at the top as with the list beside it (sidebar button and cog on the left, boat on the
+ * right), the bottom keeps only the page dots, and the list slides in over the page (weekly comparison, 13, 22 and
+ * 29 Nov 2026: the upright iPad website kept the phone's bottom buttons). A phone on its side stays a phone.
+ */
+const padUpright = matchMedia("(min-width: 701px) and (min-height: 560px)");
+/** Buttons at the top of the page: the list beside it, or an iPad upright (PageChrome.pad or .wide). */
+const topButtons = () => sideList.matches || padUpright.matches;
+/** The room the clock takes at the top of a Home Screen app (env(safe-area-inset-top) through --safe-top), in px. */
+function safeTop() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;visibility:hidden;height:var(--safe-top)";
+  document.body.append(probe);
+  const px = probe.offsetHeight;
+  probe.remove();
+  return px;
+}
+/** An iPad upright with its list slid in over the page (RootView.showingSideOverlay). */
+let sideOver = false;
+const overShown = () => !sideList.matches && padUpright.matches && sideOver;
 /** The list beside the page slid away with the sidebar button, as in Weather; for this visit only. */
 let sideHidden = false;
 /** The sidebar button slides in once, right after the list slid away, and the cog moves over. */
 let slideIn = false;
 const sideShown = () => sideList.matches && !sideHidden;
 
-/** Slides the list beside the page away or back (RootView.slide, 0.3 s). */
+/** Slides the list beside the page away or back (RootView.slide, 0.3 s); upright, in over the page and out again. */
 function slideList(hide) {
+  if (!sideList.matches) {
+    sideOver = !hide;
+    const side = root.querySelector("aside.side.over");
+    const done = () => route(false);
+    if (!hide || !side || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      done();
+      if (!hide) root.querySelector("aside.side.over")?.classList.add("slide-in");
+      return;
+    }
+    side.classList.add("sliding-out");
+    root.querySelector(".side-scrim")?.classList.add("sliding-out");
+    setTimeout(done, 300);
+    return;
+  }
   const split = root.querySelector(".split");
   const done = () => {
     sideHidden = hide;
@@ -919,6 +956,7 @@ const onClubPage = () => location.hash === "" || location.hash === "#" || locati
 // Not while the safety notice or the tour is up: drawn again, they would lose a tick or a search typed into them.
 const pastStart = () => firstStart() === "open" && location.hash !== "#/tour";
 sideList.addEventListener("change", () => onClubPage() && pastStart() && route(false));
+padUpright.addEventListener("change", () => (sideOver = false, onClubPage() && pastStart() && route(false)));
 
 /** From this page width, padding included and counted as if the list were shown, the cards go into two columns (LocationPageView.twoColumnWidth). */
 const TWO_COLUMNS = 600;
@@ -1245,12 +1283,15 @@ function updateTopBar() {
   // Wide windows: the page's buttons stay level with the buttons at the top of the list beside it, at rest and
   // while scrolling (owner, 12 Nov 2026); the small bar is centred on the same line.
   // Only beside the list: the list page itself keeps its big title and the small one only once scrolled.
-  const wide = sideList.matches && Boolean(bar) && !root.querySelector(".list-page");
+  const wide = topButtons() && Boolean(bar) && !root.querySelector(".list-page");
   body.classList.toggle("wide-bar", wide);
   if (wide) {
-    const tool = root.querySelector(".side-head > .round");
+    // The list over the page (iPad upright) does not move the line: it is where the list puts its buttons anyway.
+    const tool = root.querySelector("aside.side:not(.over) .side-head > .round");
     const rect = tool?.getBoundingClientRect();
-    const mid = rect?.height ? rect.top + rect.height / 2 : Math.max(0, split?.getBoundingClientRect().top ?? 0) + 34;
+    // Without the list beside the page (slid away, or an iPad upright): where the list puts its buttons, below the
+    // clock in a Home Screen app (the list's 12 px and half a 44 px button, PageTopButtons.midY).
+    const mid = rect?.height ? rect.top + rect.height / 2 : Math.max(0, split?.getBoundingClientRect().top ?? 0) + safeTop() + 34;
     body.style.setProperty("--head-mid", `${Math.max(22, mid)}px`);
     // The page starts 10 px below the line of buttons, so the header's top is level with the list's search field
     // and nothing sits under the buttons at rest, however long the name (PageTopButtons.gapBelow, owner's iPad
@@ -3371,6 +3412,8 @@ function moveTo(hash, motion) {
   location.hash = hash;
 }
 window.addEventListener("hashchange", () => {
+  // A club picked in the list over the page (iPad upright) opens with the list gone, as in the app.
+  sideOver = false;
   const motion = pageMotion;
   pageMotion = null;
   if (!motion || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return route();
