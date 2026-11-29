@@ -625,6 +625,27 @@ for (const [name, hash, then] of [["the club page", "", null], ["the list", "#/l
   });
 }
 
+// An iPad upright (PageChrome.pad): the buttons at the top as with the list beside the page, only the dots at the
+// bottom, and the list slides in over the page (weekly comparison, 29 Nov 2026). A phone on its side stays a phone.
+test("iPad upright: buttons at the top, the dots alone at the bottom, the list over the page; a phone on its side keeps its bar", async () => {
+  const { page, errors, context } = await open(visitor(), { width: 820, height: 1180 });
+  await page.goto(`${base}/app/#/club/${club.id}`);
+  await page.locator(".club-head h1").waitFor({ timeout: 20000 });
+  const labels = (selector) => page.locator(selector).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  assert.deepEqual(await labels(".top-title .head-side > *"), ["Show the club list", "Settings", "For small boats"]);
+  assert.deepEqual(await labels("nav.bottom a, nav.bottom button"), [club.shortName]);
+  assert.equal(await page.locator("aside.side").count(), 0, "no list beside the page");
+  await page.locator(".top-title [data-show-list]").click();
+  await page.locator("aside.side.over .row").first().waitFor({ timeout: 5000 });
+  await page.locator(".side-scrim").click({ position: { x: 700, y: 600 } });
+  await page.waitForFunction(() => !document.querySelector("aside.side.over"), null, { timeout: 5000 });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => document.querySelectorAll("nav.bottom .tool").length === 3, null, { timeout: 5000 });
+  assert.equal(await page.locator(".top-title .head-side > *").count(), 0, "no top buttons on a phone on its side");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("wide windows: the page starts 10 px below the line of top buttons, level with the list's search field, the big name full width (PageTopButtons.gapBelow)", async () => {
   const { page, errors, context } = await open(visitor(), { width: 1194, height: 834 });
   await page.goto(`${base}/app/#/club/${club.id}`);
