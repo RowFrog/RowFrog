@@ -52,7 +52,9 @@ struct LaunchPointSheet: View {
                 ScrollView {
                     LaunchPointDetails(club: club, mapHeight: map, mapMaxHeight: map, startsLive: true)
                         .padding()
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: { height in
                             let rest = height - map
                             if abs(rest - restHeight) > 1 { restHeight = rest }
                         }
@@ -150,7 +152,9 @@ struct LaunchPointDetails: View {
                 if live {
                     liveMap
                 } else {
-                    Button { live = true } label: {
+                    Button {
+                        live = true
+                    } label: {
                         LaunchPointSnapshot(coordinate: coordinate, region: home, symbol: LocationStore.markSymbol(for: club.id))
                     }
                     .buttonStyle(.plain)
@@ -168,7 +172,9 @@ struct LaunchPointDetails: View {
             if mapApp == .apple, let name = place?.name {
                 // Apple's own place card (photos, opening hours, website) in the app,
                 // so the club reads the same as in the Maps app (owner's option A).
-                Button { placeCard = place } label: {
+                Button {
+                    placeCard = place
+                } label: {
                     Label(tr("In Apple Maps as \u{201C}%@\u{201D}", name), systemImage: "checkmark.seal")
                 }
                 .font(.caption)
@@ -224,19 +230,24 @@ struct LaunchPointDetails: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Button(club.hasLaunchPoint ? tr("Suggest a better launch point") : tr("Suggest the launch point"),
-                       systemImage: ClubMarks.launchSymbol) {
+                Button(
+                    club.hasLaunchPoint ? tr("Suggest a better launch point") : tr("Suggest the launch point"),
+                    systemImage: ClubMarks.launchSymbol
+                ) {
                     SuggestLaunchPointTip().invalidate(reason: .actionPerformed)
                     suggesting = true
                 }
-                    .font(.caption.weight(.semibold))
-                    // Only in the Location sheet (the live map), not in the page's card.
-                    .modifier(SuggestLaunchPointTipAnchor(shown: tourSeen && startsLive))
-                    .sheet(isPresented: $suggesting, onDismiss: {
+                .font(.caption.weight(.semibold))
+                // Only in the Location sheet (the live map), not in the page's card.
+                .modifier(SuggestLaunchPointTipAnchor(shown: tourSeen && startsLive))
+                .sheet(
+                    isPresented: $suggesting,
+                    onDismiss: {
                         suggested = LaunchPointSuggestion.wasSent(forID: club.id)
-                    }) {
-                        SuggestLaunchPointView(club: club)
                     }
+                ) {
+                    SuggestLaunchPointView(club: club)
+                }
             }
         }
     }
@@ -251,17 +262,21 @@ struct LaunchPointDetails: View {
                 Label(tr("The forecast, waves and warnings are for the club's launch point."), systemImage: ClubMarks.launchSymbol)
             }
         } else {
-            Label(club.source == "drv"
-                  ? tr("No launch point set yet: the forecast, waves and warnings are for the club's address.")
-                  : tr("No launch point set yet: the forecast, waves and warnings are for the club's place on OpenStreetMap."),
-                  systemImage: "mappin.slash")
-                .foregroundStyle(.orange)
+            Label(
+                club.source == "drv"
+                    ? tr("No launch point set yet: the forecast, waves and warnings are for the club's address.")
+                    : tr("No launch point set yet: the forecast, waves and warnings are for the club's place on OpenStreetMap."),
+                systemImage: "mappin.slash"
+            )
+            .foregroundStyle(.orange)
         }
     }
 
     /// Whether the two pins are far enough apart on screen to show both (`ClubMarks`).
-    static func shouldSplit(_ clubhouse: CLLocationCoordinate2D, from launch: CLLocationCoordinate2D,
-                            span: MKCoordinateSpan, size: CGSize, now: Bool) -> Bool {
+    static func shouldSplit(
+        _ clubhouse: CLLocationCoordinate2D, from launch: CLLocationCoordinate2D,
+        span: MKCoordinateSpan, size: CGSize, now: Bool
+    ) -> Bool {
         guard size.width > 0, size.height > 0, span.latitudeDelta > 0, span.longitudeDelta > 0 else { return false }
         let dx: Double = (clubhouse.longitude - launch.longitude) / span.longitudeDelta * Double(size.width)
         let dy: Double = (clubhouse.latitude - launch.latitude) / span.latitudeDelta * Double(size.height)
@@ -282,7 +297,11 @@ struct LaunchPointDetails: View {
         }
         .mapStyle(imagery ? .imagery(elevation: .flat) : .standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass() }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { mapSize = $0 }
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: {
+            mapSize = $0
+        }
         .onChange(of: clubhouse?.latitude) { updateSplit() }
         .onChange(of: mapSize) { updateSplit() }
         // One handler only: a second onMapCameraChange on the same map replaces the first.
@@ -302,7 +321,9 @@ struct LaunchPointDetails: View {
         }
         .overlay(alignment: .topLeading) {
             if moved {
-                Button { reset(animated: true) } label: {
+                Button {
+                    reset(animated: true)
+                } label: {
                     Image(systemName: "scope")
                         .font(.footnote.weight(.semibold))
                         .padding(8)
@@ -315,7 +336,9 @@ struct LaunchPointDetails: View {
         }
         // Map or Apple's satellite pictures, as in the lake map; remembered.
         .overlay(alignment: .topTrailing) {
-            Button { imagery.toggle() } label: {
+            Button {
+                imagery.toggle()
+            } label: {
                 Image(systemName: imagery ? "map" : "globe.europe.africa")
                     .font(.footnote.weight(.semibold))
                     .padding(8)
@@ -326,7 +349,10 @@ struct LaunchPointDetails: View {
             .padding(8)
             .accessibilityLabel(imagery ? tr("Show the map") : tr("Show satellite pictures"))
         }
-        .onAppear { reset(animated: false); updateSplit() }
+        .onAppear {
+            reset(animated: false)
+            updateSplit()
+        }
         .onChange(of: club.id) { reset(animated: false) }
         // A taller map (the sheet pulled up) keeps MapKit's scale; refit it to the
         // launch point unless the user had moved it.
@@ -430,7 +456,9 @@ struct LaunchPointSnapshot: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let key = "\(coordinate.latitude),\(coordinate.longitude),\(region.span.latitudeDelta),\(Int(geometry.size.width)),\(Int(geometry.size.height)),\(colorScheme == .dark)" as NSString
+            let key =
+                "\(coordinate.latitude),\(coordinate.longitude),\(region.span.latitudeDelta),\(Int(geometry.size.width)),\(Int(geometry.size.height)),\(colorScheme == .dark)"
+                as NSString
             ZStack {
                 // Only the picture taken for this key: never a light map on a dark page (LakeMiniMap.loadBase).
                 if let image, image.key == key {

@@ -146,12 +146,14 @@ struct LocationPageView: View {
             .init(tip: .conditions, shows: showConditionsTip, placed: conditions),
             .init(tip: .hourView, shows: showHourViewTip, placed: cards.contains(.hourly)),
             // The card stays empty until its picture is there, and the tip sits inside it.
-            .init(tip: .satellite, shows: showSatelliteTip,
-                  placed: cards.contains(.satellite) && SatellitePictureStore.shared.pictures[satelliteID(forecast)] != nil),
+            .init(
+                tip: .satellite, shows: showSatelliteTip,
+                placed: cards.contains(.satellite) && SatellitePictureStore.shared.pictures[satelliteID(forecast)] != nil),
             .init(tip: .rainRadar, shows: showRainRadarTip, placed: now != nil),
             .init(tip: .source, shows: showSourceTip, placed: forecast.forecastSource != nil),
-            .init(tip: .waterEstimate, shows: showWaterEstimateTip,
-                  placed: conditions && forecast.waterTemperature == nil && forecast.waterEstimate?.reading != nil),
+            .init(
+                tip: .waterEstimate, shows: showWaterEstimateTip,
+                placed: conditions && forecast.waterTemperature == nil && forecast.waterEstimate?.reading != nil),
         ]
     }
 
@@ -169,12 +171,17 @@ struct LocationPageView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         ClubPageHeader(club: club, lake: lake, isHome: isHome, forecasts: forecasts)
-                            .environment(\.bubbleTip, isCurrentPage && forecast.map { tipShows(.placeLine, $0) } == true
-                                ? BubbleTip(target: .place, tip: .placeLine) : nil)
+                            .environment(
+                                \.bubbleTip,
+                                isCurrentPage && forecast.map { tipShows(.placeLine, $0) } == true
+                                    ? BubbleTip(target: .place, tip: .placeLine) : nil
+                            )
                             // Cards under the clock: the top blurs, as iOS's own bars do.
                             .onGeometryChange(for: Bool.self) { [top = pageMargins.top] proxy in
                                 top > 0 && proxy.frame(in: .global).minY < top - 1
-                            } action: { PageScroll.shared.update(club.id, scrolled: $0) }
+                            } action: {
+                                PageScroll.shared.update(club.id, scrolled: $0)
+                            }
                         if let forecast, UserDefaults.standard.bool(forKey: DefaultsKey.tipDebug) {
                             Text(verbatim: tipDebugText(forecast)).font(.caption2.monospaced()).foregroundStyle(.white)
                                 .padding(4).background(.red)
@@ -190,11 +197,13 @@ struct LocationPageView: View {
                             let shownColumns = twoColumns ? min(columns, max(2, cards.count)) : 1
                             if let warnings = forecast.warnings, !warnings.checked || !warnings.localChecked || !warnings.current(at: .now).items.isEmpty {
                                 // Spans all columns, its blocks side by side (owner's option C, 22 Nov 2026).
-                                WarningsCard(warnings: warnings, lakeName: lake?.title, town: club.town,
-                                             checkedAt: warnings.checkedTime(forecastAt: forecast.generatedAt),
-                                             earlierCheck: warnings.isEarlierCheck(forecastAt: forecast.generatedAt),
-                                             columns: shownColumns)
-                                    .id("warnings")
+                                WarningsCard(
+                                    warnings: warnings, lakeName: lake?.title, town: club.town,
+                                    checkedAt: warnings.checkedTime(forecastAt: forecast.generatedAt),
+                                    earlierCheck: warnings.isEarlierCheck(forecastAt: forecast.generatedAt),
+                                    columns: shownColumns
+                                )
+                                .id("warnings")
                             }
                             Group {
                                 if twoColumns {
@@ -246,18 +255,22 @@ struct LocationPageView: View {
                 }
                 // No bar hides the cards under the clock and the small name: the scroll
                 // view blurs or fades them itself (owner's pick D, 19 Nov 2026).
-                .modifier(PageTopEdge(
-                    active: !PowerState.shared.lowPower,
-                    blurred: edgeBlurred,
-                    scrolled: PageScroll.shared.scrolled.contains(club.id),
-                    gone: PageScroll.shared.titleGone.contains(club.id)
-                        ? pageBarBottom : min(pageMargins.top, pageBarBottom)))
+                .modifier(
+                    PageTopEdge(
+                        active: !PowerState.shared.lowPower,
+                        blurred: edgeBlurred,
+                        scrolled: PageScroll.shared.scrolled.contains(club.id),
+                        gone: PageScroll.shared.titleGone.contains(club.id)
+                            ? pageBarBottom : min(pageMargins.top, pageBarBottom))
+                )
                 .overlay(alignment: .top) {
                     // Below the club's name when the top bar shows it.
                     if let forecast {
                         stickyHourlyHeader(forecast)
-                            .padding(.top, PageScroll.shared.titleGone.contains(club.id)
-                                     ? max(0, pageBarBottom - pageMargins.top) : 0)
+                            .padding(
+                                .top,
+                                PageScroll.shared.titleGone.contains(club.id)
+                                    ? max(0, pageBarBottom - pageMargins.top) : 0)
                     }
                 }
                 .environment(\.pageHeight, geometry.size.height)
@@ -376,7 +389,9 @@ struct LocationPageView: View {
     private func pageCard(_ card: PageCard, forecast: ClubForecast, now: ForecastHour, twoColumns: Bool) -> some View {
         drawnCard(card, forecast: forecast, now: now, twoColumns: twoColumns)
             // Into a plain store, not the view's state: scrolling redraws nothing.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CardSpots.space)) } action: { [cardSpots] in
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named(CardSpots.space))
+            } action: { [cardSpots] in
                 cardSpots.frames[card] = $0
             }
             // Set again outside that modifier, so the columns surely read them (BalancedColumns).
@@ -396,7 +411,11 @@ struct LocationPageView: View {
                 .accessibilityHidden(true)
         } else if card.isMap {
             fullCard(card, forecast: forecast, now: now, twoColumns: twoColumns)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mapHeights[card] = $0 }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    mapHeights[card] = $0
+                }
         } else {
             fullCard(card, forecast: forecast, now: now, twoColumns: twoColumns)
         }
@@ -415,9 +434,12 @@ struct LocationPageView: View {
         case .lakeView:
             if lake?.hasOutline != false {
                 VStack(spacing: 16) {
-                    LakeViewCard(lakeID: forecast.lakeId, clubID: club.id, waterC: forecast.waterTemperature?.celsius ?? forecast.estimatedWaterC, water: lake?.water ?? .lake,
-                                 currentMs: forecast.river?.now?.speedMs, daylight: forecast.daylight)
-                        .environment(\.cardTip, tipShows(.lakeView, forecast) ? AnyView(TintedTipView(lakeViewTip)) : nil)
+                    LakeViewCard(
+                        lakeID: forecast.lakeId, clubID: club.id, waterC: forecast.waterTemperature?.celsius ?? forecast.estimatedWaterC,
+                        water: lake?.water ?? .lake,
+                        currentMs: forecast.river?.now?.speedMs, daylight: forecast.daylight
+                    )
+                    .environment(\.cardTip, tipShows(.lakeView, forecast) ? AnyView(TintedTipView(lakeViewTip)) : nil)
                 }
                 .id("lakeview")
                 .layoutValue(key: ColumnFiller.self, value: true)
@@ -427,15 +449,19 @@ struct LocationPageView: View {
             VStack(spacing: 16) {
                 // In two columns the table shows 24 hours until opened (ColumnFill.fold).
                 let folds = twoColumns && AppSettings.shared.activeColumnFill == .fold
-                HourlyCard(forecast: forecast, club: club, lake: lake, stale: forecast.isStale(),
-                           folds: folds, foldsNights: AppSettings.shared.activeNightHours == .fold, open: $hourlyOpen)
-                    .environment(\.cardTip, tipShows(.hourly, forecast) ? AnyView(TintedTipView(hourlyTip).modifier(StickyLeadIn(sticky: sticky))) : nil)
-                    .environment(\.bubbleTip, isCurrentPage && tipShows(.hourView, forecast) ? BubbleTip(target: .hours, tip: .hourView) : nil)
-                    .modifier(StickyHourlyCut(sticky: sticky))
+                HourlyCard(
+                    forecast: forecast, club: club, lake: lake, stale: forecast.isStale(),
+                    folds: folds, foldsNights: AppSettings.shared.activeNightHours == .fold, open: $hourlyOpen
+                )
+                .environment(\.cardTip, tipShows(.hourly, forecast) ? AnyView(TintedTipView(hourlyTip).modifier(StickyLeadIn(sticky: sticky))) : nil)
+                .environment(\.bubbleTip, isCurrentPage && tipShows(.hourView, forecast) ? BubbleTip(target: .hours, tip: .hourView) : nil)
+                .modifier(StickyHourlyCut(sticky: sticky))
             }
             .id("hourly")
             // Opened, the table still counts with its folded height, so no other card moves or grows.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: { height in
                 if !hourlyOpen { foldedHourlyHeight = height }
             }
             .layoutValue(key: ColumnSortHeight.self, value: hourlyOpen ? foldedHourlyHeight : nil)
@@ -600,8 +626,11 @@ private struct NowCard: View {
                 // The reasons read as one "Why: …" for VoiceOver; the warnings line below stays its own button.
                 VStack(alignment: .leading, spacing: 6) {
                     if stale {
-                        Label(tr("The forecast is more than 3 hours old. Check the conditions yourself before you go out."), systemImage: "clock.badge.exclamationmark")
-                            .foregroundStyle(.orange)
+                        Label(
+                            tr("The forecast is more than 3 hours old. Check the conditions yourself before you go out."),
+                            systemImage: "clock.badge.exclamationmark"
+                        )
+                        .foregroundStyle(.orange)
                     }
                     if hour.reasons.isEmpty {
                         // The full sentence where it fits on one line, else the short one (owner's choice C, 30.10.2026).
@@ -612,9 +641,12 @@ private struct NowCard: View {
                     } else {
                         ForEach(hour.shownReasons, id: \.self) { reason in
                             // Without a station the water is estimated, and the advice says so.
-                            Label(water == nil && Condition.waterTemperature.reasonNames.contains(reason.condition)
-                                  ? tr("Estimated: %@", reason.explanation) : forecast.explanation(reason, in: hour, now: at ?? .now), systemImage: reason.symbol)
-                                .foregroundStyle(reason.light == .red ? Color.red : Color.orange)
+                            Label(
+                                water == nil && Condition.waterTemperature.reasonNames.contains(reason.condition)
+                                    ? tr("Estimated: %@", reason.explanation) : forecast.explanation(reason, in: hour, now: at ?? .now),
+                                systemImage: reason.symbol
+                            )
+                            .foregroundStyle(reason.light == .red ? Color.red : Color.orange)
                         }
                     }
                     ForEach(hour.notes ?? [], id: \.self) { note in
@@ -622,15 +654,20 @@ private struct NowCard: View {
                             .foregroundStyle(.secondary)
                     }
                     if let steadier = SteadierBoat.suggestion(for: hour, water: water?.celsius ?? forecast.estimatedWaterC, at: forecast.clubId) {
-                        Label(steadier.light == .green
-                              ? tr("A steadier boat helps: %@ would be green now.", steadier.boat.title)
-                              : tr("A steadier boat helps: %@ would only need care now.", steadier.boat.title),
-                              systemImage: "figure.rower")
-                            .foregroundStyle(.tint)
+                        Label(
+                            steadier.light == .green
+                                ? tr("A steadier boat helps: %@ would be green now.", steadier.boat.title)
+                                : tr("A steadier boat helps: %@ would only need care now.", steadier.boat.title),
+                            systemImage: "figure.rower"
+                        )
+                        .foregroundStyle(.tint)
                     }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(hour.reasons.isEmpty ? tr("Why: all conditions within the limits") : tr("Why: %@", hour.shownReasons.map { forecast.explanation($0, in: hour) }.joined(separator: " ")))
+                .accessibilityLabel(
+                    hour.reasons.isEmpty
+                        ? tr("Why: all conditions within the limits")
+                        : tr("Why: %@", hour.shownReasons.map { forecast.explanation($0, in: hour) }.joined(separator: " ")))
                 if at == nil { warningsLine }
             }
             .font(.subheadline)
@@ -674,8 +711,9 @@ private struct NowCard: View {
             ConditionDetailView(condition: .daylight, data: ConditionData(forecast: forecast, now: hour, radar: radar), club: club)
         }
         .detailCover(item: $openCondition) { condition in
-            ConditionDetailView(condition: condition, data: ConditionData(forecast: forecast, now: hour, radar: radar),
-                                order: combined ? ConditionTiles.order(forecast) : tileValues, club: club)
+            ConditionDetailView(
+                condition: condition, data: ConditionData(forecast: forecast, now: hour, radar: radar),
+                order: combined ? ConditionTiles.order(forecast) : tileValues, club: club)
         }
         .onChange(of: openCondition != nil) { _, open in if open { TopTileTip().invalidate(reason: .actionPerformed) } }
         .task {
@@ -712,23 +750,27 @@ private struct NowCard: View {
                     TemperatureView(condition: .waterTemperature, celsius: estimate, digits: 0, size: 28, caption: tr("Estimated"))
                         .foregroundStyle(.secondary)
                 } else {
-                    TemperatureView(condition: .waterTemperature, celsius: water?.celsius, digits: 1, size: 28,
-                                    caption: water.map { tr("Measured %@", Format.time($0.measuredAt)) } ?? " ")
+                    TemperatureView(
+                        condition: .waterTemperature, celsius: water?.celsius, digits: 1, size: 28,
+                        caption: water.map { tr("Measured %@", Format.time($0.measuredAt)) } ?? " ")
                 }
             }
             opens(.wind) { WindView(hour: hour, size: 28, nearby: hour.nearbyCondition == .wind) }
             opens(.waves) {
-                MetricView(title: tr("Waves"), symbol: Condition.waves.symbol, value: Format.waves(hour.shownWaveHeightM), size: 17,
-                           caption: hour.nearbyCondition == .waves ? tr("Nearby") : wavesCaption)
+                MetricView(
+                    title: tr("Waves"), symbol: Condition.waves.symbol, value: Format.waves(hour.shownWaveHeightM), size: 17,
+                    caption: hour.nearbyCondition == .waves ? tr("Nearby") : wavesCaption)
             }
             opens(.precipitation) {
-                MetricView(title: tr("Precipitation"), symbol: Condition.precipitation.symbol, value: rain.value, size: 17,
-                           caption: rain.detail == tr("Dry next 24 h") ? tr("Dry for 24 h") : rain.detail,
-                           mark: rain.fromRadar ? "dot.radiowaves.left.and.right" : nil)
+                MetricView(
+                    title: tr("Precipitation"), symbol: Condition.precipitation.symbol, value: rain.value, size: 17,
+                    caption: rain.detail == tr("Dry next 24 h") ? tr("Dry for 24 h") : rain.detail,
+                    mark: rain.fromRadar ? "dot.radiowaves.left.and.right" : nil)
             }
             opens(.visibility) {
-                MetricView(title: tr("Visibility"), symbol: Condition.visibility.symbol, value: Format.distance(hour.shownVisibilityM), size: 17,
-                           caption: hour.nearbyCondition == .visibility ? tr("Nearby") : data.visibilityDetail)
+                MetricView(
+                    title: tr("Visibility"), symbol: Condition.visibility.symbol, value: Format.distance(hour.shownVisibilityM), size: 17,
+                    caption: hour.nearbyCondition == .visibility ? tr("Nearby") : data.visibilityDetail)
             }
         }
         .symbolRenderingMode(.hierarchical)
@@ -889,12 +931,14 @@ private struct NowCard: View {
     /// A value of the tile as a button that opens its chart and details.
     private func opens(_ condition: Condition, @ViewBuilder _ content: () -> some View) -> some View {
         let light = condition.cause(in: hour)
-        return Button { openCondition = condition } label: {
+        return Button {
+            openCondition = condition
+        } label: {
             content().contentShape(Rectangle()).environment(\.causeTint, light?.causeTint ?? coldTint(condition))
         }
-            .buttonStyle(.plain)
-            .accessibilityValue(light?.causeTint == nil ? "" : tr("Sets the light: %@", light?.title ?? ""))
-            .accessibilityHint(tr("Opens a chart and more about this value"))
+        .buttonStyle(.plain)
+        .accessibilityValue(light?.causeTint == nil ? "" : tr("Sets the light: %@", light?.title ?? ""))
+        .accessibilityHint(tr("Opens a chart and more about this value"))
     }
 
     /// The cold-water blue on the water value while the Life jacket badge shows.
@@ -932,7 +976,9 @@ private struct NowCard: View {
     @ViewBuilder
     private var warningsLine: some View {
         if let warnings = forecast.warnings, warnings.checked, warnings.localChecked, warnings.current(at: .now).items.isEmpty {
-            Button { showingWarnings = true } label: {
+            Button {
+                showingWarnings = true
+            } label: {
                 HStack(spacing: 6) {
                     Label(tr("No official warning"), systemImage: "checkmark.shield.fill")
                         .foregroundStyle(.green)
@@ -949,7 +995,9 @@ private struct NowCard: View {
             // within hours, else grey), so the light and the warnings card tell the same story.
             // Counting warnings in force already are reasons above.
             let warning = headline.warning, soon = headline.urgency == .soon
-            Button { showingWarnings = true } label: {
+            Button {
+                showingWarnings = true
+            } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: soon ? "exclamationmark.triangle.fill" : "info.circle")
                     if warning.counts {
@@ -966,7 +1014,11 @@ private struct NowCard: View {
                     }
                 }
                 .foregroundStyle(soon ? Color.orange : Color.secondary)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { warningLineHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    warningLineHeight = $0
+                }
                 // At least 44 pt to tap, also when the warning fits on one line (18 Pro Max, 14 Nov 2026):
                 // the button's label grows by the missing height, and the same negative padding outside
                 // the button keeps the card's layout as it was.
@@ -986,7 +1038,9 @@ private struct NowCard: View {
     @ViewBuilder
     private var daylightLine: some View {
         if let sun = forecast.sunState(at: at ?? .now) {
-            Button { showingDaylight = true } label: {
+            Button {
+                showingDaylight = true
+            } label: {
                 HStack(spacing: 8) {
                     // Read left to right: what, then when, with the sunset or sunrise
                     // symbol in the text so it grows with the text size. One line
@@ -999,7 +1053,7 @@ private struct NowCard: View {
                             line: Text("\(tr("Rowing until")) \(sunSymbol("sunset.fill")) \(sunTime(sunset))"),
                             rest: sunTinted(Text(tr("%@ left", left)))
                         )
-                            .accessibilityLabel(tr("Rowing until sunset at %@, %@ left", Format.time(sunset), left))
+                        .accessibilityLabel(tr("Rowing until sunset at %@, %@ left", Format.time(sunset), left))
                     case let .down(sunrise, _):
                         Image(systemName: "moon.stars.fill").foregroundStyle(.secondary).frame(width: 44)
                         DaylightText(line: Text("\(tr("Rowing again from")) \(sunSymbol("sunrise.fill")) \(sunTime(sunrise))"))
@@ -1146,8 +1200,9 @@ struct TopTileGrid: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         for (view, frame) in zip(subviews, frames(width: bounds.width, subviews, &cache)) {
-            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                       proposal: ProposedViewSize(width: frame.width, height: frame.height))
+            view.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height))
         }
     }
 
@@ -1155,13 +1210,17 @@ struct TopTileGrid: Layout {
     // around it asking for an alignment guide had SwiftUI place all the tiles
     // again to work it out, page after page; on the iPhone that froze the app
     // (watchdog reports with TopTileGrid.placeSubviews under explicitAlignment).
-    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout Cache) -> CGFloat? {
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? {
         nil
     }
 
-    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout Cache) -> CGFloat? {
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? {
         nil
     }
 
@@ -1348,37 +1407,43 @@ private struct HourlyCard: View {
             let lastID = folds && hiddenHours > 0 ? nil : rows.last?.id
             ForEach(rows) { row in
                 Group {
-                switch row {
-                case let .day(day, index):
-                    DayHeader(day: day, sun: sunDay(on: day))
-                        // Screenshot hook: `-RWScrollTo hourly-1` scrolls to the second day.
-                        .id("hourly-\(index)")
-                        .background {
-                            GeometryReader { geo in
-                                Color.clear.preference(key: DayTopKey.self, value: [day: geo.frame(in: .global).minY])
+                    switch row {
+                    case let .day(day, index):
+                        DayHeader(day: day, sun: sunDay(on: day))
+                            // Screenshot hook: `-RWScrollTo hourly-1` scrolls to the second day.
+                            .id("hourly-\(index)")
+                            .background {
+                                GeometryReader { geo in
+                                    Color.clear.preference(key: DayTopKey.self, value: [day: geo.frame(in: .global).minY])
+                                }
                             }
+                    case let .hour(hour):
+                        Button {
+                            openHour = hour
+                        } label: {
+                            HourRow(
+                                hour: hour, stale: stale, halves: forecast.dotHalves(for: hour, stale: stale),
+                                coarser: forecast.coarserModel(for: hour) != nil, isNow: isRunning(hour)
+                            ).contentShape(Rectangle())
                         }
-                case let .hour(hour):
-                    Button { openHour = hour } label: {
-                        HourRow(hour: hour, stale: stale, halves: forecast.dotHalves(for: hour, stale: stale),
-                                coarser: forecast.coarserModel(for: hour) != nil, isNow: isRunning(hour)).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    // One hour in full points at the table's first hour (rule R2).
-                    .bubbleAnchor(.hours, active: hour.time == firstRow)
-                    .accessibilityHint(tr("Opens this hour with all its values"))
-                case let .night(night):
-                    let opened = openNights.contains(night.id)
-                    Button {
-                        withAnimation(.snappy) {
-                            if opened { openNights.remove(night.id) } else { openNights.insert(night.id) }
+                        .buttonStyle(.plain)
+                        // One hour in full points at the table's first hour (rule R2).
+                        .bubbleAnchor(.hours, active: hour.time == firstRow)
+                        .accessibilityHint(tr("Opens this hour with all its values"))
+                    case let .night(night):
+                        let opened = openNights.contains(night.id)
+                        Button {
+                            withAnimation(.snappy) {
+                                if opened { openNights.remove(night.id) } else { openNights.insert(night.id) }
+                            }
+                        } label: {
+                            NightRow(
+                                night: night, opened: opened, startsTable: night.start == firstHour,
+                                endsTable: night.end == tableEnd && !NightFold.endsAtSunrise(night.end, days: forecast.daylight ?? []),
+                                coarser: coarser(in: night))
                         }
-                    } label: {
-                        NightRow(night: night, opened: opened, startsTable: night.start == firstHour, endsTable: night.end == tableEnd && !NightFold.endsAtSunrise(night.end, days: forecast.daylight ?? []),
-                                 coarser: coarser(in: night))
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                }
                 }
                 // The table's last line stops the pinned header (owner's pick B, 25 Nov 2026).
                 .background { if row.id == lastID { LastRowTop() } }
@@ -1431,12 +1496,14 @@ private struct HourlyCard: View {
                 Task { @MainActor in proxy.scrollTo("hourly-fold", anchor: .bottom) }
             }
         } label: {
-            Label(open ? tr("Show fewer hours") : tr("Show 24 more hours"),
-                  systemImage: open ? "chevron.up" : "chevron.down")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
+            Label(
+                open ? tr("Show fewer hours") : tr("Show 24 more hours"),
+                systemImage: open ? "chevron.up" : "chevron.down"
+            )
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.tint)
@@ -1609,7 +1676,9 @@ private struct HourDetailSheet: View {
                         ConditionsCard(forecast: forecast, hour: hour, club: club)
                     }
                     if lake?.hasOutline != false, lakeViews.views[forecast.lakeId, club: forecast.clubId] != nil {
-                        Button { showingLakeMap = true } label: {
+                        Button {
+                            showingLakeMap = true
+                        } label: {
                             Label(tr("Lake map at %@", Format.dayTime(hour.time)), systemImage: "map")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
@@ -1787,18 +1856,18 @@ private struct PageTopEdge: ViewModifier {
         } else if blurred {
             content
         } else {
-#if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                // Apple's soft edge blurs only the strip under the clock; below it, under
-                // the top buttons and the small name, the cards fade out as on iOS 18
-                // (PR #546 iPad shots: they stayed readable there with the soft edge alone).
-                fadeOut(content.scrollEdgeEffectStyle(.soft, for: .top))
-            } else {
+            #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    // Apple's soft edge blurs only the strip under the clock; below it, under
+                    // the top buttons and the small name, the cards fade out as on iOS 18
+                    // (PR #546 iPad shots: they stayed readable there with the soft edge alone).
+                    fadeOut(content.scrollEdgeEffectStyle(.soft, for: .top))
+                } else {
+                    fadeOut(content)
+                }
+            #else
                 fadeOut(content)
-            }
-#else
-            fadeOut(content)
-#endif
+            #endif
         }
     }
 

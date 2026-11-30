@@ -63,8 +63,9 @@ struct LakeZoneTable: View {
                     .accessibilityLabel(label(row))
                     // Wind, waves, visibility, as everywhere in the app (owner, 13 Nov 2026).
                     arrow(row.reading)
-                    number(row.reading.speedMs.map { "\(Format.windNumber($0))–\(Format.windNumber(row.reading.gustMs))" } ?? "–",
-                           row.reading.windLight)
+                    number(
+                        row.reading.speedMs.map { "\(Format.windNumber($0))–\(Format.windNumber(row.reading.gustMs))" } ?? "–",
+                        row.reading.windLight)
                     number(Format.wavesNumber(row.reading.waveM), row.reading.waveLight)
                     number(Format.distanceNumber(row.reading.visM), row.reading.visLight)
                 }

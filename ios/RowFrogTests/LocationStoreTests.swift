@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 final class LocationStoreTests: XCTestCase {
@@ -9,21 +10,28 @@ final class LocationStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: "LocationStoreTests")
     }
 
-    private func club(_ id: String, _ name: String, verified: Bool = true, address: String = "Seestraße 1, 82319 Starnberg",
-                      at launchPoint: Coordinate = Coordinate(lat: 48, lon: 11.3)) -> Club {
-        Club(id: id, name: name, shortName: nil, address: address, website: nil,
-             launchPoint: launchPoint, launchPointVerified: verified)
+    private func club(
+        _ id: String, _ name: String, verified: Bool = true, address: String = "Seestraße 1, 82319 Starnberg",
+        at launchPoint: Coordinate = Coordinate(lat: 48, lon: 11.3)
+    ) -> Club {
+        Club(
+            id: id, name: name, shortName: nil, address: address, website: nil,
+            launchPoint: launchPoint, launchPointVerified: verified)
     }
 
     private var lakes: [Lake] {
         [
-            Lake(id: "starnberger-see", name: "Starnberger See", center: Coordinate(lat: 47.9, lon: 11.3), clubs: [
-                club("tutzinger-rv", "Tutzinger Ruderverein", address: "Seestraße 22, 82327 Tutzing"),
-                club("mrc-1880", "Münchener Ruder-Club von 1880"),
-            ]),
-            Lake(id: "ammersee", name: "Ammersee", center: Coordinate(lat: 48, lon: 11.1), clubs: [
-                club("rc-diessen", "Ruderclub Dießen", verified: false, address: "Seeweg 1, 86911 Dießen am Ammersee"),
-            ]),
+            Lake(
+                id: "starnberger-see", name: "Starnberger See", center: Coordinate(lat: 47.9, lon: 11.3),
+                clubs: [
+                    club("tutzinger-rv", "Tutzinger Ruderverein", address: "Seestraße 22, 82327 Tutzing"),
+                    club("mrc-1880", "Münchener Ruder-Club von 1880"),
+                ]),
+            Lake(
+                id: "ammersee", name: "Ammersee", center: Coordinate(lat: 48, lon: 11.1),
+                clubs: [
+                    club("rc-diessen", "Ruderclub Dießen", verified: false, address: "Seeweg 1, 86911 Dießen am Ammersee")
+                ]),
         ]
     }
 
@@ -39,10 +47,14 @@ final class LocationStoreTests: XCTestCase {
 
     func testSuggestionsNearALocationComeNearestFirst() {
         let store = LocationStore(defaults: defaults)
-        store.setCatalog([Lake(id: "x", name: "X", center: Coordinate(lat: 48, lon: 11), clubs: [
-            club("far", "Far", at: Coordinate(lat: 49, lon: 11)),
-            club("near", "Near", at: Coordinate(lat: 48.01, lon: 11)),
-        ])])
+        store.setCatalog([
+            Lake(
+                id: "x", name: "X", center: Coordinate(lat: 48, lon: 11),
+                clubs: [
+                    club("far", "Far", at: Coordinate(lat: 49, lon: 11)),
+                    club("near", "Near", at: Coordinate(lat: 48.01, lon: 11)),
+                ])
+        ])
         XCTAssertEqual(store.suggestions(near: Coordinate(lat: 48, lon: 11)).map(\.id), ["near", "far"])
     }
 

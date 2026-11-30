@@ -25,9 +25,10 @@ enum RouteLink {
     /// The link for these routes; nil when there are none.
     static func url(for routes: [Route]) -> URL? {
         guard !routes.isEmpty else { return nil }
-        let payload = Payload(routes: routes.map {
-            Item(name: $0.name, lake: $0.lakeId, back: $0.outAndBack, p: $0.points.map { [round($0.lat), round($0.lon)] })
-        })
+        let payload = Payload(
+            routes: routes.map {
+                Item(name: $0.name, lake: $0.lakeId, back: $0.outAndBack, p: $0.points.map { [round($0.lat), round($0.lon)] })
+            })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(payload) else { return nil }

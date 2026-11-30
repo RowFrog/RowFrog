@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Reads the sample API files in testdata/api/v1, which the backend writes
@@ -73,12 +74,15 @@ final class SampleFilesTests: XCTestCase {
         let lakes = try APIClient.decoder.decode([Lake].self, from: lakesData)
 
         var dropped = Set<String>()
-        Self.compare(try JSONSerialization.jsonObject(with: forecastData),
-                     try JSONSerialization.jsonObject(with: encoder.encode(forecast)), "forecast", &dropped)
-        Self.compare(try JSONSerialization.jsonObject(with: lakesData),
-                     try JSONSerialization.jsonObject(with: encoder.encode(lakes)), "lakes", &dropped)
-        XCTAssertEqual(dropped.subtracting(Self.notRead).sorted(), [],
-                       "the app drops these values from the backend; rename the field or add it to notRead")
+        Self.compare(
+            try JSONSerialization.jsonObject(with: forecastData),
+            try JSONSerialization.jsonObject(with: encoder.encode(forecast)), "forecast", &dropped)
+        Self.compare(
+            try JSONSerialization.jsonObject(with: lakesData),
+            try JSONSerialization.jsonObject(with: encoder.encode(lakes)), "lakes", &dropped)
+        XCTAssertEqual(
+            dropped.subtracting(Self.notRead).sorted(), [],
+            "the app drops these values from the backend; rename the field or add it to notRead")
     }
 
     private static func compare(_ sent: Any, _ kept: Any, _ path: String, _ dropped: inout Set<String>) {

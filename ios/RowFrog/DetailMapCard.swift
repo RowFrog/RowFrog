@@ -75,12 +75,18 @@ struct DetailMapCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .task(id: frames) { time.mapHours = mapHours }
         .fullScreenCover(isPresented: $full) {
-            WeatherMapScreen(point: club.launchPoint, clubID: club.id, layer: Self.hookLayer ?? layer, start: mapDate,
-                             time: layer.links == .none ? nil : Binding<Date?>(get: { mapDate }, set: { date in
-                                 if let date { time.setMap(data.x(date).rounded()) }
-                             }),
-                             chart: layer.links == .none ? nil : slimChart)
-                .environment(\.locale, AppSettings.shared.locale)
+            WeatherMapScreen(
+                point: club.launchPoint, clubID: club.id, layer: Self.hookLayer ?? layer, start: mapDate,
+                time: layer.links == .none
+                    ? nil
+                    : Binding<Date?>(
+                        get: { mapDate },
+                        set: { date in
+                            if let date { time.setMap(data.x(date).rounded()) }
+                        }),
+                chart: layer.links == .none ? nil : slimChart
+            )
+            .environment(\.locale, AppSettings.shared.locale)
         }
         .fullScreenCover(isPresented: $radar) {
             RadarMapScreen(point: club.launchPoint, clubID: club.id, reference: nil, step: RadarWindow.step)
@@ -98,8 +104,10 @@ struct DetailMapCard: View {
                     Text(tr("Radar %@", Format.time(frame)))
                 } else if let i = frameIndex {
                     // Past the radar's two hours the rain map is the forecast, and says so.
-                    Text(layer == .rain ? tr("Forecast %@", Format.dayTime(frames[i]))
-                         : layer.links == .day ? Format.day(frames[i]) : Format.dayTime(frames[i]))
+                    Text(
+                        layer == .rain
+                            ? tr("Forecast %@", Format.dayTime(frames[i]))
+                            : layer.links == .day ? Format.day(frames[i]) : Format.dayTime(frames[i]))
                 }
             }
             .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -136,14 +144,17 @@ struct DetailMapCard: View {
     @ViewBuilder
     private var note: some View {
         if time.mapOutOfRange, let first = frames.first, let last = frames.last {
-            Text(mapDate > last ? tr("The maps end %@; the chart goes on.", Format.dayTime(last))
-                                : tr("The maps start %@.", Format.dayTime(first)))
-                .font(.caption2)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 9))
-                .padding(8)
+            Text(
+                mapDate > last
+                    ? tr("The maps end %@; the chart goes on.", Format.dayTime(last))
+                    : tr("The maps start %@.", Format.dayTime(first))
+            )
+            .font(.caption2)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 9))
+            .padding(8)
         }
     }
 

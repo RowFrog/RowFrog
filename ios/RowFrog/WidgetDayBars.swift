@@ -58,8 +58,10 @@ extension RowingWidgetView {
                     HStack(spacing: 2) {
                         slots(day.firstHour - axisStart) { Color.clear }
                         ForEach(Array(barSlots(day).enumerated()), id: \.offset) { index, slot in
-                            withNight(before: index == 0 ? day.nightBefore : 0,
-                                      after: index == day.slots - 1 ? day.nightAfter : 0, past: slot.past) {
+                            withNight(
+                                before: index == 0 ? day.nightBefore : 0,
+                                after: index == day.slots - 1 ? day.nightAfter : 0, past: slot.past
+                            ) {
                                 slotView(slot)
                             }
                         }

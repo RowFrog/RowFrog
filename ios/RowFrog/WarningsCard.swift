@@ -35,11 +35,13 @@ struct WarningsCard: View {
         let warnings = self.warnings.current(at: checkedNow)
         return Card(title: tr("Official warnings"), symbol: "exclamationmark.triangle") {
             if !warnings.checked {
-                Label(warnings.isDWD
-                      ? tr("Warnings could not be loaded. Check dwd.de or the shore lights before going out.")
-                      : tr("Warnings could not be loaded. Check %@ or the shore lights before going out.", warnings.local?.service ?? "DWD"),
-                      systemImage: "wifi.exclamationmark")
-                    .foregroundStyle(.orange)
+                Label(
+                    warnings.isDWD
+                        ? tr("Warnings could not be loaded. Check dwd.de or the shore lights before going out.")
+                        : tr("Warnings could not be loaded. Check %@ or the shore lights before going out.", warnings.local?.service ?? "DWD"),
+                    systemImage: "wifi.exclamationmark"
+                )
+                .foregroundStyle(.orange)
             } else if !warnings.localChecked {
                 WarningBlocks(groups: WarningGroup.groups(warnings.items.filter(\.isLake)), columns: columns)
                 NotCheckedNote(local: warnings.local)
@@ -145,9 +147,12 @@ private struct NotCheckedNote: View {
     var body: some View {
         let service = local?.service ?? tr("the national weather service")
         VStack(alignment: .leading, spacing: 6) {
-            Label(tr("Row Frog cannot check the weather warnings for this place yet. Check %@ before going out.", service), systemImage: "exclamationmark.shield.fill")
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            Label(
+                tr("Row Frog cannot check the weather warnings for this place yet. Check %@ before going out.", service),
+                systemImage: "exclamationmark.shield.fill"
+            )
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
             if let link = local?.url.flatMap(URL.init(string:)) {
                 Link(destination: link) {
                     Label(tr("Open the warnings of %@", service), systemImage: "arrow.up.right.square")
@@ -349,10 +354,13 @@ private struct WarningText: View {
             if part != .advice {
                 Text(english.headline).font(.headline)
                 if withPeriod { WarningPeriod(warning: warning) }
-                Text(english.description ?? (warning.isDWD
-                    ? tr("DWD publishes the details of this warning in German only; see the original below.")
-                    : tr("The details of this warning are in German only; see the original below.")))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    english.description
+                        ?? (warning.isDWD
+                            ? tr("DWD publishes the details of this warning in German only; see the original below.")
+                            : tr("The details of this warning are in German only; see the original below."))
+                )
+                .fixedSize(horizontal: false, vertical: true)
             }
             if part != .main {
                 if let instruction = english.instruction, !instruction.isEmpty {
@@ -385,13 +393,15 @@ private struct WarningNote: View {
 
     var body: some View {
         if warning.isInfoOnly {
-            Label(warning.isSlippery
-                  ? tr("Not part of the rowing light. The jetty and boat area may be slippery.")
-                  : tr("Not part of the rowing light: it is not about the water."),
-                  systemImage: "info.circle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Label(
+                warning.isSlippery
+                    ? tr("Not part of the rowing light. The jetty and boat area may be slippery.")
+                    : tr("Not part of the rowing light: it is not about the water."),
+                systemImage: "info.circle"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -408,10 +418,11 @@ struct SourceLinks: View {
         if let url = warning.sourceURL {
             VStack(alignment: .leading, spacing: 4) {
                 Link(destination: url) {
-                    Label(warning.source == "meteoswiss"
-                          ? tr("Show in the MeteoSwiss app or website")
-                          : tr("Show on the %@ website", warning.serviceShort),
-                          systemImage: "arrow.up.right.square")
+                    Label(
+                        warning.source == "meteoswiss"
+                            ? tr("Show in the MeteoSwiss app or website")
+                            : tr("Show on the %@ website", warning.serviceShort),
+                        systemImage: "arrow.up.right.square")
                 }
                 if warning.isDWD {
                     Link(destination: DWDWarning.warnWetterAppStore) {
@@ -432,8 +443,10 @@ private struct GermanOriginal: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Label(warning.isDWD ? tr("Original from DWD (German)") : tr("Original from %@ (German)", warning.serviceShort), systemImage: "character.book.closed")
-                .font(.caption2.weight(.semibold))
+            Label(
+                warning.isDWD ? tr("Original from DWD (German)") : tr("Original from %@ (German)", warning.serviceShort), systemImage: "character.book.closed"
+            )
+            .font(.caption2.weight(.semibold))
             Text(warning.headline).font(.caption.weight(.semibold))
             Text(warning.description).font(.caption)
             if let instruction = warning.instruction, !instruction.isEmpty {

@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The club page's column rule B (owner, 12 Nov 2026), the same as the website's.
@@ -46,9 +47,10 @@ final class ClubPageColumnsTests: XCTestCase {
 
     func testThreeColumnsFillShortestFirstAndLevelTheirMaps() {
         // Top to bottom: 300, 200, 500 (filler), 100 (filler), 100.
-        let (columns, grow) = BalancedColumns.balance(sorted: [300, 200, 500, 100, 100],
-                                                      fillers: [false, false, true, true, false],
-                                                      columns: 3, spacing: 16, tallestCard: 1000)
+        let (columns, grow) = BalancedColumns.balance(
+            sorted: [300, 200, 500, 100, 100],
+            fillers: [false, false, true, true, false],
+            columns: 3, spacing: 16, tallestCard: 1000)
         XCTAssertEqual(columns, [0, 1, 2, 1, 0])
         // Column 2 ends at 500, column 1 at 200+16+100 = 316, column 0 at 300+16+100 = 416.
         // Column 1's map grows by 184; column 0 has no map, so it stays short.
@@ -59,8 +61,9 @@ final class ClubPageColumnsTests: XCTestCase {
 
     func testTwoColumnsStayAsBefore() {
         // 400 left; 300 (a map) and 50 right, ending at 366: the map grows by 34.
-        let (columns, grow) = BalancedColumns.balance(sorted: [400, 300, 50], fillers: [false, true, false],
-                                                      columns: 2, spacing: 16, tallestCard: 1000)
+        let (columns, grow) = BalancedColumns.balance(
+            sorted: [400, 300, 50], fillers: [false, true, false],
+            columns: 2, spacing: 16, tallestCard: 1000)
         XCTAssertEqual(columns, [0, 1, 1])
         XCTAssertEqual(grow[1], 400 - (300 + 16 + 50), accuracy: 0.01)
         XCTAssertEqual(grow[0], 0)

@@ -1,5 +1,6 @@
 import CoreLocation
 import XCTest
+
 @testable import RowFrog
 
 /// Natural neighbour blending between a lake's forecast points (owner's pick, 6 Nov 2026).

@@ -65,8 +65,9 @@ struct RadarClient {
             throw URLError(.badServerResponse)
         }
         guard let props = try JSONDecoder().decode(FeatureInfo.self, from: data).features.first?.properties,
-              let at = RadarClient.isoTime.date(from: props.time),
-              let reference = RadarClient.isoTime.date(from: props.reference) else {
+            let at = RadarClient.isoTime.date(from: props.time),
+            let reference = RadarClient.isoTime.date(from: props.reference)
+        else {
             throw URLError(.cannotParseResponse)
         }
         return (RadarStep(time: at, mmPerHour: max(0, props.value ?? 0)), reference)
@@ -130,9 +131,12 @@ final class RadarStore {
         if UserDefaults.standard.bool(forKey: DefaultsKey.sampleRadar) {
             let now = RadarWindow.base(nil)
             let values = [0, 0, 0.6, 1.8, 3.2, 1.1, 0, 0, 0]
-            states[point] = .loaded(RainRadar(reference: now, steps: values.enumerated().map {
-                RadarStep(time: now.addingTimeInterval(Double($0.offset) * 900), mmPerHour: $0.element)
-            }))
+            states[point] = .loaded(
+                RainRadar(
+                    reference: now,
+                    steps: values.enumerated().map {
+                        RadarStep(time: now.addingTimeInterval(Double($0.offset) * 900), mmPerHour: $0.element)
+                    }))
             return
         }
         // Screenshot hook: `-RWRadarLoading YES` keeps waiting for DWD's answer.
@@ -272,7 +276,9 @@ struct RainRadarCard: View {
 
     var body: some View {
         let radar = store.radar(at: point)
-        Button { showingMap = true } label: {
+        Button {
+            showingMap = true
+        } label: {
             Card(title: tr("Rain radar"), symbol: "umbrella") {
                 if let radar {
                     HStack {
@@ -383,13 +389,19 @@ struct RadarMapScreen: View {
     private var screen: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
-                RadarMapView(point: point, clubID: clubID, region: loader.region, image: loader.images[frames[index]],
-                             bottomInset: controlsHeight)
-                    // To every edge with floating buttons, as the lake view and the weather maps
-                    // (MapTopBar): a navigation bar left a dark band at the top (owner, 13 Nov 2026).
-                    .ignoresSafeArea()
+                RadarMapView(
+                    point: point, clubID: clubID, region: loader.region, image: loader.images[frames[index]],
+                    bottomInset: controlsHeight
+                )
+                // To every edge with floating buttons, as the lake view and the weather maps
+                // (MapTopBar): a navigation bar left a dark band at the top (owner, 13 Nov 2026).
+                .ignoresSafeArea()
                 controls
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
+                        controlsHeight = $0
+                    }
             }
             .overlay(alignment: .top) {
                 MapTopBar(title: tr("Rain radar"), close: { dismiss() })
@@ -439,7 +451,9 @@ struct RadarMapScreen: View {
                         .frame(width: 60)
                         .accessibilityLabel(tr("Loading the radar pictures"))
                 }
-                Button { showingLegend = true } label: {
+                Button {
+                    showingLegend = true
+                } label: {
                     Image(systemName: "info.circle")
                 }
                 .accessibilityLabel(tr("What the colours mean"))
@@ -452,8 +466,14 @@ struct RadarMapScreen: View {
                     Image(systemName: playing ? "pause.fill" : "play.fill").font(.title3)
                 }
                 .accessibilityLabel(playing ? tr("Pause") : tr("Play"))
-                Slider(value: Binding(get: { Double(index) }, set: { index = Int($0.rounded()); playing = false }),
-                       in: 0...Double(frames.count - 1), step: 1)
+                Slider(
+                    value: Binding(
+                        get: { Double(index) },
+                        set: {
+                            index = Int($0.rounded())
+                            playing = false
+                        }),
+                    in: 0...Double(frames.count - 1), step: 1)
                 Button {
                     loops.toggle()
                 } label: {
@@ -584,7 +604,10 @@ private struct RadarLegendSheet: View {
                         }
                     }
                 } footer: {
-                    Text(tr("Rain as measured by DWD's radar (past and latest picture) and as DWD expects it to move (forecast). Snow and hail show as rain. Radar: Deutscher Wetterdienst (DWD), CC BY 4.0"))
+                    Text(
+                        tr(
+                            "Rain as measured by DWD's radar (past and latest picture) and as DWD expects it to move (forecast). Snow and hail show as rain. Radar: Deutscher Wetterdienst (DWD), CC BY 4.0"
+                        ))
                 }
             }
             .navigationTitle(tr("What the colours mean"))
@@ -616,8 +639,10 @@ final class RadarFrames {
     /// The latest picture's place in `times`; loading starts there.
     let nowIndex: Int
 
-    init(point: Coordinate, times: [Date], layer: String = RadarRegion.rainLayer, server: URL = RadarClient.wms, nowIndex: Int = 4,
-         region: RadarRegion? = nil) {
+    init(
+        point: Coordinate, times: [Date], layer: String = RadarRegion.rainLayer, server: URL = RadarClient.wms, nowIndex: Int = 4,
+        region: RadarRegion? = nil
+    ) {
         self.region = region ?? RadarRegion(center: point)
         self.times = times
         self.layer = layer
@@ -671,8 +696,9 @@ final class RadarFrames {
             var request = URLRequest(url: url)
             request.timeoutInterval = 20
             if let (data, response) = try? await URLSession.shared.data(for: request),
-               (response as? HTTPURLResponse)?.statusCode == 200,
-               UIImage(data: data) != nil {
+                (response as? HTTPURLResponse)?.statusCode == 200,
+                UIImage(data: data) != nil
+            {
                 return data
             }
             if Task.isCancelled { return nil }
@@ -693,8 +719,10 @@ struct RadarRegion: Hashable {
         let x = Self.x(lon: center.lon), y = Self.y(lat: center.lat)
         // 200 km of map each way; mercator stretches it to about 300 km at 47° N.
         let half = Self.defaultHalf
-        minX = x - half; maxX = x + half
-        minY = y - half; maxY = y + half
+        minX = x - half
+        maxX = x + half
+        minY = y - half
+        maxY = y + half
     }
 
     /// A square around a map's visible area, when it is zoomed out or moved past
@@ -704,8 +732,10 @@ struct RadarRegion: Hashable {
         let y0 = Self.y(lat: area.south), y1 = Self.y(lat: area.north)
         let half = min(max(Self.defaultHalf, max(x1 - x0, y1 - y0) / 2 * 1.25), 1_500_000)
         let x = (x0 + x1) / 2, y = (y0 + y1) / 2
-        minX = x - half; maxX = x + half
-        minY = y - half; maxY = y + half
+        minX = x - half
+        maxX = x + half
+        minY = y - half
+        maxY = y + half
     }
 
     /// The usual square around the club, or a wider one when the area on screen reaches past it.
@@ -916,8 +946,10 @@ struct RadarMark: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .accessibilityLabel(status == .missing ? tr("Radar not available right now")
-                                : status == .loading ? tr("Loading the radar") : tr("Radar"))
+            .accessibilityLabel(
+                status == .missing
+                    ? tr("Radar not available right now")
+                    : status == .loading ? tr("Loading the radar") : tr("Radar"))
     }
 }
 

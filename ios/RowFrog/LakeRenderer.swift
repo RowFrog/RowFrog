@@ -112,8 +112,9 @@ final class LakeRenderer: MKOverlayRenderer {
         let y1 = min(h, Int(((tile.maxY - rect.minY) / sy).rounded(.up)) + m)
         guard x1 > x0, y1 > y0 else { return (nil, .zero) }
         let cells = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
-        let into = CGRect(x: rect.minX + CGFloat(x0) * sx, y: rect.minY + CGFloat(y0) * sy,
-                          width: CGFloat(x1 - x0) * sx, height: CGFloat(y1 - y0) * sy)
+        let into = CGRect(
+            x: rect.minX + CGFloat(x0) * sx, y: rect.minY + CGFloat(y0) * sy,
+            width: CGFloat(x1 - x0) * sx, height: CGFloat(y1 - y0) * sy)
         guard let cropped = image.cropping(to: cells) else { return (nil, .zero) }
         // The map draws a picture into its tiles without smoothing, so every
         // pixel wider than `smoothPoints` on screen showed as a hard step, also
@@ -134,8 +135,10 @@ final class LakeRenderer: MKOverlayRenderer {
     /// it into the map is only a small further step up.
     static func smoothed(_ cells: CGImage, by factor: Int) -> CGImage {
         let k = max(1, min(factor, upscale, 2048 / max(cells.width, cells.height)))
-        guard k > 1, let ctx = CGContext(data: nil, width: cells.width * k, height: cells.height * k, bitsPerComponent: 8, bytesPerRow: 0,
-                                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard k > 1,
+            let ctx = CGContext(
+                data: nil, width: cells.width * k, height: cells.height * k, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return cells }
         ctx.interpolationQuality = .high
         ctx.draw(cells, in: CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
@@ -224,9 +227,10 @@ final class LakeRenderer: MKOverlayRenderer {
         if let land {
             onLand = { p in land.at(MKMapPoint(x: Double(p.x), y: Double(p.y))) }
         }
-        let grid = WindArrows.arrows(in: CGRect(x: area.minX, y: area.minY, width: area.width, height: area.height),
-                                     spacing: WindArrows.spacing / zoomScale, water: lake.water, from: arrows,
-                                     land: onLand, shore: lake.shore, blend: lake.blend)
+        let grid = WindArrows.arrows(
+            in: CGRect(x: area.minX, y: area.minY, width: area.width, height: area.height),
+            spacing: WindArrows.spacing / zoomScale, water: lake.water, from: arrows,
+            land: onLand, shore: lake.shore, blend: lake.blend)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         // Light arrows where a dark map shows through: on land, and on the water
@@ -234,11 +238,14 @@ final class LakeRenderer: MKOverlayRenderer {
         func isLight(_ arrow: WindArrows.Arrow) -> Bool { darkBase && (arrow.ashore || image == nil) }
         for light in [false, true] {
             let paths = grid.filter { isLight($0) == light }.map {
-                LakeArrow.path(at: point(for: MKMapPoint(x: $0.at.x, y: $0.at.y)), towardDeg: $0.towardDeg,
-                               length: WindArrows.length($0.speedMs) / zoomScale).cgPath
+                LakeArrow.path(
+                    at: point(for: MKMapPoint(x: $0.at.x, y: $0.at.y)), towardDeg: $0.towardDeg,
+                    length: WindArrows.length($0.speedMs) / zoomScale
+                ).cgPath
             }
             guard !paths.isEmpty else { continue }
-            let (edge, core) = light
+            let (edge, core) =
+                light
                 ? (UIColor(white: 0, alpha: 0.6), UIColor.white)
                 : (UIColor(white: 1, alpha: 0.7), UIColor(white: 0.1, alpha: 0.75))
             for (color, width) in [(edge, CGFloat(light ? 3.5 : 4)), (core, CGFloat(2))] {
@@ -250,4 +257,3 @@ final class LakeRenderer: MKOverlayRenderer {
         }
     }
 }
-

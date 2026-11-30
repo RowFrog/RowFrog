@@ -21,8 +21,9 @@ enum BuildInfo {
 
     private static func value(_ key: String, in bundle: Bundle = .main) -> String? {
         guard let text = bundle.object(forInfoDictionaryKey: key) as? String, !text.isEmpty,
-              // An unset build setting would leave "$(RW_COMMIT)" behind.
-              !text.hasPrefix("$(") else { return nil }
+            // An unset build setting would leave "$(RW_COMMIT)" behind.
+            !text.hasPrefix("$(")
+        else { return nil }
         return text
     }
 }

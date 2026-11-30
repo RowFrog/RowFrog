@@ -1,0 +1,6 @@
+# Commits that only reformat code. git blame skips them when this file is set
+# (git config blame.ignoreRevsFile .git-blame-ignore-revs; GitHub reads it by itself).
+# Merge such a PR with a merge commit, not squash, so the commit below stays on main.
+
+# Swift: one formatting pass with swift-format (decision 0085, 29 Nov 2026)
+7baddf378427fbbf54752d84de4280fae809aacf

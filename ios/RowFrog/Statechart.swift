@@ -68,7 +68,7 @@ struct Statechart: Decodable {
     /// The chart `name`.json from the app's bundle.
     static func load(_ name: String, bundle: Bundle = .main) -> Statechart {
         guard let url = bundle.url(forResource: name, withExtension: "json"),
-              let chart = try? JSONDecoder().decode(Statechart.self, from: Data(contentsOf: url))
+            let chart = try? JSONDecoder().decode(Statechart.self, from: Data(contentsOf: url))
         else { preconditionFailure("The statechart \(name).json is missing from the app or cannot be read") }
         return chart
     }
@@ -99,7 +99,7 @@ struct Statechart: Decodable {
         for depth in stride(from: state.count, through: 0, by: -1) {
             let path = Array(state.prefix(depth))
             guard let list = node(path)?.on[event],
-                  let found = list.first(where: { $0.guardName.map(allowed) ?? true })
+                let found = list.first(where: { $0.guardName.map(allowed) ?? true })
             else { continue }
             guard let target = found.target else { return Step(state: state, actions: found.actions) }
             guard let next = resolve(target, from: path) else {

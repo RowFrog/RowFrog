@@ -83,9 +83,11 @@ extension ClubForecast {
     /// The half-and-half dot for an hour row or the hour view; nil for one colour.
     func dotHalves(for hour: ForecastHour, stale: Bool = false) -> DotHalves? {
         guard !stale, let days = daylight, !days.isEmpty,
-              hour.reasons.contains(where: { DaylightRule.reasonNames.contains($0.condition) }) else { return nil }
+            hour.reasons.contains(where: { DaylightRule.reasonNames.contains($0.condition) })
+        else { return nil }
         let near = { (offset: TimeInterval) in self.hours.first { $0.time == hour.time.addingTimeInterval(offset) } }
-        return DaylightRule.halves(from: hour.time, days: days, floor: DaylightRule.weather(hour),
-                                   before: DaylightRule.weather(near(-3600)), after: DaylightRule.weather(near(3600)))
+        return DaylightRule.halves(
+            from: hour.time, days: days, floor: DaylightRule.weather(hour),
+            before: DaylightRule.weather(near(-3600)), after: DaylightRule.weather(near(3600)))
     }
 }

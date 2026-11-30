@@ -1,11 +1,16 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Reads testdata/states/shore-lights-season.json, the table the website's tests
 /// read too, so the warnings card says the same on the iPhone and on rowfrog.com.
 final class ShoreLightsSeasonTests: XCTestCase {
     private struct Table: Decodable {
-        struct Row: Decodable { let season: String?; let at: Date; let state: String }
+        struct Row: Decodable {
+            let season: String?
+            let at: Date
+            let state: String
+        }
         let states: [String: String]
         let rows: [Row]
     }

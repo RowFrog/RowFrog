@@ -27,7 +27,9 @@ private struct PagedScroll: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
-            .onScrollGeometryChange(for: [CGFloat].self) { [$0.contentSize.height, $0.containerSize.height] } action: { _, new in
+            .onScrollGeometryChange(for: [CGFloat].self) {
+                [$0.contentSize.height, $0.containerSize.height]
+            } action: { _, new in
                 size = (new[0], new[1])
             }
             .task(id: ready) {

@@ -334,9 +334,13 @@ enum ColdWaterKit: Equatable {
         case .lifeJacket:
             tr("Cold water: a capsize can cause cold-water shock. Wear a life jacket and clothes that keep you warm when wet.")
         case .partnerBoat:
-            tr("Very cold water, below %@: wear a life jacket, stay near the shore and row a single only with a coach boat or a partner boat.", Format.temperature(RowingLimits.coldWaterC))
+            tr(
+                "Very cold water, below %@: wear a life jacket, stay near the shore and row a single only with a coach boat or a partner boat.",
+                Format.temperature(RowingLimits.coldWaterC))
         case .nearShore:
-            tr("Very cold water, below %@: wear a life jacket, stay near the shore and row with a second boat nearby.", Format.temperature(RowingLimits.coldWaterC))
+            tr(
+                "Very cold water, below %@: wear a life jacket, stay near the shore and row with a second boat nearby.",
+                Format.temperature(RowingLimits.coldWaterC))
         }
     }
 }
@@ -439,7 +443,8 @@ extension NearbyWater {
             (otherCause ?? "fog", other, otherCause == "fog" ? visM : otherCause == "heavy_rain" ? rainMm : nil),
         ]
         guard let worst = checks.map(\.1).max(), worst > .green,
-              let cause = checks.first(where: { $0.1 == worst }) else { return nil }
+            let cause = checks.first(where: { $0.1 == worst })
+        else { return nil }
         return Reason(condition: "nearby_water", light: worst, topic: cause.0, value: cause.2)
     }
 }
@@ -449,11 +454,12 @@ extension ClubForecast {
     /// water within 1 km of the launch point into the first six hours.
     func withSampleNearby() -> ClubForecast {
         guard let topic = UserDefaults.standard.string(forKey: DefaultsKey.sampleNearby) else { return self }
-        let near = switch topic {
-        case "wind": NearbyWater(light: .red, windMs: 9, gustMs: 12, waveM: 0.3, visM: 20_000, rainMm: 0, other: .green)
-        case "waves": NearbyWater(light: .red, windMs: 4, gustMs: 6, waveM: 0.45, visM: 20_000, rainMm: 0, other: .green)
-        default: NearbyWater(light: .red, windMs: 1, gustMs: 2, waveM: 0, visM: 300, rainMm: 0, other: .red, otherCause: "fog")
-        }
+        let near =
+            switch topic {
+            case "wind": NearbyWater(light: .red, windMs: 9, gustMs: 12, waveM: 0.3, visM: 20_000, rainMm: 0, other: .green)
+            case "waves": NearbyWater(light: .red, windMs: 4, gustMs: 6, waveM: 0.45, visM: 20_000, rainMm: 0, other: .green)
+            default: NearbyWater(light: .red, windMs: 1, gustMs: 2, waveM: 0, visM: 300, rainMm: 0, other: .red, otherCause: "fog")
+            }
         guard let reason = near.reason(with: .standard) else { return self }
         var copy = self
         copy.hours = hours.enumerated().map { i, hour in

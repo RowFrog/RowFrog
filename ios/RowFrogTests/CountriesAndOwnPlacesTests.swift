@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 final class CountriesAndOwnPlacesTests: XCTestCase {
@@ -10,8 +11,9 @@ final class CountriesAndOwnPlacesTests: XCTestCase {
     }
 
     private func club(_ id: String, _ name: String, country: String, at point: Coordinate, region: String? = nil) -> Club {
-        Club(id: id, name: name, shortName: nil, address: "", website: nil, launchPoint: point,
-             launchPointVerified: false, country: country, region: region)
+        Club(
+            id: id, name: name, shortName: nil, address: "", website: nil, launchPoint: point,
+            launchPointVerified: false, country: country, region: region)
     }
 
     private func country(_ code: String, south: Double, west: Double, north: Double, east: Double) -> Country {
@@ -19,16 +21,24 @@ final class CountriesAndOwnPlacesTests: XCTestCase {
     }
 
     private var austria: [Lake] {
-        [Lake(id: "river-donau", name: "Donau", center: Coordinate(lat: 48.2, lon: 16.4), clubs: [
-            club("argonauten", "Wiener Ruderklub Argonauten", country: "at", at: Coordinate(lat: 48.24, lon: 16.43), region: "Wien"),
-        ])]
+        [
+            Lake(
+                id: "river-donau", name: "Donau", center: Coordinate(lat: 48.2, lon: 16.4),
+                clubs: [
+                    club("argonauten", "Wiener Ruderklub Argonauten", country: "at", at: Coordinate(lat: 48.24, lon: 16.43), region: "Wien")
+                ])
+        ]
     }
 
     private var switzerland: [Lake] {
-        [Lake(id: "zurichsee", name: "Zürichsee", center: Coordinate(lat: 47.25, lon: 8.7), clubs: [
-            club("seeclub-zurich", "Seeclub Zürich", country: "ch", at: Coordinate(lat: 47.36, lon: 8.54)),
-            club("rc-zurich", "Ruderclub Zürich", country: "ch", at: Coordinate(lat: 47.35, lon: 8.55)),
-        ])]
+        [
+            Lake(
+                id: "zurichsee", name: "Zürichsee", center: Coordinate(lat: 47.25, lon: 8.7),
+                clubs: [
+                    club("seeclub-zurich", "Seeclub Zürich", country: "ch", at: Coordinate(lat: 47.36, lon: 8.54)),
+                    club("rc-zurich", "Ruderclub Zürich", country: "ch", at: Coordinate(lat: 47.35, lon: 8.55)),
+                ])
+        ]
     }
 
     func testCountriesLoadOneByOneAndSearchFiltersByCountry() {
@@ -69,8 +79,9 @@ final class CountriesAndOwnPlacesTests: XCTestCase {
         let store = LocationStore(defaults: defaults)
         store.addCountry("ch", lakes: switzerland)
         store.add(switzerland[0].clubs[0])
-        let place = OwnPlace(name: "Our jetty", kind: .water, website: nil,
-                             coordinate: Coordinate(lat: 47.3, lon: 8.6), waterName: "Zürichsee", shared: false)
+        let place = OwnPlace(
+            name: "Our jetty", kind: .water, website: nil,
+            coordinate: Coordinate(lat: 47.3, lon: 8.6), waterName: "Zürichsee", shared: false)
         store.addOwnPlace(place)
         XCTAssertEqual(store.saved.map(\.id), ["seeclub-zurich", place.id])
         XCTAssertTrue(store.saved[1].isOwnPlace)
@@ -86,8 +97,9 @@ final class CountriesAndOwnPlacesTests: XCTestCase {
     }
 
     func testSuggestionLinkCarriesThePlaceButNothingPrivate() throws {
-        let place = OwnPlace(name: "Bootshaus Nord", kind: .boathouse, website: URL(string: "https://example.org"),
-                             coordinate: Coordinate(lat: 47.123456, lon: 8.5), waterName: nil, shared: true)
+        let place = OwnPlace(
+            name: "Bootshaus Nord", kind: .boathouse, website: URL(string: "https://example.org"),
+            coordinate: Coordinate(lat: 47.123456, lon: 8.5), waterName: nil, shared: true)
         let url = try XCTUnwrap(place.suggestionURL)
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         XCTAssertEqual(url.host(), "github.com")
@@ -96,8 +108,9 @@ final class CountriesAndOwnPlacesTests: XCTestCase {
     }
 
     func testSuggestionGoesToTheRowFrogService() throws {
-        let place = OwnPlace(name: "Bootshaus Nord", kind: .boathouse, website: nil,
-                             coordinate: Coordinate(lat: 47.5, lon: 9.7), waterName: "Bodensee", shared: true)
+        let place = OwnPlace(
+            name: "Bootshaus Nord", kind: .boathouse, website: nil,
+            coordinate: Coordinate(lat: 47.5, lon: 9.7), waterName: "Bodensee", shared: true)
         let api = APIClient(baseURL: URL(string: "https://api.rowfrog.com/v1")!)
         let request = try place.suggestionRequest(api: api, country: "at")
         XCTAssertEqual(request.url?.absoluteString, "https://api.rowfrog.com/v1/suggestions")
@@ -112,15 +125,16 @@ final class CountriesAndOwnPlacesTests: XCTestCase {
 
     func testPhoneForecastAppliesTheRowingLightRules() throws {
         let json = """
-        {"hourly": {"time": ["2026-10-23T10:00", "2026-10-23T11:00", "2026-10-23T22:00"],
-          "temperature_2m": [12, 13, 8], "wind_speed_10m": [3, 9, 2], "wind_gusts_10m": [5, 14, 3],
-          "wind_direction_10m": [200, 210, 220], "cloud_cover": [50, 80, 10], "visibility": [20000, 800, 20000],
-          "precipitation": [0, 2, 0], "weather_code": [2, 95, 0], "apparent_temperature": [11, 10, 6],
-          "relative_humidity_2m": [70, 90, 80], "dew_point_2m": [6, 11, 5], "pressure_msl": [1015, 1009, 1012],
-          "cape": [0, 1200, 0], "is_day": [1, 1, 0]}}
-        """
-        let place = Club(id: "own-x", name: "X", shortName: nil, address: "", website: nil,
-                         launchPoint: Coordinate(lat: 47.9, lon: 11.3), launchPointVerified: true, source: "own")
+            {"hourly": {"time": ["2026-10-23T10:00", "2026-10-23T11:00", "2026-10-23T22:00"],
+              "temperature_2m": [12, 13, 8], "wind_speed_10m": [3, 9, 2], "wind_gusts_10m": [5, 14, 3],
+              "wind_direction_10m": [200, 210, 220], "cloud_cover": [50, 80, 10], "visibility": [20000, 800, 20000],
+              "precipitation": [0, 2, 0], "weather_code": [2, 95, 0], "apparent_temperature": [11, 10, 6],
+              "relative_humidity_2m": [70, 90, 80], "dew_point_2m": [6, 11, 5], "pressure_msl": [1015, 1009, 1012],
+              "cape": [0, 1200, 0], "is_day": [1, 1, 0]}}
+            """
+        let place = Club(
+            id: "own-x", name: "X", shortName: nil, address: "", website: nil,
+            launchPoint: Coordinate(lat: 47.9, lon: 11.3), launchPointVerified: true, source: "own")
         let forecast = try PlaceForecaster.forecast(place, openMeteo: Data(json.utf8))
         XCTAssertEqual(forecast.hours.map(\.light), [.green, .red, .red])
         let stormy = Set(forecast.hours[1].reasons.map(\.condition))

@@ -1,5 +1,6 @@
 import MapKit
 import XCTest
+
 @testable import RowFrog
 
 /// The Location map: one pin zoomed out, the clubhouse and the launch point
@@ -11,7 +12,7 @@ final class LocationPinsTests: XCTestCase {
     func testPinsSplitOnlyWhenZoomedInFarEnough() {
         // About 110 m north of the launch point.
         let clubhouse = CLLocationCoordinate2D(latitude: 47.99766, longitude: 11.34745)
-        let wide = MKCoordinateSpan(latitudeDelta: 0.0135, longitudeDelta: 0.02)   // ~1.5 km
+        let wide = MKCoordinateSpan(latitudeDelta: 0.0135, longitudeDelta: 0.02)  // ~1.5 km
         let close = MKCoordinateSpan(latitudeDelta: 0.00225, longitudeDelta: 0.0033)  // ~250 m
         XCTAssertFalse(LaunchPointDetails.shouldSplit(clubhouse, from: launch, span: wide, size: size, now: false))
         XCTAssertTrue(LaunchPointDetails.shouldSplit(clubhouse, from: launch, span: close, size: size, now: false))
@@ -26,8 +27,9 @@ final class LocationPinsTests: XCTestCase {
     }
 
     private func club(set: Bool, verified: Bool = false, house: Coordinate?) -> Club {
-        var club = Club(id: "rc", name: "RC", shortName: nil, address: "", website: nil,
-                        launchPoint: Coordinate(lat: launch.latitude, lon: launch.longitude), launchPointVerified: verified)
+        var club = Club(
+            id: "rc", name: "RC", shortName: nil, address: "", website: nil,
+            launchPoint: Coordinate(lat: launch.latitude, lon: launch.longitude), launchPointVerified: verified)
         club.launchPointSet = set
         club.clubhouse = house
         return club

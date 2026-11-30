@@ -31,22 +31,32 @@ enum QuickActions {
     /// shown last other than the first one.
     static func list(saved: [Place], homeID: String?, lastOpened: String?) -> [QuickAction] {
         guard let first = saved.first else {
-            return [QuickAction(title: tr("Add a club"), subtitle: tr("Search for a rowing club or lake"),
-                                symbol: "plus.circle", link: link("add"))]
+            return [
+                QuickAction(
+                    title: tr("Add a club"), subtitle: tr("Search for a rowing club or lake"),
+                    symbol: "plus.circle", link: link("add"))
+            ]
         }
         let isHome = first.id == homeID
         let firstLine = isHome ? [tr("Home base"), first.water].compactMap { $0 }.joined(separator: " · ") : first.water
-        var items = [QuickAction(title: first.name, subtitle: firstLine, symbol: isHome ? "house" : "figure.rower",
-                                 link: link("club", first.id))]
+        var items = [
+            QuickAction(
+                title: first.name, subtitle: firstLine, symbol: isHome ? "house" : "figure.rower",
+                link: link("club", first.id))
+        ]
         if let view = first.viewTitle {
             items.append(QuickAction(title: view, subtitle: first.water, symbol: "water.waves", link: link("lake", first.id)))
         }
-        items.append(QuickAction(title: tr("Rain radar"), subtitle: tr("Around %@", first.name), symbol: "cloud.rain",
-                                 link: link("radar", first.id)))
+        items.append(
+            QuickAction(
+                title: tr("Rain radar"), subtitle: tr("Around %@", first.name), symbol: "cloud.rain",
+                link: link("radar", first.id)))
         let others = saved.dropFirst()
         if let last = others.first(where: { $0.id == lastOpened }) {
-            items.append(QuickAction(title: last.name, subtitle: tr("Last opened"), symbol: "clock.arrow.circlepath",
-                                     link: link("club", last.id)))
+            items.append(
+                QuickAction(
+                    title: last.name, subtitle: tr("Last opened"), symbol: "clock.arrow.circlepath",
+                    link: link("club", last.id)))
         } else if let next = others.first {
             items.append(QuickAction(title: next.name, subtitle: next.water, symbol: "figure.rower", link: link("club", next.id)))
         }
@@ -68,8 +78,9 @@ enum QuickActions {
         locations.saved.map { club in
             let lake = locations.lake(of: club)
             let water = lake.flatMap { $0.waterUnknown ? nil : $0.title }
-            return Place(id: club.id, name: club.displayName, water: water,
-                         viewTitle: lake?.hasOutline == false ? nil : lake?.water.viewTitle)
+            return Place(
+                id: club.id, name: club.displayName, water: water,
+                viewTitle: lake?.hasOutline == false ? nil : lake?.water.viewTitle)
         }
     }
 
@@ -83,13 +94,15 @@ enum QuickActions {
     /// Hands the menu to iOS; called as the user leaves the app, as WidgetBridge.
     @MainActor
     static func publish(_ locations: LocationStore) {
-        let items = list(saved: places(locations), homeID: locations.homeID,
-                         lastOpened: UserDefaults.standard.string(forKey: DefaultsKey.lastOpenedClub))
+        let items = list(
+            saved: places(locations), homeID: locations.homeID,
+            lastOpened: UserDefaults.standard.string(forKey: DefaultsKey.lastOpenedClub))
         UIApplication.shared.shortcutItems = items.map { item in
-            UIApplicationShortcutItem(type: "com.rowfrog.RowFrog.open", localizedTitle: item.title,
-                                      localizedSubtitle: item.subtitle,
-                                      icon: UIApplicationShortcutIcon(systemImageName: item.symbol),
-                                      userInfo: [linkKey: item.link.absoluteString as NSString])
+            UIApplicationShortcutItem(
+                type: "com.rowfrog.RowFrog.open", localizedTitle: item.title,
+                localizedSubtitle: item.subtitle,
+                icon: UIApplicationShortcutIcon(systemImageName: item.symbol),
+                userInfo: [linkKey: item.link.absoluteString as NSString])
         }
     }
 

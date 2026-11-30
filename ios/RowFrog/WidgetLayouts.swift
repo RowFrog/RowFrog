@@ -144,14 +144,16 @@ extension RowingSnapshot {
         switch condition {
         case .temperature:
             let sky = hour.map { Sky(hour: $0).symbol(night: $0.sunUp == false) } ?? Condition.temperature.symbol
-            return WidgetValue(condition: condition, symbol: sky, text: Format.degrees(hour?.temperatureC),
-                               note: hour?.apparentTemperatureC.map { tr("Feels like %@", Format.degrees($0)) } ?? "")
+            return WidgetValue(
+                condition: condition, symbol: sky, text: Format.degrees(hour?.temperatureC),
+                note: hour?.apparentTemperatureC.map { tr("Feels like %@", Format.degrees($0)) } ?? "")
         case .feelsLike:
             return WidgetValue(condition: condition, symbol: Condition.feelsLike.symbol, text: Format.degrees(hour?.apparentTemperatureC))
         case .waterTemperature:
             if let measured = forecast?.waterTemperature {
-                return WidgetValue(condition: condition, symbol: condition.symbol, text: Format.degrees(measured.celsius, digits: 1),
-                                   note: tr("Measured %@", Format.time(measured.measuredAt)))
+                return WidgetValue(
+                    condition: condition, symbol: condition.symbol, text: Format.degrees(measured.celsius, digits: 1),
+                    note: tr("Measured %@", Format.time(measured.measuredAt)))
             }
             if let estimate = forecast?.estimatedWaterC {
                 return WidgetValue(condition: condition, symbol: condition.symbol, text: "≈ " + Format.degrees(estimate), note: tr("Estimated"))
@@ -159,14 +161,17 @@ extension RowingSnapshot {
             return WidgetValue(condition: condition, symbol: condition.symbol, text: "–")
         case .wind:
             let wind = hour?.shownWind
-            return WidgetValue(condition: condition, symbol: condition.symbol, text: Format.windRange(wind?.speed, wind?.gust),
-                               light: cause, note: nearby ?? hour?.windFromDeg.map { tr("from %@", Format.compass($0)) } ?? "")
+            return WidgetValue(
+                condition: condition, symbol: condition.symbol, text: Format.windRange(wind?.speed, wind?.gust),
+                light: cause, note: nearby ?? hour?.windFromDeg.map { tr("from %@", Format.compass($0)) } ?? "")
         case .waves:
-            return WidgetValue(condition: condition, symbol: condition.symbol, text: Format.waves(hour?.shownWaveHeightM),
-                               light: cause, note: nearby ?? "")
+            return WidgetValue(
+                condition: condition, symbol: condition.symbol, text: Format.waves(hour?.shownWaveHeightM),
+                light: cause, note: nearby ?? "")
         case .visibility:
-            return WidgetValue(condition: condition, symbol: condition.symbol, text: Format.distance(hour?.shownVisibilityM),
-                               light: cause, note: nearby ?? "")
+            return WidgetValue(
+                condition: condition, symbol: condition.symbol, text: Format.distance(hour?.shownVisibilityM),
+                light: cause, note: nearby ?? "")
         default:
             return rainValue
         }
@@ -183,8 +188,9 @@ extension RowingSnapshot {
     var rainValue: WidgetValue {
         if let storm = stormAhead {
             let text = storm.time <= date ? tr("Now") : tr("From %@", Format.time(storm.time))
-            return WidgetValue(condition: .thunderstorm, symbol: "cloud.bolt.fill", text: text,
-                               light: Condition.thunderstorm.cause(in: storm), note: tr("Thunderstorm"))
+            return WidgetValue(
+                condition: .thunderstorm, symbol: "cloud.bolt.fill", text: text,
+                light: Condition.thunderstorm.cause(in: storm), note: tr("Thunderstorm"))
         }
         let cause = current.flatMap { Condition.precipitation.cause(in: $0) }
         if let radar = rainAhead {
@@ -218,24 +224,28 @@ extension RowingSnapshot {
             let sun = sunDay(on: day, calendar: calendar)
             let sunHours = sun.map { Self.daylightHours(of: $0, calendar: calendar) }
             // With sun times: every hour with daylight in it, the sunrise and sunset hours too.
-            let hours = sunHours.map { list in forecast.hours.filter { list.contains($0.time) } }
+            let hours =
+                sunHours.map { list in forecast.hours.filter { list.contains($0.time) } }
                 ?? daylight.filter { calendar.isDate($0.time, inSameDayAs: day) }
             let past = hours.map { $0.time.addingTimeInterval(3600) <= date }
             if let first = hours.first, past.contains(false) {
-                let label = calendar.isDateInToday(day) || calendar.isDateInTomorrow(day)
+                let label =
+                    calendar.isDateInToday(day) || calendar.isDateInTomorrow(day)
                     ? Format.day(day, calendar: calendar)
                     : day.formatted(.dateTime.weekday(.abbreviated).day().locale(Format.locale))
                 let earlier = earlierHours(before: first.time, on: day, calendar: calendar)
                 let start = calendar.date(byAdding: .hour, value: -earlier, to: first.time) ?? first.time
                 let isToday = calendar.isDate(date, inSameDayAs: day)
-                result.append(WidgetDay(label: label, lights: hours.map { daylightLight($0, sun: sun) }, past: past,
-                                        good: isStale ? nil : goodStretch(hours),
-                                        missing: missingHours(after: forecast.hours.last?.time, on: day, calendar: calendar),
-                                        earlier: earlier,
-                                        firstHour: calendar.component(.hour, from: start),
-                                        now: isToday ? hourOfDay(date, calendar: calendar) : nil,
-                                        nightBefore: sun.flatMap { sun in sunHours?.first.map { sun.sunrise.timeIntervalSince($0) / 3600 } } ?? 0,
-                                        nightAfter: sun.flatMap { sun in sunHours?.last.map { $0.addingTimeInterval(3600).timeIntervalSince(sun.sunset) / 3600 } } ?? 0))
+                result.append(
+                    WidgetDay(
+                        label: label, lights: hours.map { daylightLight($0, sun: sun) }, past: past,
+                        good: isStale ? nil : goodStretch(hours),
+                        missing: missingHours(after: forecast.hours.last?.time, on: day, calendar: calendar),
+                        earlier: earlier,
+                        firstHour: calendar.component(.hour, from: start),
+                        now: isToday ? hourOfDay(date, calendar: calendar) : nil,
+                        nightBefore: sun.flatMap { sun in sunHours?.first.map { sun.sunrise.timeIntervalSince($0) / 3600 } } ?? 0,
+                        nightAfter: sun.flatMap { sun in sunHours?.last.map { $0.addingTimeInterval(3600).timeIntervalSince(sun.sunset) / 3600 } } ?? 0))
             }
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             day = next
@@ -421,8 +431,9 @@ extension RowingWidgetView {
     }
 
     var coldWaterKit: ColdWaterKit? {
-        ColdWaterKit(waterC: snapshot.forecast?.waterTemperature?.celsius ?? snapshot.forecast?.estimatedWaterC,
-                     limits: AppSettings.shared.limits(at: snapshot.forecast?.clubId))
+        ColdWaterKit(
+            waterC: snapshot.forecast?.waterTemperature?.celsius ?? snapshot.forecast?.estimatedWaterC,
+            limits: AppSettings.shared.limits(at: snapshot.forecast?.clubId))
     }
 
     func coldWaterSymbol(_ kit: ColdWaterKit) -> some View {
@@ -551,12 +562,14 @@ extension RowingWidgetView {
                 GridRow {
                     ForEach(values[(row * 3)..<(row * 3 + 3)], id: \.condition) { value in
                         VStack(alignment: .leading, spacing: 1) {
-                            Label(shortName(value.condition),
-                                  systemImage: value.condition == .temperature ? Condition.temperature.symbol : value.symbol)
-                                .font(.caption2.weight(.semibold))
-                                .opacity(0.8)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                            Label(
+                                shortName(value.condition),
+                                systemImage: value.condition == .temperature ? Condition.temperature.symbol : value.symbol
+                            )
+                            .font(.caption2.weight(.semibold))
+                            .opacity(0.8)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             Text(value.text)
                                 .font(.title3.weight(.medium))
                                 .lineLimit(1)
@@ -642,8 +655,10 @@ extension RowingWidgetView {
     /// the temperatures go without "°", as in the 48 h table (owner, 13 Nov 2026).
     /// With lines, the temperatures are one of them, in the same small style (owner, 14 Nov 2026);
     /// without `temperature` (medium) only time, symbol and light show.
-    func hourRow(count: Int, lines: [HourLine], legend: Bool = false, big: Bool = false, temperature: Bool = true,
-                 fit: WidgetFit = .regular) -> some View {
+    func hourRow(
+        count: Int, lines: [HourLine], legend: Bool = false, big: Bool = false, temperature: Bool = true,
+        fit: WidgetFit = .regular
+    ) -> some View {
         // At night the dark hours after "Now" fold into one column up to sunrise, as in the
         // app's 48-hour table (owner pick B, 15 Nov 2026), so the row reaches the morning.
         let columns = snapshot.hourColumns(count)
@@ -702,10 +717,11 @@ extension RowingWidgetView {
                 GridRow {
                     if legend { legendLabel(Condition.temperature.symbol, AppSettings.shared.temperatureUnit.symbol) }
                     ForEach(columns) { column in
-                        let celsius: Double? = switch column {
-                        case let .hour(hour): hour.temperatureC
-                        case let .night(night, _): night.lowestC
-                        }
+                        let celsius: Double? =
+                            switch column {
+                            case let .hour(hour): hour.temperatureC
+                            case let .night(night, _): night.lowestC
+                            }
                         let text = Text(legend ? Format.temperatureNumber(celsius) : Format.degrees(celsius))
                         if lines.isEmpty {
                             text
@@ -760,13 +776,15 @@ extension RowingWidgetView {
     private func nightBand(_ column: WidgetHourColumn, _ edge: BandEdge, gap: CGFloat) -> some View {
         Group {
             if case .night = column {
-                UnevenRoundedRectangle(topLeadingRadius: edge == .top ? 6 : 0, bottomLeadingRadius: edge == .bottom ? 6 : 0,
-                                       bottomTrailingRadius: edge == .bottom ? 6 : 0, topTrailingRadius: edge == .top ? 6 : 0,
-                                       style: .continuous)
-                    .fill(Color.indigo.opacity(plain ? 0.14 : 0.32))
-                    .padding(.top, edge == .top ? -2 : -gap / 2)
-                    .padding(.bottom, edge == .bottom ? -2 : -gap / 2)
-                    .padding(.horizontal, 1)
+                UnevenRoundedRectangle(
+                    topLeadingRadius: edge == .top ? 6 : 0, bottomLeadingRadius: edge == .bottom ? 6 : 0,
+                    bottomTrailingRadius: edge == .bottom ? 6 : 0, topTrailingRadius: edge == .top ? 6 : 0,
+                    style: .continuous
+                )
+                .fill(Color.indigo.opacity(plain ? 0.14 : 0.32))
+                .padding(.top, edge == .top ? -2 : -gap / 2)
+                .padding(.bottom, edge == .bottom ? -2 : -gap / 2)
+                .padding(.horizontal, 1)
             }
         }
         .accessibilityHidden(true)

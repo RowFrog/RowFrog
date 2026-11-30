@@ -36,8 +36,12 @@ struct SunPathGraph: View {
                 layer.clip(to: Path(CGRect(x: 0, y: horizon, width: size.width, height: size.height - horizon)))
                 layer.stroke(path, with: .color(.secondary.opacity(0.5)), lineWidth: max(1, lineWidth - 1))
             }
-            context.stroke(Path { $0.move(to: CGPoint(x: 0, y: horizon)); $0.addLine(to: CGPoint(x: size.width, y: horizon)) },
-                           with: .color(.secondary), lineWidth: 1)
+            context.stroke(
+                Path {
+                    $0.move(to: CGPoint(x: 0, y: horizon))
+                    $0.addLine(to: CGPoint(x: size.width, y: horizon))
+                },
+                with: .color(.secondary), lineWidth: 1)
             for (a, b) in [(firstLight, sunrise), (sunset, lastLight)] {
                 context.fill(Path(CGRect(x: x(a), y: horizon - 2, width: x(b) - x(a), height: 4)), with: .color(.orange.opacity(0.35)))
             }
@@ -108,16 +112,20 @@ struct ConditionsPreviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Current conditions: proposal").font(.largeTitle.bold()).padding(.top, 24)
-                Text("A compact card on the club page. Every tile can be tapped and opens a larger view from the bottom, like in the Weather app. Sample values.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text(
+                    "A compact card on the club page. Every tile can be tapped and opens a larger view from the bottom, like in the Weather app. Sample values."
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
                 CompactConditionsMock(wideSun: false)
                 optionHeader("Graphics for humidity and cloud cover")
                 GraphicOptionsMock()
                 Text("Larger views when a tile is tapped").font(.title2.bold()).padding(.top, 8)
-                Text("Charts can be dragged sideways: back to yesterday and forward up to 7 days. Arrows above a chart show where the value rises, falls or stays the same in each 3 hours; on the wind chart they show the wind direction instead. ⓘ explains the limits.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text(
+                    "Charts can be dragged sideways: back to yesterday and forward up to 7 days. Arrows above a chart show where the value rises, falls or stays the same in each 3 hours; on the wind chart they show the wind direction instead. ⓘ explains the limits."
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
                 ForEach(DetailMock.all) { DetailMockView(detail: $0) }
             }
             .padding(.horizontal)
@@ -134,8 +142,10 @@ struct ConditionsPreviewView: View {
 
 /// One small tile of the compact card: icon, title and chevron on top, the
 /// value with a short detail below and a small graphic on the right.
-private func compactTile(_ symbol: String, _ title: String, _ value: String, _ detail: String,
-                         @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
+private func compactTile(
+    _ symbol: String, _ title: String, _ value: String, _ detail: String,
+    @ViewBuilder accessory: () -> some View = { EmptyView() }
+) -> some View {
     VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 4) {
             Image(systemName: symbol).symbolRenderingMode(.hierarchical).frame(width: 16)
@@ -159,8 +169,10 @@ private func compactTile(_ symbol: String, _ title: String, _ value: String, _ d
     .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
 }
 
-private func compactTile(_ condition: Condition, _ value: String, _ detail: String,
-                         @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
+private func compactTile(
+    _ condition: Condition, _ value: String, _ detail: String,
+    @ViewBuilder accessory: () -> some View = { EmptyView() }
+) -> some View {
     compactTile(condition.symbol, condition.title, value, detail, accessory: accessory)
 }
 
@@ -325,8 +337,10 @@ private struct GraphicOptionsMock: View {
                     }
                 }
             }
-            Text("C2 is the weather map symbol: the sky in eighths. C3 shows high, middle and low cloud; low cloud matters most for visibility. C5 puts the cloud above the layers.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(
+                "C2 is the weather map symbol: the sky in eighths. C3 shows high, middle and low cloud; low cloud matters most for visibility. C5 puts the cloud above the layers."
+            )
+            .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -363,7 +377,8 @@ struct DewGap: View {
         let offset = min(gap, 8) / 8 * (width - 12)
         VStack(spacing: 3) {
             // The gap in the user's unit: a difference, so °F is 1.8 times °C.
-            Text("\(Int((AppSettings.shared.temperatureUnit == .celsius ? gap : gap * 1.8).rounded()))°").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            Text("\(Int((AppSettings.shared.temperatureUnit == .celsius ? gap : gap * 1.8).rounded()))°").font(.caption2.weight(.semibold)).foregroundStyle(
+                .secondary)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.secondary.opacity(0.25)).frame(height: 4)
                 Circle().fill(Color.teal).frame(width: 10, height: 10)
@@ -386,8 +401,9 @@ struct OktaDisc: View {
                 let c = CGPoint(x: size.width / 2, y: size.height / 2)
                 var pie = Path()
                 pie.move(to: c)
-                pie.addArc(center: c, radius: size.width / 2 - 1, startAngle: .degrees(-90),
-                           endAngle: .degrees(-90 + 360 * Double(eighths) / 8), clockwise: false)
+                pie.addArc(
+                    center: c, radius: size.width / 2 - 1, startAngle: .degrees(-90),
+                    endAngle: .degrees(-90 + 360 * Double(eighths) / 8), clockwise: false)
                 pie.closeSubpath()
                 context.fill(pie, with: .color(.gray))
             }
@@ -666,8 +682,10 @@ private struct DetailMockView: View {
     @ViewBuilder
     private var facts: some View {
         if detail.twoColumnFacts {
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
-                      alignment: .leading, spacing: 8) {
+            LazyVGrid(
+                columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
+                alignment: .leading, spacing: 8
+            ) {
                 ForEach(Array(detail.facts.enumerated()), id: \.offset) { _, fact in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(fact.0).font(.caption).foregroundStyle(.secondary)
@@ -714,7 +732,10 @@ private struct LimitInfo: View {
 extension DetailMock {
     private static let air: [Double] = [11, 10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 7, 8, 10, 11, 12, 13, 14, 14, 13, 12, 11, 10, 10]
     private static let feels: [Double] = [9, 8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 5, 6, 8, 10, 11, 12, 13, 13, 12, 10, 9, 8, 8]
-    private static let pressure: [Double] = [1023, 1023, 1023, 1022.8, 1022.5, 1022.1, 1021.8, 1021.5, 1021.2, 1021, 1020.6, 1020.2, 1019.8, 1019.4, 1019, 1018.6, 1018.3, 1018, 1017.7, 1017.4, 1017.2, 1017, 1016.8, 1016.6]
+    private static let pressure: [Double] = [
+        1023, 1023, 1023, 1022.8, 1022.5, 1022.1, 1021.8, 1021.5, 1021.2, 1021, 1020.6, 1020.2, 1019.8, 1019.4, 1019, 1018.6, 1018.3, 1018, 1017.7, 1017.4,
+        1017.2, 1017, 1016.8, 1016.6,
+    ]
 
     private static func d(_ c: Condition) -> (String, String) { (c.symbol, c.title) }
 
@@ -731,13 +752,19 @@ extension DetailMock {
             symbol: d(.feelsLike).0, title: d(.feelsLike).1, value: "9°", note: "2° colder than the air: wind chill", unit: "°C",
             series: [Series(name: "Air", values: air, color: .orange), Series(name: "Feels like", values: feels, color: .blue)],
             trendStep: 0.5,
-            facts: [("Why", "Wind 2 m/s, gusts 4 m/s"), ("Humidity", "80 %"), ("Sun", "down"), ("On the water", "feels about 1° colder again from the boat's speed")],
+            facts: [
+                ("Why", "Wind 2 m/s, gusts 4 m/s"), ("Humidity", "80 %"), ("Sun", "down"),
+                ("On the water", "feels about 1° colder again from the boat's speed"),
+            ],
             rowing: "Feels colder than 5 °C: gloves or pogies and a hat.",
             source: "Apparent temperature from air temperature, wind, humidity and sun (DWD via Open-Meteo)."
         ),
         DetailMock(
             symbol: d(.humidity).0, title: d(.humidity).1, value: "80 %", note: "Dew point 8° · 3° below the air", unit: "%",
-            series: [Series(name: "Humidity", values: [80, 82, 85, 87, 89, 91, 93, 94, 95, 96, 96, 94, 90, 84, 78, 72, 68, 65, 64, 66, 70, 74, 77, 79], color: .teal)],
+            series: [
+                Series(
+                    name: "Humidity", values: [80, 82, 85, 87, 89, 91, 93, 94, 95, 96, 96, 94, 90, 84, 78, 72, 68, 65, 64, 66, 70, 74, 77, 79], color: .teal)
+            ],
             trendStep: 2.5,
             facts: [("Dew point", "8 °C"), ("Air minus dew point", "3° (mist forms near 0–1°)"), ("Morning mist", "likely 04:00–08:00")],
             rowing: "When air and dew point meet, mist forms over the water: check visibility before going out early.",
@@ -751,18 +778,29 @@ extension DetailMock {
                 Series(name: "Gusts", values: [4, 4, 3, 3, 3, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9, 9, 8, 8, 7, 6, 5, 4, 4, 4], color: .purple),
             ],
             limits: [(5.5, .orange, "Wind: row with care"), (8, .red, "Wind: stay ashore")],
-            limitInfo: "Amber from 5.5 m/s (Beaufort 4, the first whitecaps) and red from 8 m/s (Beaufort 5, many whitecaps): in a single or double the boat gets hard to steer and water comes over the side. Gusts have their own limits: amber from 8 m/s and red from 12.8 m/s (46 km/h), the level at which DWD issues a strong-wind warning and the lake's warning lights start flashing. These are the app's starting values for small boats and can be tuned with rowers.",
+            limitInfo:
+                "Amber from 5.5 m/s (Beaufort 4, the first whitecaps) and red from 8 m/s (Beaufort 5, many whitecaps): in a single or double the boat gets hard to steer and water comes over the side. Gusts have their own limits: amber from 8 m/s and red from 12.8 m/s (46 km/h), the level at which DWD issues a strong-wind warning and the lake's warning lights start flashing. These are the app's starting values for small boats and can be tuned with rowers.",
             yDomain: 0...14,
             windFrom: { h in h < 12 ? 90 : h < 20 ? 90 + Double(h - 12) * 22.5 : 270 },
-            facts: [("Beaufort", "2 · light breeze"), ("Direction", "E now, turning W tomorrow afternoon"), ("Open water upwind", "0.1 km"), ("Strongest gust", "9 m/s at 15:00")],
+            facts: [
+                ("Beaufort", "2 · light breeze"), ("Direction", "E now, turning W tomorrow afternoon"), ("Open water upwind", "0.1 km"),
+                ("Strongest gust", "9 m/s at 15:00"),
+            ],
             rowing: "Calm now; gusts reach the amber limit tomorrow afternoon. The arrows above the chart show where the wind blows to.",
             source: "Wind at 10 m and gusts, DWD ICON via Open-Meteo."
         ),
         DetailMock(
             symbol: d(.waves).0, title: d(.waves).1, value: "0.01 m", note: "Wind blows off the shore", unit: "m",
-            series: [Series(name: "Waves", values: [0.01, 0.01, 0.01, 0.01, 0, 0, 0, 0.01, 0.01, 0.02, 0.04, 0.05, 0.08, 0.1, 0.14, 0.16, 0.15, 0.12, 0.1, 0.07, 0.05, 0.03, 0.02, 0.01], color: .blue)],
+            series: [
+                Series(
+                    name: "Waves",
+                    values: [
+                        0.01, 0.01, 0.01, 0.01, 0, 0, 0, 0.01, 0.01, 0.02, 0.04, 0.05, 0.08, 0.1, 0.14, 0.16, 0.15, 0.12, 0.1, 0.07, 0.05, 0.03, 0.02, 0.01,
+                    ], color: .blue)
+            ],
             limits: [(0.15, .orange, "Row with care"), (0.3, .red, "Stay ashore")],
-            limitInfo: "Amber from 0.15 m and red from 0.30 m wave height. A racing single sits only about 10–15 cm above the water at its side, so from about 15 cm waves start to wash in; from about 30 cm the boat fills and capsizing becomes likely. The waves are calculated from the wind and the open water upwind, not measured.",
+            limitInfo:
+                "Amber from 0.15 m and red from 0.30 m wave height. A racing single sits only about 10–15 cm above the water at its side, so from about 15 cm waves start to wash in; from about 30 cm the boat fills and capsizing becomes likely. The waves are calculated from the wind and the open water upwind, not measured.",
             yDomain: 0...0.4, trendStep: 0.015,
             facts: [("Open water upwind", "0.1 km (wind off the shore)"), ("Highest", "0.16 m at 15:00"), ("Period", "about 1 s, short and steep")],
             rowing: "Flat now; around 15:00 the waves just reach the amber limit.",
@@ -770,66 +808,105 @@ extension DetailMock {
         ),
         DetailMock(
             symbol: d(.waterTemperature).0, title: d(.waterTemperature).1, value: "15.6°", note: "Measured 19:30 · Starnberg station", unit: "°C",
-            series: [Series(name: "Last 7 days", values: [17.2, 17.0, 16.9, 16.8, 16.6, 16.5, 16.4, 16.3, 16.3, 16.2, 16.1, 16.0, 16.0, 15.9, 15.9, 15.8, 15.8, 15.7, 15.7, 15.7, 15.6, 15.6, 15.6, 15.6], color: .cyan)],
+            series: [
+                Series(
+                    name: "Last 7 days",
+                    values: [
+                        17.2, 17.0, 16.9, 16.8, 16.6, 16.5, 16.4, 16.3, 16.3, 16.2, 16.1, 16.0, 16.0, 15.9, 15.9, 15.8, 15.8, 15.7, 15.7, 15.7, 15.6, 15.6,
+                        15.6, 15.6,
+                    ], color: .cyan)
+            ],
             limits: [(15, .orange, "Cold-water shock"), (10, .red, "Cold water")],
-            limitInfo: "Below about 15 °C a fall into the water causes cold-water shock: a gasp and fast breathing in the first minute. A rule of thumb says the minutes you can still help yourself in the water are about the water temperature in °C, so about 10 minutes at 10 °C. That is why the light turns amber below 15 °C and the advice gets stricter below 10 °C. Your club's own rules come first.",
+            limitInfo:
+                "Below about 15 °C a fall into the water causes cold-water shock: a gasp and fast breathing in the first minute. A rule of thumb says the minutes you can still help yourself in the water are about the water temperature in °C, so about 10 minutes at 10 °C. That is why the light turns amber below 15 °C and the advice gets stricter below 10 °C. Your club's own rules come first.",
             yDomain: 0...20, history: true,
             facts: [("Trend", "−1.6° in 7 days"), ("Station", "Starnberg (GKD 16663002)"), ("Depth", "surface"), ("Life jacket", "advised below 10 °C")],
-            rowing: "Below 15 °C wear clothes that keep you warm when wet. Below 10 °C we advise wearing a life jacket and rowing with a second boat or a safety boat nearby.",
+            rowing:
+                "Below 15 °C wear clothes that keep you warm when wet. Below 10 °C we advise wearing a life jacket and rowing with a second boat or a safety boat nearby.",
             source: "Gewässerkundlicher Dienst Bayern (LfU). The chart shows the last 7 days."
         ),
         DetailMock(
             symbol: d(.precipitation).0, title: d(.precipitation).1, value: "Dry", note: "Rain expected from 23:00", unit: "mm",
-            series: [Series(name: "Rain", values: [0, 0, 0, 0.2, 0.6, 0.9, 0.4, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.3], color: .blue, kind: .bars)],
+            series: [
+                Series(name: "Rain", values: [0, 0, 0, 0.2, 0.6, 0.9, 0.4, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.3], color: .blue, kind: .bars)
+            ],
             limits: [(4, .orange, "Heavy rain")],
-            limitInfo: "4 mm per hour is a common line for heavy rain (the UK Met Office uses it; DWD only warns from 15 mm per hour). From there you are soaked within minutes, visibility drops and a long outing takes on water. Hail always counts as red. Official DWD warnings for heavy rain or hail always win over this estimate.",
+            limitInfo:
+                "4 mm per hour is a common line for heavy rain (the UK Met Office uses it; DWD only warns from 15 mm per hour). From there you are soaked within minutes, visibility drops and a long outing takes on water. Hail always counts as red. Official DWD warnings for heavy rain or hail always win over this estimate.",
             yDomain: 0...6,
-            facts: [("Next 24 h", "2.6 mm in total"), ("Kind", "rain, no hail or snow"), ("Heaviest", "0.9 mm at 01:00"), ("Official warnings", "none (heavy rain and hail show here)"), ("Rowing light", "green: under 4 mm per hour")],
+            facts: [
+                ("Next 24 h", "2.6 mm in total"), ("Kind", "rain, no hail or snow"), ("Heaviest", "0.9 mm at 01:00"),
+                ("Official warnings", "none (heavy rain and hail show here)"), ("Rowing light", "green: under 4 mm per hour"),
+            ],
             rowing: "Light rain only; hail would come with a thunderstorm warning.",
             source: "Precipitation per hour and weather code, DWD via Open-Meteo."
         ),
         DetailMock(
             symbol: d(.visibility).0, title: d(.visibility).1, value: "32 km", note: "Clear now · fog expected 04:00–07:00", unit: "km",
-            series: [Series(name: "Visibility", values: [32, 30, 25, 20, 15, 10, 6, 3, 0.9, 0.4, 0.3, 0.7, 1.6, 4, 10, 20, 30, 35, 40, 40, 38, 35, 30, 28], color: .gray)],
+            series: [
+                Series(
+                    name: "Visibility", values: [32, 30, 25, 20, 15, 10, 6, 3, 0.9, 0.4, 0.3, 0.7, 1.6, 4, 10, 20, 30, 35, 40, 40, 38, 35, 30, 28], color: .gray
+                )
+            ],
             limits: [(5, .secondary, "Mist"), (1, .orange, "Fog: row with care"), (0.5, .red, "Stay ashore")],
-            limitInfo: "Fog means visibility under 1 km (the WMO definition): amber. Under 500 m you see another boat or a passenger ship only about 2 minutes ahead at rowing speed, and you lose sight of the shore: red. Mist (1–5 km) has no limit, but the app mentions it because it often thickens into fog. The scale is stretched at the bottom so short distances are easy to read.",
+            limitInfo:
+                "Fog means visibility under 1 km (the WMO definition): amber. Under 500 m you see another boat or a passenger ship only about 2 minutes ahead at rowing speed, and you lose sight of the shore: red. Mist (1–5 km) has no limit, but the app mentions it because it often thickens into fog. The scale is stretched at the bottom so short distances are easy to read.",
             yDomain: 0.1...80, logScale: true, trendStep: 1,
-            facts: [("Fog", "04:00–07:00, thickest 0.3 km at 06:00"), ("Mist", "08:00–09:00, 1.6–4 km"), ("Rowing possible", "from about 08:00 by visibility (sunrise 07:40)"), ("Official fog warning", "none"), ("Lake view", "fog shows as a banner over the whole lake")],
+            facts: [
+                ("Fog", "04:00–07:00, thickest 0.3 km at 06:00"), ("Mist", "08:00–09:00, 1.6–4 km"),
+                ("Rowing possible", "from about 08:00 by visibility (sunrise 07:40)"), ("Official fog warning", "none"),
+                ("Lake view", "fog shows as a banner over the whole lake"),
+            ],
             rowing: "Fog tomorrow morning: wait until about 08:00, when it has lifted to mist.",
             source: "Visibility, DWD via Open-Meteo."
         ),
         DetailMock(
             symbol: d(.cloudCover).0, title: d(.cloudCover).1, value: "100 %", note: "Low cloud 70 %", unit: "%",
             series: [
-                Series(name: "All cloud", values: [100, 100, 95, 90, 90, 85, 80, 80, 75, 70, 60, 55, 50, 45, 40, 40, 45, 50, 60, 70, 80, 90, 95, 100], color: .gray),
+                Series(
+                    name: "All cloud", values: [100, 100, 95, 90, 90, 85, 80, 80, 75, 70, 60, 55, 50, 45, 40, 40, 45, 50, 60, 70, 80, 90, 95, 100], color: .gray
+                ),
                 Series(name: "High", values: [90, 90, 85, 80, 75, 70, 60, 50, 40, 30, 25, 20, 20, 15, 15, 20, 30, 40, 50, 60, 70, 80, 85, 90], color: .cyan),
                 Series(name: "Middle", values: [40, 40, 45, 50, 50, 45, 40, 35, 30, 30, 25, 25, 20, 20, 15, 15, 20, 25, 30, 35, 35, 40, 40, 40], color: .teal),
                 Series(name: "Low", values: [70, 70, 65, 60, 60, 55, 50, 50, 40, 30, 20, 15, 10, 10, 5, 5, 10, 15, 20, 30, 40, 55, 65, 70], color: .indigo),
             ],
             yDomain: 0...130, trendStep: 5,
-            facts: [("Sunny spells", "tomorrow 11:00–15:00"), ("High cloud", "90 %, thin veil (cirrus)"), ("Middle cloud", "40 %"), ("Low cloud", "70 %, fog-like on the hills")],
+            facts: [
+                ("Sunny spells", "tomorrow 11:00–15:00"), ("High cloud", "90 %, thin veil (cirrus)"), ("Middle cloud", "40 %"),
+                ("Low cloud", "70 %, fog-like on the hills"),
+            ],
             rowing: "No effect on the rowing light; low cloud often comes with poor visibility.",
             source: "Cloud cover, DWD via Open-Meteo."
         ),
         DetailMock(
             symbol: d(.pressure).0, title: d(.pressure).1, value: "1023 hPa", note: "Steady over the next 3 hours",
             big: AnyView(PressureGauge(hpa: 1023, trend: .steady).frame(width: 90, height: 90)), unit: "hPa",
-            series: [Series(name: "Pressure", color: .purple) { h in
-                if h < 0 { return 1023 + 0.08 * Double(h) }
-                if h < 24 { return pressure[h] }
-                if h < 72 { return 1016.6 - 0.12 * Double(h - 23) }
-                return 1010.8 + 0.1 * Double(h - 71)
-            }],
+            series: [
+                Series(name: "Pressure", color: .purple) { h in
+                    if h < 0 { return 1023 + 0.08 * Double(h) }
+                    if h < 24 { return pressure[h] }
+                    if h < 72 { return 1016.6 - 0.12 * Double(h - 23) }
+                    return 1010.8 + 0.1 * Double(h - 71)
+                }
+            ],
             yDomain: 1005...1030, trendStep: 0.25,
-            facts: [("Next 24 h", "falling 6 hPa"), ("Next days", "down to 1011 hPa on Wednesday, then rising"), ("High pressure", "above 1013 hPa: mostly settled")],
+            facts: [
+                ("Next 24 h", "falling 6 hPa"), ("Next days", "down to 1011 hPa on Wednesday, then rising"),
+                ("High pressure", "above 1013 hPa: mostly settled"),
+            ],
             rowing: "Falling slowly: settled now, wind and rain more likely in 1–2 days. Falling 3 hPa or more in 3 hours often means wind soon.",
             source: "Air pressure at sea level, DWD via Open-Meteo."
         ),
         DetailMock(
             symbol: d(.thunderstorm).0, title: d(.thunderstorm).1, value: "Low", note: "No official thunderstorm warning", unit: "J/kg",
-            series: [Series(name: "Energy for storms (CAPE)", values: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 40, 80, 120, 150, 120, 60, 20, 0, 0, 0, 0, 0, 0], color: .yellow, kind: .bars)],
+            series: [
+                Series(
+                    name: "Energy for storms (CAPE)", values: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 40, 80, 120, 150, 120, 60, 20, 0, 0, 0, 0, 0, 0],
+                    color: .yellow, kind: .bars)
+            ],
             limits: [(500, .orange, "Possible"), (1000, .red, "Likely")],
-            limitInfo: "CAPE is the energy the air has for rising, in J/kg. From 500 J/kg thunderstorms are possible if something sets them off (amber); from 1000 J/kg together with rain they are likely (red). This is the app's own estimate; an official DWD thunderstorm warning always makes the light red.",
+            limitInfo:
+                "CAPE is the energy the air has for rising, in J/kg. From 500 J/kg thunderstorms are possible if something sets them off (amber); from 1000 J/kg together with rain they are likely (red). This is the app's own estimate; an official DWD thunderstorm warning always makes the light red.",
             yDomain: 0...1300,
             facts: [("Highest risk", "low, tomorrow 15:00"), ("Official warnings", "none for Starnberg")],
             rowing: "If you hear thunder, head for the shore at once: lightning can strike 10 km ahead of a storm.",
@@ -837,20 +914,31 @@ extension DetailMock {
         ),
         DetailMock(
             symbol: uvSymbol, title: "UV index", value: "0", note: "Night · highest tomorrow 2 at 13:00", unit: "UV",
-            series: [Series(name: "UV index", values: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.5, 1.0, 1.6, 2.0, 2.1, 1.8, 1.2, 0.6, 0.2, 0, 0], color: .orange, kind: .bars)],
+            series: [
+                Series(
+                    name: "UV index", values: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.5, 1.0, 1.6, 2.0, 2.1, 1.8, 1.2, 0.6, 0.2, 0, 0], color: .orange,
+                    kind: .bars)
+            ],
             limits: [(3, .orange, "Moderate: protect"), (6, .red, "High"), (8, .purple, "Very high")],
-            limitInfo: "These are the WHO UV bands: 0–2 low, 3–5 moderate, 6–7 high, 8–10 very high, 11 and more extreme. From 3 the WHO advises sun protection. On the water the surface reflects extra UV and outings are long, so the app gives its advice from 3.",
+            limitInfo:
+                "These are the WHO UV bands: 0–2 low, 3–5 moderate, 6–7 high, 8–10 very high, 11 and more extreme. From 3 the WHO advises sun protection. On the water the surface reflects extra UV and outings are long, so the app gives its advice from 3.",
             yDomain: 0...10,
-            facts: [("Highest tomorrow", "2 (low) at 13:00"), ("Protection needed", "not tomorrow"), ("If the cloud clears", "up to 3 at 13:00"), ("Sunshine tomorrow", "about 4 h"), ("Low sun, glare", "08:00–09:00 and 17:15–18:15"), ("Hot (feels 25° +)", "not this week")],
+            facts: [
+                ("Highest tomorrow", "2 (low) at 13:00"), ("Protection needed", "not tomorrow"), ("If the cloud clears", "up to 3 at 13:00"),
+                ("Sunshine tomorrow", "about 4 h"), ("Low sun, glare", "08:00–09:00 and 17:15–18:15"), ("Hot (feels 25° +)", "not this week"),
+            ],
             twoColumnFacts: true,
-            rowing: "From UV 3: sunscreen SPF 30 or more, also on neck, ears and the backs of the knees, a cap and sunglasses. When it feels 25 °C or more, drink before and during the outing.",
+            rowing:
+                "From UV 3: sunscreen SPF 30 or more, also on neck, ears and the backs of the knees, a cap and sunglasses. When it feels 25 °C or more, drink before and during the outing.",
             source: "UV index forecast via Open-Meteo; bands from the WHO. Glare times calculated by the app from the sun's height."
         ),
         DetailMock(
             symbol: d(.ice).0, title: d(.ice).1, value: "No ice", note: "Water 15.6 °C, too warm for ice", unit: "",
             series: [],
-            facts: [("Mon", "no ice"), ("Tue", "no ice"), ("Wed", "no ice"), ("Thu", "no ice"),
-                    ("Fri", "no ice"), ("Sat", "no ice"), ("Sun", "no ice"), ("Basis", "measured water temperature")],
+            facts: [
+                ("Mon", "no ice"), ("Tue", "no ice"), ("Wed", "no ice"), ("Thu", "no ice"),
+                ("Fri", "no ice"), ("Sat", "no ice"), ("Sun", "no ice"), ("Basis", "measured water temperature"),
+            ],
             twoColumnFacts: true,
             rowing: "Never go onto the ice because of this app. Never row between ice floes; thin ice cuts hulls.",
             source: "Estimated by the app from water temperature and frost (the ice thread's model, PR #11)."
@@ -860,9 +948,11 @@ extension DetailMock {
             big: AnyView(sunNow.frame(width: 120, height: 60)),
             unit: "",
             series: [],
-            facts: [("First light", "07:07"), ("Last light", "18:51"), ("Sunrise", "07:40"), ("Sunset", "18:18"),
-                    ("Daylight", "10 h 38 min"), ("Change", "3 min shorter than yesterday"),
-                    ("Tomorrow sunrise", "07:41"), ("Tomorrow sunset", "18:16")],
+            facts: [
+                ("First light", "07:07"), ("Last light", "18:51"), ("Sunrise", "07:40"), ("Sunset", "18:18"),
+                ("Daylight", "10 h 38 min"), ("Change", "3 min shorter than yesterday"),
+                ("Tomorrow sunrise", "07:41"), ("Tomorrow sunset", "18:16"),
+            ],
             twoColumnFacts: true,
             rowing: "Rowing is advised from sunrise to sunset; in twilight carry lights.",
             source: "Calculated by the app from the launch point's position."

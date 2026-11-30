@@ -64,7 +64,9 @@ struct BubbleAnchor: ViewModifier {
             // In sight: inside what its scroll view shows (a control scrolled away gets no bubble).
             .onGeometryChange(for: Bool.self) { proxy in
                 CGRect(origin: .zero, size: proxy.size).intersects(proxy.bounds(of: .scrollView) ?? .infinite)
-            } action: { inSight = $0 }
+            } action: {
+                inSight = $0
+            }
             .onChange(of: tip != nil && inSight, initial: true) { _, show in presented = show }
             // No fixed arrow edge: iOS puts the bubble above or below, where the whole tip fits
             // (below only, the German rain tip was cut on an iPhone, 13 Nov).

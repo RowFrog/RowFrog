@@ -60,11 +60,15 @@ struct MapTimeControls: View {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
             }
             .accessibilityLabel(playing ? tr("Pause") : tr("Play"))
-            Slider(value: Binding(get: { Double(frameIndex ?? 0) }, set: { value in
-                playing = false
-                let i = Int(value.rounded())
-                if frames.indices.contains(i) { time.setMap(data.x(frames[i]).rounded()) }
-            }), in: 0...Double(max(frames.count - 1, 1)), step: 1)
+            Slider(
+                value: Binding(
+                    get: { Double(frameIndex ?? 0) },
+                    set: { value in
+                        playing = false
+                        let i = Int(value.rounded())
+                        if frames.indices.contains(i) { time.setMap(data.x(frames[i]).rounded()) }
+                    }), in: 0...Double(max(frames.count - 1, 1)), step: 1
+            )
             .opacity(time.mapOutOfRange ? 0.4 : 1)
             Button {
                 loops.toggle()

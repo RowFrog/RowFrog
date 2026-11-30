@@ -1,5 +1,6 @@
 import CoreLocation
 import XCTest
+
 @testable import RowFrog
 
 /// Runs testdata/states/route-editor.json, the cases the website's tests run too,
@@ -7,7 +8,11 @@ import XCTest
 /// works the same on the iPhone and on rowfrog.com.
 final class RouteDraftTests: XCTestCase {
     private struct Table: Decodable {
-        struct Spec: Decodable { let name: String; let points: [String]; let outAndBack: Bool }
+        struct Spec: Decodable {
+            let name: String
+            let points: [String]
+            let outAndBack: Bool
+        }
         struct Send: Decodable {
             let type: String
             let point: String?
@@ -48,8 +53,14 @@ final class RouteDraftTests: XCTestCase {
             }
         }
 
-        struct Step: Decodable { let send: Send; let expect: Expect? }
-        struct Case: Decodable { let name: String; let steps: [Step] }
+        struct Step: Decodable {
+            let send: Send
+            let expect: Expect?
+        }
+        struct Case: Decodable {
+            let name: String
+            let steps: [Step]
+        }
         let points: [String: [Double]]
         let routes: [String: Spec]
         let cases: [Case]
@@ -98,10 +109,12 @@ final class RouteDraftTests: XCTestCase {
                 let spec = Self.table.routes[id]!
                 let uuid = ids[id] ?? UUID()
                 ids[id] = uuid
-                return Route(id: uuid, name: spec.name, lakeId: "lake", points: spec.points.map { name in
-                    let p = Self.table.points[name]!
-                    return Coordinate(lat: p[0], lon: p[1])
-                }, outAndBack: spec.outAndBack)
+                return Route(
+                    id: uuid, name: spec.name, lakeId: "lake",
+                    points: spec.points.map { name in
+                        let p = Self.table.points[name]!
+                        return Coordinate(lat: p[0], lon: p[1])
+                    }, outAndBack: spec.outAndBack)
             }
             var draft = RouteDraft(chart: Self.chart, lakeId: "lake", launch: point("club"))
             for (i, step) in c.steps.enumerated() {
@@ -162,8 +175,9 @@ final class RouteDraftTests: XCTestCase {
     }
 
     func testASavedRouteKeepsAnImportedRowsTrackUntilCleared() {
-        var rowed = Route(name: "Rowed", lakeId: "lake", points: [Coordinate(lat: 47.99, lon: 11.34), Coordinate(lat: 47.995, lon: 11.345)],
-                          outAndBack: false)
+        var rowed = Route(
+            name: "Rowed", lakeId: "lake", points: [Coordinate(lat: 47.99, lon: 11.34), Coordinate(lat: 47.995, lon: 11.345)],
+            outAndBack: false)
         rowed.track = [Coordinate(lat: 47.995, lon: 11.345)]
         rowed.importedFrom = .file
         var draft = RouteDraft(chart: Self.chart, lakeId: "lake", launch: point("club"))
@@ -181,12 +195,15 @@ final class RouteDraftTests: XCTestCase {
 
     /// The reader alone: an event passes to the parent, and a state already on the path is not entered again.
     func testTheReaderPassesEventsUpAndEntersStatesOnce() throws {
-        let chart = try JSONDecoder().decode(Statechart.self, from: Data("""
-        {"id": "t", "initial": "a", "states": {
-          "a": {"initial": "x", "entry": ["inA"], "on": {"GO": {"target": "b"}},
-                "states": {"x": {"entry": ["inX"], "on": {"GO": {"guard": "no", "target": "y"}}}, "y": {}}},
-          "b": {"entry": ["inB"], "on": {"BACK": [{"guard": "no", "target": "b"}, {"target": "a", "actions": ["back"]}]}}}}
-        """.utf8))
+        let chart = try JSONDecoder().decode(
+            Statechart.self,
+            from: Data(
+                """
+                {"id": "t", "initial": "a", "states": {
+                  "a": {"initial": "x", "entry": ["inA"], "on": {"GO": {"target": "b"}},
+                        "states": {"x": {"entry": ["inX"], "on": {"GO": {"guard": "no", "target": "y"}}}, "y": {}}},
+                  "b": {"entry": ["inB"], "on": {"BACK": [{"guard": "no", "target": "b"}, {"target": "a", "actions": ["back"]}]}}}}
+                """.utf8))
         XCTAssertEqual(chart.initial, ["a", "x"])
         XCTAssertEqual(chart.transition(from: ["a", "x"], on: "GO") { _ in false }, .init(state: ["b"], actions: ["inB"]))
         XCTAssertEqual(chart.transition(from: ["b"], on: "BACK") { _ in false }, .init(state: ["a", "x"], actions: ["back", "inA", "inX"]))

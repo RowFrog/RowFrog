@@ -17,8 +17,9 @@ struct LaunchPointSuggestion: Equatable {
         var request = URLRequest(url: api.baseURL.appending(path: "suggestions"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(
-            name: String(club.name.prefix(80)), kind: "launchPoint", club: club.id, lat: point.lat, lon: point.lon))
+        request.httpBody = try JSONEncoder().encode(
+            Body(
+                name: String(club.name.prefix(80)), kind: "launchPoint", club: club.id, lat: point.lat, lon: point.lon))
         return request
     }
 
@@ -27,12 +28,12 @@ struct LaunchPointSuggestion: Equatable {
     var issueURL: URL? {
         let lat = String(format: "%.6f", point.lat), lon = String(format: "%.6f", point.lon)
         let body = """
-        Suggested from the app: where this club's boats go on the water.
+            Suggested from the app: where this club's boats go on the water.
 
-        - Club: `\(club.name)`
-        - Club id: `\(club.id)`
-        - Launch point: \(lat), \(lon)
-        """
+            - Club: `\(club.name)`
+            - Club id: `\(club.id)`
+            - Launch point: \(lat), \(lon)
+            """
         var parts = URLComponents(string: "https://github.com/RowFrog/RowFrog/issues/new")
         parts?.queryItems = [
             URLQueryItem(name: "title", value: "Launch point suggestion: \(club.name)"),
@@ -45,8 +46,9 @@ struct LaunchPointSuggestion: Equatable {
     /// Sends it; true when the service took it.
     func send(api: APIClient) async -> Bool {
         guard let request = try? request(api: api),
-              let (_, response) = try? await api.session.data(for: request),
-              let http = response as? HTTPURLResponse else { return false }
+            let (_, response) = try? await api.session.data(for: request),
+            let http = response as? HTTPURLResponse
+        else { return false }
         return (200..<300).contains(http.statusCode)
     }
 
@@ -89,9 +91,11 @@ struct SuggestLaunchPointView: View {
     init(club: Club) {
         self.club = club
         _center = State(initialValue: club.launchPoint)
-        _camera = State(initialValue: .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: club.launchPoint.lat, longitude: club.launchPoint.lon),
-            latitudinalMeters: 400, longitudinalMeters: 400)))
+        _camera = State(
+            initialValue: .region(
+                MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: club.launchPoint.lat, longitude: club.launchPoint.lon),
+                    latitudinalMeters: 400, longitudinalMeters: 400)))
     }
 
     private var start: CLLocationCoordinate2D {
@@ -135,7 +139,9 @@ struct SuggestLaunchPointView: View {
                     // Map or Apple's satellite pictures with the same round button as the
                     // Location and lake maps; starts on satellite, where a Steg is easiest to see.
                     .overlay(alignment: .topTrailing) {
-                        Button { satellite.toggle() } label: {
+                        Button {
+                            satellite.toggle()
+                        } label: {
                             Image(systemName: satellite ? "map" : "globe.europe.africa")
                                 .font(.footnote.weight(.semibold))
                                 .padding(8)
@@ -154,14 +160,19 @@ struct SuggestLaunchPointView: View {
                 } header: {
                     Text(tr("Move the map until the oars sit where the club's boats go on the water"))
                 } footer: {
-                    Text(moved < 5
-                        ? tr("The white dot is where the forecast is worked out today.")
-                        : tr("%@ from where the forecast is worked out today (white dot).", Self.distanceText(moved)))
+                    Text(
+                        moved < 5
+                            ? tr("The white dot is where the forecast is worked out today.")
+                            : tr("%@ from where the forecast is worked out today (white dot).", Self.distanceText(moved)))
                 }
                 Section {
-                    Text(tr("Only the club and this point are sent to us, never where you are. The suggestion becomes a public issue on GitHub; we check it on the satellite view before the forecast uses it."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        tr(
+                            "Only the club and this point are sent to us, never where you are. The suggestion becomes a public issue on GitHub; we check it on the satellite view before the forecast uses it."
+                        )
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     if failed {
                         Label(tr("It could not be sent. You can send it from GitHub instead."), systemImage: "exclamationmark.triangle")
                             .font(.footnote)
@@ -189,9 +200,10 @@ struct SuggestLaunchPointView: View {
                 guard wantsLocation, let here = location.coordinate else { return }
                 wantsLocation = false
                 withAnimation {
-                    camera = .region(MKCoordinateRegion(
-                        center: CLLocationCoordinate2D(latitude: here.lat, longitude: here.lon),
-                        latitudinalMeters: 300, longitudinalMeters: 300))
+                    camera = .region(
+                        MKCoordinateRegion(
+                            center: CLLocationCoordinate2D(latitude: here.lat, longitude: here.lon),
+                            latitudinalMeters: 300, longitudinalMeters: 300))
                 }
             }
         }

@@ -13,7 +13,8 @@ struct APIClient {
 
     static func fromBundle(_ bundle: Bundle = .main) -> APIClient {
         // `-RWAPIBaseURL <url>` at launch wins: the UI tests read the published files.
-        let raw = UserDefaults.standard.string(forKey: DefaultsKey.apiBaseURL)
+        let raw =
+            UserDefaults.standard.string(forKey: DefaultsKey.apiBaseURL)
             ?? bundle.object(forInfoDictionaryKey: "RWAPIBaseURL") as? String ?? "http://localhost:8000"
         return APIClient(baseURL: URL(string: raw)!)
     }
@@ -82,8 +83,10 @@ struct APIClient {
     /// `keepFor`: a kept copy younger than that is used without asking, and an older one when
     /// the server can't be reached (the widgets); nil = always asked for (with the kept ETag).
     func forecast(clubID: String, model: String? = nil, keepFor: TimeInterval? = nil) async throws -> ClubForecast {
-        let found: ClubForecast = if let model { try await get("clubs/\(clubID)/models/\(model)/forecast", keepFor: keepFor) }
-            else { try await get("clubs/\(clubID)/forecast", keepFor: keepFor) }
+        let found: ClubForecast =
+            if let model { try await get("clubs/\(clubID)/models/\(model)/forecast", keepFor: keepFor) } else {
+                try await get("clubs/\(clubID)/forecast", keepFor: keepFor)
+            }
         return found.withSampleNearby()
     }
 
@@ -102,8 +105,9 @@ struct APIClient {
     func keptForecastNow(clubID: String, model: String? = nil, at now: Date = .now) -> (forecast: ClubForecast, at: Date)? {
         let path = model.map { "clubs/\(clubID)/models/\($0)/forecast" } ?? "clubs/\(clubID)/forecast"
         guard let kept = cache?.copy(of: baseURL.appending(path: path)),
-              let forecast = try? Self.decoder.decode(ClubForecast.self, from: kept.data),
-              let last = forecast.hours.map(\.time).max(), last > now else { return nil }
+            let forecast = try? Self.decoder.decode(ClubForecast.self, from: kept.data),
+            let last = forecast.hours.map(\.time).max(), last > now
+        else { return nil }
         return (forecast.withSampleNearby(), now.addingTimeInterval(-kept.age))
     }
 
@@ -113,19 +117,19 @@ struct APIClient {
         return try? Self.decoder.decode(T.self, from: kept.data)
     }
 
-#if !WIDGET_EXTENSION
-    // The widget doesn't show the lake view, so it leaves out LakeView.swift.
-    func lakeView(lakeID: String) async throws -> LakeView {
-        try await get("lakes/\(lakeID)/view")
-    }
+    #if !WIDGET_EXTENSION
+        // The widget doesn't show the lake view, so it leaves out LakeView.swift.
+        func lakeView(lakeID: String) async throws -> LakeView {
+            try await get("lakes/\(lakeID)/view")
+        }
 
-    /// The latest cloud-free satellite picture of the lake, where the backend has one.
-    func satellitePicture(lakeID: String) async throws -> SatellitePicture {
-        try await get("lakes/\(lakeID)/satellite")
-    }
+        /// The latest cloud-free satellite picture of the lake, where the backend has one.
+        func satellitePicture(lakeID: String) async throws -> SatellitePicture {
+            try await get("lakes/\(lakeID)/satellite")
+        }
 
-    func url(_ path: String) -> URL { baseURL.appending(path: path) }
-#endif
+        func url(_ path: String) -> URL { baseURL.appending(path: path) }
+    #endif
 
     /// A published file. Forecasts are always asked for, but with the kept copy's
     /// ETag, so an unchanged file answers "304 Not Modified" (a few hundred bytes)
@@ -143,9 +147,9 @@ struct APIClient {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         if let kept, !kept.etag.isEmpty { request.setValue(kept.etag, forHTTPHeaderField: "If-None-Match") }
         #if targetEnvironment(simulator)
-        // Simulator runs (Xcode, screenshots) carry a real build number, but are
-        // tests: the usage counter skips them (decision 0051).
-        request.setValue("1", forHTTPHeaderField: "X-RowFrog-Test")
+            // Simulator runs (Xcode, screenshots) carry a real build number, but are
+            // tests: the usage counter skips them (decision 0051).
+            request.setValue("1", forHTTPHeaderField: "X-RowFrog-Test")
         #endif
         let data: Data, response: URLResponse
         // The older kept copy, where `keepFor` allows it.
@@ -202,8 +206,9 @@ struct KeptFiles: Sendable {
     func copy(of url: URL) -> Copy? {
         let body = file(url, "body")
         guard let data = try? Data(contentsOf: body),
-              let etag = try? String(contentsOf: file(url, "etag"), encoding: .utf8),
-              let modified = (try? FileManager.default.attributesOfItem(atPath: body.path))?[.modificationDate] as? Date else { return nil }
+            let etag = try? String(contentsOf: file(url, "etag"), encoding: .utf8),
+            let modified = (try? FileManager.default.attributesOfItem(atPath: body.path))?[.modificationDate] as? Date
+        else { return nil }
         return Copy(data: data, etag: etag, age: Date.now.timeIntervalSince(modified))
     }
 

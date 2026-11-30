@@ -54,7 +54,9 @@ struct LakeViewCard: View {
         let hour = view.hours.isEmpty ? nil : view.hours[index]
         let aspect = LakeProjection.aspect(of: view.grid)
         return Card(title: view.water.viewTitle + " · " + view.name, symbol: "map", opens: { showingMap = true }) {
-            Button { showingMap = true } label: {
+            Button {
+                showingMap = true
+            } label: {
                 if let hour {
                     if aspect >= 1.3 {
                         HStack(alignment: .top, spacing: 14) {
@@ -91,9 +93,12 @@ struct LakeViewCard: View {
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             if view.isStale {
-                Label(tr("Forecast out of date: from %@. Check the conditions yourself.", Format.dayTime(view.generatedAt)), systemImage: "clock.badge.exclamationmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
+                Label(
+                    tr("Forecast out of date: from %@. Check the conditions yourself.", Format.dayTime(view.generatedAt)),
+                    systemImage: "clock.badge.exclamationmark"
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.orange)
             }
             if hour.lakeWide.light > .green {
                 LakeWideBanner(lakeWide: hour.lakeWide, water: water)
