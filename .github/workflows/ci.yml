@@ -226,7 +226,12 @@ jobs:
         # that case is tried once more, on a freshly booted simulator; a test
         # that runs and fails fails the build at once.
         run: |
+          # In the job that decides, the tap tests count for coverage too: the
+          # unit tests never run most of the views, the taps do.
+          COVERAGE=()
+          [ "${{ matrix.decides }}" = true ] && COVERAGE=(-enableCodeCoverage YES -resultBundlePath "$RUNNER_TEMP/ui.xcresult")
           for attempt in 1 2; do
+            rm -rf "$RUNNER_TEMP/ui.xcresult"
             xcrun simctl shutdown all || true
             xcrun simctl boot "$DEVICE" || true
             xcrun simctl bootstatus "$DEVICE" -b
@@ -243,6 +248,7 @@ jobs:
               -project RowFrog.xcodeproj \
               -scheme RowFrog \
               -destination "id=$DEVICE" \
+              "${COVERAGE[@]}" \
               -only-testing:RowFrogUITests 2>&1 | tee ui-tests.log
             status=${PIPESTATUS[0]}
             set -e
@@ -255,8 +261,13 @@ jobs:
         if: always() && matrix.decides
         run: |
           [ -d "$RUNNER_TEMP/unit.xcresult" ] || exit 0
-          xcrun xccov view --report --only-targets --json "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/xccov.json" || true
+          xcrun xccov view --report --json "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/xccov.json" || true
           python3 ../scripts/coverage_summary.py xccov "$RUNNER_TEMP/xccov.json" "iOS app (unit tests)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Unit and tap tests together: the number the app is judged by.
+          [ -d "$RUNNER_TEMP/ui.xcresult" ] || exit 0
+          xcrun xcresulttool merge "$RUNNER_TEMP/unit.xcresult" "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/all.xcresult" || exit 0
+          xcrun xccov view --report --json "$RUNNER_TEMP/all.xcresult" > "$RUNNER_TEMP/xccov-all.json" || true
+          python3 ../scripts/coverage_summary.py xccov "$RUNNER_TEMP/xccov-all.json" "iOS app (unit + tap tests)" | tee -a "$GITHUB_STEP_SUMMARY"
       # swift-format comes with Xcode, so there is no extra tool to pin. Only the
       # rules in ios/swift-lint-enforced.json fail the job (one rule at a time,
       # decision 0082); every other rule is counted in the summary.
