@@ -106,3 +106,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 83 | 2026-11-29 | [The website enforces its Content Security Policy](0083-website-csp-enforced.md) |
 | 84 | 2026-11-29 | [The pages before the app follow one statechart](0084-first-start-gate-statechart.md) |
 | 85 | 2026-11-29 | [One swift-format pass, then the formatting rules are enforced](0085-swift-formatting-pass.md) |
+| 86 | 2026-11-30 | [Two supported hooks for offline runs: RW_TRANSPORT and RW_FROZEN_NOW](0086-offline-hooks.md) |
