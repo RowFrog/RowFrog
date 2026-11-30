@@ -144,16 +144,18 @@ async function fromBucket(request, url, bucket) {
     return new Response("not found", { status: 404, headers: BUCKET_HEADERS });
   }
   // The tag is R2's own fingerprint of the file, made when the Pi uploads it (its MD5), so an
-  // unchanged file answers "304" without being read or hashed here (review of 29 Nov 2026; before,
-  // every request read the whole file and hashed it with SHA-256).
+  // unchanged file answers "304" without being hashed here (review of 29 Nov 2026). The Worker
+  // compares the tags itself rather than asking R2 with onlyIf: that is the same one class B read,
+  // but R2's metrics logged every unchanged file as a "412 Precondition Failed" (30 Nov 2026).
   const asked = bucketTag(request.headers.get("if-none-match"));
-  const object = await bucket.get(key, asked ? { onlyIf: { etagDoesNotMatch: asked } } : undefined);
+  const object = await bucket.get(key);
   if (!object) {
     return new Response("not found", { status: 404, headers: { ...BUCKET_HEADERS, "content-type": "text/plain" } });
   }
   const headers = new Headers({ ...BUCKET_HEADERS, etag: `W/"rf2-${object.etag}"`, "content-type": contentType(url.pathname) });
-  // Without a body the condition failed: the phone's copy is the file as it is now.
-  if (!("body" in object)) {
+  // The phone's copy is the file as it is now: drop the body unread.
+  if (asked && asked === object.etag) {
+    await object.body.cancel();
     headers.delete("content-type");
     return new Response(null, { status: 304, headers });
   }
