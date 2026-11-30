@@ -52,6 +52,7 @@ final class KeptForecastTests: XCTestCase {
     }
 
     func testColdStartOfflineShowsTheKeptForecastWithTheReason() async throws {
+        let start = Date.now
         try keep(club: "mrc-1880", hourFromNow: 1800, keptAgo: 1800)
         let forecasts = ForecastStore(api: api())
         await forecasts.load("mrc-1880")
@@ -59,7 +60,8 @@ final class KeptForecastTests: XCTestCase {
         XCTAssertEqual(forecasts.status("mrc-1880"), .updateFailed(.offline, outOfDate: false))
         // When it came, not now: a return to the app loads it again.
         let loaded = try XCTUnwrap(forecasts.loadedAt["mrc-1880"])
-        XCTAssertEqual(loaded.timeIntervalSinceNow, -1800, accuracy: 5)
+        // Measured from the test's start, not from now: the offline load alone can take over 10 s on a slow runner.
+        XCTAssertEqual(loaded.timeIntervalSince(start), -1800, accuracy: 5)
         XCTAssertTrue(forecasts.loading.isEmpty)
     }
 
