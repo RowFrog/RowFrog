@@ -32,6 +32,19 @@ include = ["rowfrog*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+# CI counts backend/rowfrog and scripts/ (--cov=rowfrog --cov=../scripts). Left out:
+# research scripts that ran once or run by hand to answer a question (probes,
+# backtests, surveys); they publish nothing and no job depends on their result.
+[tool.coverage.run]
+omit = [
+    "*/scripts/*_probe.py",
+    "*/scripts/*_backtest.py",
+    "*/scripts/*_survey.py",
+    "*/scripts/interpolation_check.py",
+    "*/scripts/small_lake_passes.py",
+    "*/scripts/backgrounds_to_jpeg.py",
+]
+
 # Checked in CI (backend job) over backend/ and scripts/: names used before
 # they are set, unused imports and syntax errors. Style is left alone.
 [tool.ruff]

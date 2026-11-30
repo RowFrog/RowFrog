@@ -224,7 +224,7 @@ function bottomBar(currentId) {
   const clubs = store.clubs;
   if (sideShown()) return `<nav class="bottom"></nav>`;
   const dots = `<span class="glass piece dots">${clubs.map((c, i) => `<a href="#/club/${encodeURIComponent(c.id)}" class="${c.id === currentId ? "on" : ""}" aria-label="${h(c.shortName || c.name)}">${i === 0 ? icon("house") : "<span></span>"}</a>`).join("")}</span>`;
-  if (sideList.matches) return `<nav class="bottom"><span class="bar-side"></span>${dots}<span class="bar-side end"></span></nav>`;
+  if (topButtons()) return `<nav class="bottom"><span class="bar-side"></span>${dots}<span class="bar-side end"></span></nav>`;
   return `<nav class="bottom">
     <span class="bar-side"><a href="#/settings" class="glass piece round tool" aria-label="${h(t("Settings"))}">${icon("settings")}</a>${boatButton()}${boatsElsewhereTip()}</span>
     ${dots}
@@ -251,16 +251,16 @@ const boatsElsewhereTip = () => (store.boats.some((b) => !isKept(b)) ? tip("boat
  * before on wide windows). Narrow windows have none: their cog and boat sit in the bottom bar.
  */
 function pageButtons(side, boatsTip = false) {
-  if (!sideList.matches) return "";
+  if (!topButtons()) return "";
   if (side === "right") return `<span class="head-side end">${boatButton()}${boatsTip ? boatsElsewhereTip() : ""}</span>`;
   return `<span class="head-side">
-    ${sideHidden ? `<button class="glass round tool ${slideIn ? "slide-in" : ""}" data-show-list aria-label="${h(t("Show the club list"))}">${icon("panel-left")}</button>` : ""}
+    ${sideHidden || !sideList.matches ? `<button class="glass round tool ${slideIn ? "slide-in" : ""}" data-show-list aria-label="${h(t("Show the club list"))}">${icon("panel-left")}</button>` : ""}
     <a href="#/settings" class="glass round tool" aria-label="${h(t("Settings"))}">${icon("settings")}</a>
   </span>`;
 }
 
 /** What each side of the big and small title keeps free for these buttons (PageTopButtons.sideRoom). */
-const sideRoom = () => (!sideList.matches ? 0 : sideHidden ? 104 : 56);
+const sideRoom = () => (!topButtons() ? 0 : sideHidden || !sideList.matches ? 104 : 56);
 
 /** The boat button's symbol: the class in a small frame, dashed for the two groups, in the accent colour for an own boat (BoatClassTag). */
 function boatClassTag(boat) {
@@ -450,7 +450,11 @@ async function wireList(again) {
 const nameWatch = new ResizeObserver((entries) => {
   for (const { target } of entries) {
     target.classList.remove("short");
-    target.classList.toggle("short", target.scrollWidth > target.clientWidth + 1);
+    // Measured in fractions of a pixel: scrollWidth and clientWidth are whole pixels, and a name 0.3 px too wide
+    // showed with "…" instead of the short name (Mac Chromium at 820 px, weekly comparison, 29 Nov 2026).
+    const long = target.querySelector(".fit-long");
+    const need = long ? long.getBoundingClientRect().width : target.scrollWidth;
+    target.classList.toggle("short", need > target.getBoundingClientRect().width + 0.01);
   }
 });
 new MutationObserver(() => {
@@ -709,15 +713,17 @@ async function renderClub(id, fresh = false) {
     if (shown !== clubRenders) return;
     if (old && !forecasts.get(id)?.value) forecasts.set(id, { ...loadable.loaded(old.forecast, old.at), loading: true });
   }
-  const side = sideShown();
+  const side = sideShown() || overShown();
   root.innerHTML = `<div class="split">
-      ${side ? `<aside class="side">${sideListHtml(id)}</aside>` : ""}
+      ${overShown() ? `<div class="side-scrim" aria-hidden="true"></div>` : ""}
+      ${side ? `<aside class="side ${overShown() ? "over" : ""}">${sideListHtml(id)}</aside>` : ""}
       <main class="page club">
         ${clubHeader(club, name, isHome, null, false, null, true)}
         ${loadingCards(id)}
       </main>
     </div>${bottomBar(id)}`;
   if (side) wireSideList(id);
+  root.querySelector(".side-scrim")?.addEventListener("click", () => slideList(true));
   wireBottomBar(null);
   wireSwipe(id);
   wireLaunchOpen(club);
@@ -888,14 +894,49 @@ function showRadar(club, forecast, hour) {
 
 /** The list beside the club page from this size on (RootView's side list). */
 const sideList = matchMedia("(min-width: 860px) and (min-height: 560px)");
+/**
+ * An iPad upright and windows like it (PageChrome.pad): too narrow for the list beside the page, but no phone.
+ * The page's buttons sit at the top as with the list beside it (sidebar button and cog on the left, boat on the
+ * right), the bottom keeps only the page dots, and the list slides in over the page (weekly comparison, 13, 22 and
+ * 29 Nov 2026: the upright iPad website kept the phone's bottom buttons). A phone on its side stays a phone.
+ */
+const padUpright = matchMedia("(min-width: 701px) and (min-height: 560px)");
+/** Buttons at the top of the page: the list beside it, or an iPad upright (PageChrome.pad or .wide). */
+const topButtons = () => sideList.matches || padUpright.matches;
+/** The room the clock takes at the top of a Home Screen app (env(safe-area-inset-top) through --safe-top), in px. */
+function safeTop() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;visibility:hidden;height:var(--safe-top)";
+  document.body.append(probe);
+  const px = probe.offsetHeight;
+  probe.remove();
+  return px;
+}
+/** An iPad upright with its list slid in over the page (RootView.showingSideOverlay). */
+let sideOver = false;
+const overShown = () => !sideList.matches && padUpright.matches && sideOver;
 /** The list beside the page slid away with the sidebar button, as in Weather; for this visit only. */
 let sideHidden = false;
 /** The sidebar button slides in once, right after the list slid away, and the cog moves over. */
 let slideIn = false;
 const sideShown = () => sideList.matches && !sideHidden;
 
-/** Slides the list beside the page away or back (RootView.slide, 0.3 s). */
+/** Slides the list beside the page away or back (RootView.slide, 0.3 s); upright, in over the page and out again. */
 function slideList(hide) {
+  if (!sideList.matches) {
+    sideOver = !hide;
+    const side = root.querySelector("aside.side.over");
+    const done = () => route(false);
+    if (!hide || !side || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      done();
+      if (!hide) root.querySelector("aside.side.over")?.classList.add("slide-in");
+      return;
+    }
+    side.classList.add("sliding-out");
+    root.querySelector(".side-scrim")?.classList.add("sliding-out");
+    setTimeout(done, 300);
+    return;
+  }
   const split = root.querySelector(".split");
   const done = () => {
     sideHidden = hide;
@@ -915,6 +956,7 @@ const onClubPage = () => location.hash === "" || location.hash === "#" || locati
 // Not while the safety notice or the tour is up: drawn again, they would lose a tick or a search typed into them.
 const pastStart = () => firstStart() === "open" && location.hash !== "#/tour";
 sideList.addEventListener("change", () => onClubPage() && pastStart() && route(false));
+padUpright.addEventListener("change", () => (sideOver = false, onClubPage() && pastStart() && route(false)));
 
 /** From this page width, padding included and counted as if the list were shown, the cards go into two columns (LocationPageView.twoColumnWidth). */
 const TWO_COLUMNS = 600;
@@ -1241,12 +1283,15 @@ function updateTopBar() {
   // Wide windows: the page's buttons stay level with the buttons at the top of the list beside it, at rest and
   // while scrolling (owner, 12 Nov 2026); the small bar is centred on the same line.
   // Only beside the list: the list page itself keeps its big title and the small one only once scrolled.
-  const wide = sideList.matches && Boolean(bar) && !root.querySelector(".list-page");
+  const wide = topButtons() && Boolean(bar) && !root.querySelector(".list-page");
   body.classList.toggle("wide-bar", wide);
   if (wide) {
-    const tool = root.querySelector(".side-head > .round");
+    // The list over the page (iPad upright) does not move the line: it is where the list puts its buttons anyway.
+    const tool = root.querySelector("aside.side:not(.over) .side-head > .round");
     const rect = tool?.getBoundingClientRect();
-    const mid = rect?.height ? rect.top + rect.height / 2 : Math.max(0, split?.getBoundingClientRect().top ?? 0) + 34;
+    // Without the list beside the page (slid away, or an iPad upright): where the list puts its buttons, below the
+    // clock in a Home Screen app (the list's 12 px and half a 44 px button, PageTopButtons.midY).
+    const mid = rect?.height ? rect.top + rect.height / 2 : Math.max(0, split?.getBoundingClientRect().top ?? 0) + safeTop() + 34;
     body.style.setProperty("--head-mid", `${Math.max(22, mid)}px`);
     // The page starts 10 px below the line of buttons, so the header's top is level with the list's search field
     // and nothing sits under the buttons at rest, however long the name (PageTopButtons.gapBelow, owner's iPad
@@ -1533,6 +1578,7 @@ function wireClubPage(id, club, raw, forecast) {
   root.querySelector("#updates")?.addEventListener("click", () => openSheet(t("Updates"), updateCyclesBody(forecast, forecasts.get(club?.id ?? id)?.loadedAt)));
   root.querySelector(".hourly-card .fold")?.addEventListener("click", (e) => foldHourly(e.currentTarget));
   root.querySelectorAll(".hourly-card .nightline").forEach((b) => b.addEventListener("click", () => toggleNight(b)));
+  fitHourTimes(root.querySelector(".hourly-card"));
   root.querySelector("#add")?.addEventListener("click", () => {
     store.clubs = [...store.clubs, club];
     renderClub(id);
@@ -2109,8 +2155,8 @@ function sourceLinks(w) {
   const url = w.links?.[lang()] ?? w.links?.de;
   if (!url) return "";
   const main = w.source === "meteoswiss" ? t("Show in the MeteoSwiss app or website") : t("Show on the %@ website", serviceShort(w.source));
-  return `<p class="source-links"><a class="strong" href="${h(url)}" target="_blank" rel="noopener">${icon("link")} ${h(main)}</a>`
-    + (isDWD(w) ? `<br><a class="small" href="${WARNWETTER_APP_STORE}" target="_blank" rel="noopener">${icon("link")} ${h(t("DWD WarnWetter app in the App Store"))}</a>` : "")
+  return `<p class="source-links"><a class="strong" href="${h(url)}" target="_blank" rel="noopener">${icon("square-arrow-up-right")} ${h(main)}</a>`
+    + (isDWD(w) ? `<br><a class="small" href="${WARNWETTER_APP_STORE}" target="_blank" rel="noopener">${icon("square-arrow-down")} ${h(t("DWD WarnWetter app in the App Store"))}</a>` : "")
     + `</p>`;
 }
 
@@ -2135,7 +2181,8 @@ function shoreLights(open, season = null, now = new Date()) {
   const hours = season === "all-year"
     ? t("The lights here run all year, for shorter hours in winter. Outside these times there is no light, so check the forecast yourself.")
     : t("The lights run from 1 April to 31 October, usually from 7:00 to 22:00; times may vary by lake. Outside these times there is no light, so check the forecast yourself.");
-  return `<details class="shore" ${open ? "open" : ""}><summary>${summary}</summary>
+  // The chevron at the end that turns down when open, as the app's DisclosureGroup (weekly comparison, 29 Nov 2026).
+  return `<details class="shore" ${open ? "open" : ""}><summary><span class="label">${summary}</span><span class="chev">${icon("chevron-right")}</span></summary>
     ${state === "on" ? "" : `<p class="small">${h(t("From November to March nothing flashes on the shore, even in a storm. Check the warnings here and the forecast yourself."))}</p>`}
     <ul class="legend${state === "on" ? "" : " dimmed"}">
       ${row(40, "orange", t("Strong-wind warning"), t("Wind or gusts of Beaufort 6 to 7 (39 to 61 km/h) are expected. Boats on the water head for the shore; small boats stay ashore. The rowing light is red for small racing and training boats and amber for the others."))}
@@ -2366,6 +2413,24 @@ function coarserText(from, part) {
 }
 
 /** Opens or folds one night of the 48 hours. */
+/**
+ * A time, a night's hours or a value too wide for its column (12-hour clocks: "10:00 AM", "5 PM–7 AM"; wind
+ * "8–13" on a phone) get smaller to fit, down to 80 % (70 % for a night's hours), instead of wrapping, being cut or
+ * running into the next column, as the app's minimumScaleFactor (HourRow, NightRow). Only rows in sight are measured; a night or the second day is fitted when it opens. All are reset,
+ * then measured, then set, so the page is laid out once (weekly app vs website comparison, 29 Nov 2026).
+ */
+function fitHourTimes(scope) {
+  const cells = [...(scope?.querySelectorAll(".hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num") ?? [])];
+  cells.forEach((el) => (el.style.fontSize = ""));
+  const sizes = cells.map((el) => {
+    if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 0.5) return null;
+    const size = parseFloat(getComputedStyle(el).fontSize);
+    const least = el.classList.contains("range") ? 0.7 : 0.8;
+    return Math.max(least, el.clientWidth / el.scrollWidth) * size;
+  });
+  cells.forEach((el, i) => sizes[i] && (el.style.fontSize = `${Math.floor(sizes[i] * 10) / 10}px`));
+}
+
 function toggleNight(button) {
   const open = button.getAttribute("aria-expanded") !== "true";
   button.setAttribute("aria-expanded", String(open));
@@ -2377,6 +2442,7 @@ function toggleNight(button) {
   if (rows.nextElementSibling?.classList.contains("afternight")) {
     rows.nextElementSibling.nextElementSibling?.classList.toggle("dup", open);
   }
+  if (open) fitHourTimes(rows);
 }
 
 /**
@@ -2405,6 +2471,7 @@ function foldHourly(button) {
   box.classList.toggle("open", open);
   button.setAttribute("aria-expanded", String(open));
   button.innerHTML = foldLabel(open);
+  if (open) fitHourTimes(box);
   if (!open) document.scrollingElement.scrollTop += button.getBoundingClientRect().top - before;
 }
 
@@ -3345,6 +3412,8 @@ function moveTo(hash, motion) {
   location.hash = hash;
 }
 window.addEventListener("hashchange", () => {
+  // A club picked in the list over the page (iPad upright) opens with the list gone, as in the app.
+  sideOver = false;
   const motion = pageMotion;
   pageMotion = null;
   if (!motion || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return route();

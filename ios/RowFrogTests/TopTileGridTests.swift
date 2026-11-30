@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The top tile's values keep three columns while their titles and values fit side by

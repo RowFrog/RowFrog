@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 APP = Path("ios/RowFrog")
+# Whitespace may include line breaks: swift-format moves long values and arguments to the next line.
 STRING = r'"((?:[^"\\]|\\.)*)"'
 
 
@@ -15,17 +16,17 @@ def unescape(text: str) -> str:
 
 def main() -> int:
     table_source = (APP / "Localization.swift").read_text()
-    table = {unescape(k): unescape(v) for k, v in re.findall(STRING + r": " + STRING + ",", table_source)}
+    table = {unescape(k): unescape(v) for k, v in re.findall(STRING + r":\s*" + STRING + ",", table_source)}
 
     keys: set[str] = set()
     for path in APP.glob("*.swift"):
         source = path.read_text()
-        keys |= {unescape(k) for k in re.findall(r"\btr\(" + STRING, source)}
-        keys |= {unescape(k) for k in re.findall(r"englishTitle: " + STRING, source)}
+        keys |= {unescape(k) for k in re.findall(r"\btr\(\s*" + STRING, source)}
+        keys |= {unescape(k) for k in re.findall(r"englishTitle:\s*" + STRING, source)}
         # The settings search shows its titles through tr().
-        keys |= {unescape(k) for k in re.findall(r"\bSettingsSearch\(" + STRING, source)}
+        keys |= {unescape(k) for k in re.findall(r"\bSettingsSearch\(\s*" + STRING, source)}
         # tr("Clear", key: "Clear route"): the German comes from the key.
-        keys |= {unescape(k) for k in re.findall(r"\btr\(" + STRING + r", key: " + STRING, source) for k in [k[1]]}
+        keys |= {unescape(k) for k in re.findall(r"\btr\(\s*" + STRING + r",\s*key:\s*" + STRING, source) for k in [k[1]]}
     # Credits the backend sends, shown through tr().
     api = Path("backend/rowfrog/api.py").read_text()
     credits = re.search(r"ATTRIBUTION = \[(.*?)\]", api, re.S).group(1)
@@ -39,7 +40,7 @@ def main() -> int:
 
     problems = []
     # A key twice in a Swift dictionary literal stops the app when the table is first read.
-    all_keys = [unescape(k) for k, _ in re.findall(STRING + r": " + STRING + ",", table_source)]
+    all_keys = [unescape(k) for k, _ in re.findall(STRING + r":\s*" + STRING + ",", table_source)]
     problems += [f"German text listed twice: {k}" for k in sorted({k for k in all_keys if all_keys.count(k) > 1})]
     for key in sorted(keys):
         if key not in table:

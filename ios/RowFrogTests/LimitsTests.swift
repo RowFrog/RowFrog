@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 final class LimitsTests: XCTestCase {

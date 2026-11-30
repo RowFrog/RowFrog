@@ -45,8 +45,10 @@ final class Loupe: UIView {
         let cross = CAShapeLayer()
         let path = UIBezierPath()
         let c = Self.size / 2
-        for (from, to) in [(CGPoint(x: c - 14, y: c), CGPoint(x: c - 5, y: c)), (CGPoint(x: c + 5, y: c), CGPoint(x: c + 14, y: c)),
-                           (CGPoint(x: c, y: c - 14), CGPoint(x: c, y: c - 5)), (CGPoint(x: c, y: c + 5), CGPoint(x: c, y: c + 14))] {
+        for (from, to) in [
+            (CGPoint(x: c - 14, y: c), CGPoint(x: c - 5, y: c)), (CGPoint(x: c + 5, y: c), CGPoint(x: c + 14, y: c)),
+            (CGPoint(x: c, y: c - 14), CGPoint(x: c, y: c - 5)), (CGPoint(x: c, y: c + 5), CGPoint(x: c, y: c + 14)),
+        ] {
             path.move(to: from)
             path.addLine(to: to)
         }
@@ -66,8 +68,9 @@ final class Loupe: UIView {
             map.preferredConfiguration = host.preferredConfiguration
             host.addSubview(self)
         }
-        let span = MKCoordinateSpan(latitudeDelta: max(host.region.span.latitudeDelta / 8, 0.0008),
-                                    longitudeDelta: max(host.region.span.longitudeDelta / 8, 0.0008))
+        let span = MKCoordinateSpan(
+            latitudeDelta: max(host.region.span.latitudeDelta / 8, 0.0008),
+            longitudeDelta: max(host.region.span.longitudeDelta / 8, 0.0008))
         map.setRegion(MKCoordinateRegion(center: coordinate, span: span), animated: false)
         let half = Self.size / 2, gap: CGFloat = 70
         var y = finger.y - gap - half

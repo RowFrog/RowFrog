@@ -48,8 +48,9 @@ struct ConditionTiles: View {
     }
 
     var body: some View {
-        let data = ConditionData(forecast: forecast, now: hour, radar: club.flatMap { RadarStore.shared.radar(at: $0.launchPoint) },
-                                 radarStatus: club.flatMap { RadarStore.shared.status(at: $0.launchPoint) })
+        let data = ConditionData(
+            forecast: forecast, now: hour, radar: club.flatMap { RadarStore.shared.radar(at: $0.launchPoint) },
+            radarStatus: club.flatMap { RadarStore.shared.status(at: $0.launchPoint) })
         // Pairs that belong together share a row, and all tiles are as tall as the tallest.
         ConditionTileGrid(spacing: 8) {
             ForEach(Condition.tileOrder) { condition in
@@ -502,7 +503,11 @@ struct ConditionDetailView: View {
             }
             .coordinateSpace(name: Self.space)
             .accessibilityIdentifier("condition-detail")
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onGeometryChange(for: CGSize.self) {
+                $0.size
+            } action: {
+                size = $0
+            }
             .simultaneousGesture(swipe)
             // The views before and after float over the page, as the club page's bar.
             .safeAreaInset(edge: .bottom) { neighbours(of: condition) }
@@ -618,8 +623,12 @@ struct ConditionDetailView: View {
                 // Two lines kept free (the hidden text), so scrubbing never makes the chart jump.
                 ZStack(alignment: .topLeading) {
                     Text(verbatim: " \n ").hidden()
-                    Text(Self.unbroken(shown.now.time == data.now.time ? head.note : [Format.dayTime(shown.now.time), head.note].filter { !$0.isEmpty }.joined(separator: " · ")))
-                        .foregroundStyle(.secondary)
+                    Text(
+                        Self.unbroken(
+                            shown.now.time == data.now.time
+                                ? head.note : [Format.dayTime(shown.now.time), head.note].filter { !$0.isEmpty }.joined(separator: " · "))
+                    )
+                    .foregroundStyle(.secondary)
                 }
                 .font(.subheadline)
             }
@@ -642,14 +651,16 @@ struct ConditionDetailView: View {
             if tourSeen && showScrubTip {
                 TintedTipView(scrubTip)
             }
-            ConditionChart(detail: detail, data: data, time: time, hidden: hidden,
-                           legend: detail.lines.count > 1 ? AnyView(legend(detail, condition: condition, hidden: hidden)) : nil)
-                .background {
-                    GeometryReader { geo in
-                        Color.clear.preference(key: ChartFrameKey.self, value: geo.frame(in: .named(Self.space)))
-                    }
+            ConditionChart(
+                detail: detail, data: data, time: time, hidden: hidden,
+                legend: detail.lines.count > 1 ? AnyView(legend(detail, condition: condition, hidden: hidden)) : nil
+            )
+            .background {
+                GeometryReader { geo in
+                    Color.clear.preference(key: ChartFrameKey.self, value: geo.frame(in: .named(Self.space)))
                 }
-                .onPreferenceChange(ChartFrameKey.self) { chartFrame.rect = $0 }
+            }
+            .onPreferenceChange(ChartFrameKey.self) { chartFrame.rect = $0 }
         }
     }
 
@@ -679,15 +690,17 @@ struct ConditionDetailView: View {
 
     /// The weather map under (or beside) the chart, with the slim chart for its full-screen view.
     private func mapCard(_ detail: ConditionDetail, layer: WeatherMapLayer, club: Club, hidden: Set<String>, height: CGFloat) -> some View {
-        DetailMapCard(layer: layer, club: club, data: data, time: time,
-                      slimChart: AnyView(ConditionChart(detail: detail, data: data, time: time, hidden: hidden, compact: true)),
-                      height: height, symbol: condition.symbol)
-            .background {
-                GeometryReader { geo in
-                    Color.clear.preference(key: MapCardFrameKey.self, value: geo.frame(in: .named(Self.space)))
-                }
+        DetailMapCard(
+            layer: layer, club: club, data: data, time: time,
+            slimChart: AnyView(ConditionChart(detail: detail, data: data, time: time, hidden: hidden, compact: true)),
+            height: height, symbol: condition.symbol
+        )
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(key: MapCardFrameKey.self, value: geo.frame(in: .named(Self.space)))
             }
-            .onPreferenceChange(MapCardFrameKey.self) { chartFrame.map = $0 }
+        }
+        .onPreferenceChange(MapCardFrameKey.self) { chartFrame.map = $0 }
     }
 
     /// The chart's lines; a tap switches one off or on again. One stays on.
@@ -750,9 +763,17 @@ struct ConditionDetailView: View {
         let next = neighbour(of: condition, by: offset)
         let arrow = Image(systemName: offset < 0 ? "chevron.left" : "chevron.right").font(.subheadline.weight(.semibold))
         let symbol = ConditionIcon(condition: next).font(.title3)
-        return Button { step(offset) } label: {
+        return Button {
+            step(offset)
+        } label: {
             HStack(spacing: 8) {
-                if offset < 0 { arrow; symbol } else { symbol; arrow }
+                if offset < 0 {
+                    arrow
+                    symbol
+                } else {
+                    symbol
+                    arrow
+                }
             }
             .frame(width: Self.neighbourWidth, height: 44)
             .contentShape(Capsule())
@@ -787,10 +808,15 @@ struct ConditionDetailView: View {
 
     /// The title's menu: every view with its value.
     private var jumpPicker: some View {
-        Picker(tr("Go to"), selection: Binding(get: { condition }, set: { new in
-            forward = (order.firstIndex(of: new) ?? 0) > (order.firstIndex(of: condition) ?? 0)
-            withAnimation(.easeInOut(duration: 0.25)) { condition = new }
-        })) {
+        Picker(
+            tr("Go to"),
+            selection: Binding(
+                get: { condition },
+                set: { new in
+                    forward = (order.firstIndex(of: new) ?? 0) > (order.firstIndex(of: condition) ?? 0)
+                    withAnimation(.easeInOut(duration: 0.25)) { condition = new }
+                })
+        ) {
             ForEach(order) { c in
                 Label(menuTitles[c] ?? c.title, systemImage: c.symbol).tag(c)
             }
@@ -847,7 +873,8 @@ private struct ConditionChart: View {
     @State private var scrollX: Double
     /// The hour under the finger while scrubbing (hold, then slide), as in the Stocks app.
     /// Screenshot hook: `-RWChartSelect 5` shows the scrub line five hours from now.
-    @State private var selectedX: Double? = UserDefaults.standard.object(forKey: DefaultsKey.chartSelect) != nil
+    @State private var selectedX: Double? =
+        UserDefaults.standard.object(forKey: DefaultsKey.chartSelect) != nil
         ? UserDefaults.standard.double(forKey: DefaultsKey.chartSelect) : nil
 
     init(detail: ConditionDetail, data: ConditionData, time: DetailTime, hidden: Set<String> = [], compact: Bool = false, legend: AnyView? = nil) {
@@ -946,7 +973,10 @@ private struct ConditionChart: View {
         var lo = xs.min() ?? 0, hi = xs.max() ?? 24
         // Measurements end now; opened at a later hour, the chart reaches on to
         // it, so its blue line sits inside the chart after the last measurement.
-        if detail.history, !data.isNow { hi = max(hi, 0); lo = min(lo, 0) }
+        if detail.history, !data.isNow {
+            hi = max(hi, 0)
+            lo = min(lo, 0)
+        }
         return lo...max(hi, lo + 1)
     }
 
@@ -1157,7 +1187,9 @@ private struct ConditionChart: View {
                 AxisGridLine()
                 AxisValueLabel(anchor: .top) {
                     // Labels right at the visible edges would be cut in half; one next to "Now" gives way to it.
-                    if let x = value.as(Double.self), detail.history ? labelled(x) : (x - scrollX > 1.2 && scrollX + 24 - x > 1.2 && !(showsNow && abs(x) < 2.5)) {
+                    if let x = value.as(Double.self),
+                        detail.history ? labelled(x) : (x - scrollX > 1.2 && scrollX + 24 - x > 1.2 && !(showsNow && abs(x) < 2.5))
+                    {
                         Text(label(x))
                     }
                 }
@@ -1246,7 +1278,8 @@ private struct ConditionChart: View {
             let mapX = detail.history ? nil : time.mapFrameHour
             ZStack(alignment: .topLeading) {
                 if !detail.history, let hours = time.mapHours, let first = hours.first, let last = hours.last,
-                   let a = proxy.position(forX: first), let b = proxy.position(forX: last) {
+                    let a = proxy.position(forX: first), let b = proxy.position(forX: last)
+                {
                     let from = max(plot.minX + a, left), to = min(plot.minX + b, right)
                     if to > from {
                         Capsule().fill(green.opacity(0.8))
@@ -1278,10 +1311,11 @@ private struct ConditionChart: View {
             let visibleRight = rightEdge(proxy: proxy, plot: plot)
             let right = min(plot.maxX, visibleRight, geo.size.width)
             let trailing = !detail.history
-            let placed = Self.spread(detail.limits.compactMap { limit -> (limit: ChartLimit, y: CGFloat)? in
-                guard let y = proxy.position(forY: limit.value), y >= 0, y <= plot.height else { return nil }
-                return (limit, plot.minY + y - Self.labelHeight / 2 - 2)
-            }, top: plot.minY)
+            let placed = Self.spread(
+                detail.limits.compactMap { limit -> (limit: ChartLimit, y: CGFloat)? in
+                    guard let y = proxy.position(forY: limit.value), y >= 0, y <= plot.height else { return nil }
+                    return (limit, plot.minY + y - Self.labelHeight / 2 - 2)
+                }, top: plot.minY)
             ForEach(Array(placed.enumerated()), id: \.offset) { _, item in
                 Text(item.limit.label)
                     .font(.caption2)
@@ -1557,16 +1591,18 @@ extension ConditionDetail {
                 line(d.limits, .windAmber, w.chartValue, .orange, tr("Wind: row with care")),
                 line(d.limits, .windRed, w.chartValue, .red, tr("Wind: stay ashore")),
             ],
-            limitInfo: tr("Amber from %@ (Beaufort 4, the first whitecaps) and red from %@ (Beaufort 5, many whitecaps): in a single or double the boat gets hard to steer and water comes over the side. Gusts have their own limits: amber from %@ and red from %@ (46 km/h), the level at which DWD issues a strong-wind warning and the lake's warning lights start flashing. These are the app's starting values for small boats.",
-                          RowingLimit.windAmber.format(5.5), RowingLimit.windRed.format(8), RowingLimit.gustAmber.format(8), RowingLimit.gustRed.format(12.8))
+            limitInfo: tr(
+                "Amber from %@ (Beaufort 4, the first whitecaps) and red from %@ (Beaufort 5, many whitecaps): in a single or double the boat gets hard to steer and water comes over the side. Gusts have their own limits: amber from %@ and red from %@ (46 km/h), the level at which DWD issues a strong-wind warning and the lake's warning lights start flashing. These are the app's starting values for small boats.",
+                RowingLimit.windAmber.format(5.5), RowingLimit.windRed.format(8), RowingLimit.gustAmber.format(8), RowingLimit.gustRed.format(12.8))
                 + inUse(d.limits, [(tr("Wind"), .windAmber, .windRed), (tr("Gusts"), .gustAmber, .gustRed)]),
             windArrows: true,
             facts: facts,
-            rowing: advice(d, Condition.wind.reasonNames,
-                           red: tr("Too windy now: stay ashore."),
-                           amber: tr("Windy now: row with care and stay near the shore."),
-                           later: tr("Calm enough now; the wind reaches the limit from %@."),
-                           calm: tr("Calm enough for the next 24 hours.")),
+            rowing: advice(
+                d, Condition.wind.reasonNames,
+                red: tr("Too windy now: stay ashore."),
+                amber: tr("Windy now: row with care and stay near the shore."),
+                later: tr("Calm enough now; the wind reaches the limit from %@."),
+                calm: tr("Calm enough for the next 24 hours.")),
             source: tr("Wind at 10 m and gusts, DWD ICON via Open-Meteo.")
         )
     }
@@ -1600,17 +1636,19 @@ extension ConditionDetail {
                 line(d.limits, .waveAmber, u.convert, .orange, tr("Row with care")),
                 line(d.limits, .waveRed, u.convert, .red, tr("Stay ashore")),
             ],
-            limitInfo: tr("Amber from %@ and red from %@ wave height. A racing single sits only about 10–15 cm above the water at its side, so from about 15 cm waves start to wash in; from about 30 cm the boat fills and capsizing becomes likely. The waves are calculated from the wind and the open water upwind, not measured.",
-                          Format.waves(0.15), Format.waves(0.3))
+            limitInfo: tr(
+                "Amber from %@ and red from %@ wave height. A racing single sits only about 10–15 cm above the water at its side, so from about 15 cm waves start to wash in; from about 30 cm the boat fills and capsizing becomes likely. The waves are calculated from the wind and the open water upwind, not measured.",
+                Format.waves(0.15), Format.waves(0.3))
                 + inUse(d.limits, [(tr("Waves"), .waveAmber, .waveRed)]),
             yDomain: 0...max(u.convert(d.limits.value(.waveRed) * 4 / 3), u.convert(d.timeline.compactMap(\.waveHeightM).max() ?? 0) * 1.3),
             trendStep: step(u.convert, 0.015),
             facts: facts,
-            rowing: advice(d, ["waves"],
-                           red: tr("Waves are too high now: stay ashore."),
-                           amber: tr("Waves now: row with care; small boats take on water."),
-                           later: tr("Flat enough now; the waves reach the limit from %@."),
-                           calm: tr("Flat enough for the next 24 hours.")),
+            rowing: advice(
+                d, ["waves"],
+                red: tr("Waves are too high now: stay ashore."),
+                amber: tr("Waves now: row with care; small boats take on water."),
+                later: tr("Flat enough now; the waves reach the limit from %@."),
+                calm: tr("Flat enough for the next 24 hours.")),
             source: tr("Calculated by the app from wind and the lake's shape (fetch), not measured.")
         )
     }
@@ -1630,7 +1668,9 @@ extension ConditionDetail {
         let veryCold = Format.temperature(RowingLimits.coldWaterC)
         switch now?.celsius {
         case let c? where c < RowingLimits.coldWaterC:
-            rowing = tr("Below %@ wear a life jacket, stay near the shore and row with a second boat or a safety boat nearby. Wear clothes that keep you warm when wet.", veryCold)
+            rowing = tr(
+                "Below %@ wear a life jacket, stay near the shore and row with a second boat or a safety boat nearby. Wear clothes that keep you warm when wet.",
+                veryCold)
         case let c? where c < d.limits.value(.lifeJacket):
             rowing = tr("Below %@ a capsize can cause cold-water shock: we advise a life jacket and clothes that keep you warm when wet.", jacket)
         case let c? where c < 15:
@@ -1648,13 +1688,19 @@ extension ConditionDetail {
         let ahead = forecastDays.filter { $0.0 > .now }
         var forecastPoints: [ChartPoint] = []
         if !ahead.isEmpty {
-            if let last = history.last { forecastPoints.append(ChartPoint(x: d.x(last.time), y: t.convert(last.celsius))) }
-            else if let today = forecastDays.first { forecastPoints.append(ChartPoint(x: d.x(.now), y: t.convert(today.1))) }
+            if let last = history.last {
+                forecastPoints.append(ChartPoint(x: d.x(last.time), y: t.convert(last.celsius)))
+            } else if let today = forecastDays.first {
+                forecastPoints.append(ChartPoint(x: d.x(.now), y: t.convert(today.1)))
+            }
             forecastPoints += ahead.map { ChartPoint(x: d.x($0.0), y: t.convert($0.1)) }
         }
-        let picked = d.isNow ? nil : d.forecast.waterForecastC(on: d.now.time).flatMap { c in
-            Calendar.current.isDateInToday(d.now.time) ? nil : c
-        }
+        let picked =
+            d.isNow
+            ? nil
+            : d.forecast.waterForecastC(on: d.now.time).flatMap { c in
+                Calendar.current.isDateInToday(d.now.time) ? nil : c
+            }
         if let picked {
             facts.insert((tr("Forecast %@", Format.day(d.now.time)), Format.temperature(picked, digits: 1)), at: 0)
         }
@@ -1663,8 +1709,11 @@ extension ConditionDetail {
         }
         let source: String
         if let satellite {
-            source = satellite.source == "landsat"
-                ? tr("Landsat surface temperature (U.S. Geological Survey, via Microsoft Planetary Computer), carried forward to today with the air temperatures.")
+            source =
+                satellite.source == "landsat"
+                ? tr(
+                    "Landsat surface temperature (U.S. Geological Survey, via Microsoft Planetary Computer), carried forward to today with the air temperatures."
+                )
                 : tr("Copernicus Land Monitoring Service, Lake Surface Water Temperature (Sentinel-3), carried forward to today with the air temperatures.")
         } else if now == nil, estimate != nil {
             source = tr("Calculated by the app from the air temperatures of the last weeks, not measured.")
@@ -1673,7 +1722,9 @@ extension ConditionDetail {
         } else {
             source = tr("No station measures the water of this lake, and no satellite has seen it clearly in the last 30 days.")
         }
-        var lines: [ChartLine] = history.isEmpty ? [] : [ChartLine(name: tr("Measurement"), color: .cyan, points: history.map { ChartPoint(x: d.x($0.time), y: t.convert($0.celsius)) })]
+        var lines: [ChartLine] =
+            history.isEmpty
+            ? [] : [ChartLine(name: tr("Measurement"), color: .cyan, points: history.map { ChartPoint(x: d.x($0.time), y: t.convert($0.celsius)) })]
         if forecastPoints.count > 1 {
             lines.append(ChartLine(name: tr("Forecast"), color: .cyan, points: forecastPoints, dashed: true))
         }
@@ -1712,13 +1763,17 @@ extension ConditionDetail {
                 line(d.limits, .lifeJacket, t.convert, ColdWaterKit.color, tr("Cold-water shock: life jacket")),
                 ChartLimit(value: t.convert(RowingLimits.coldWaterC), color: ColdWaterKit.deep, label: tr("Very cold")),
             ],
-            limitInfo: tr("Below about %@ a fall into the water causes cold-water shock: a gasp and fast breathing in the first minute. A life jacket keeps your head above water through it, so the app advises one from %@ down. A rule of thumb says the minutes you can still help yourself in the water are about the water temperature in °C, so about 10 minutes at 10 °C. That is why the advice gets stricter below %@: stay near the shore and don't row alone. Your club's own rules come first.",
-                          Format.temperature(15), jacket, veryCold)
-                + " " + tr("Cold water does not change the rowing light: the blue life-jacket badge under it shows what to bring. Below %@ the app's wind and gust limits are %@ lower, and below %@ small boats get an amber warning.",
-                           veryCold, Format.wind(RowingLimits.coldWindMarginMs), Format.temperature(RowingLimits.freezingWaterC)),
+            limitInfo: tr(
+                "Below about %@ a fall into the water causes cold-water shock: a gasp and fast breathing in the first minute. A life jacket keeps your head above water through it, so the app advises one from %@ down. A rule of thumb says the minutes you can still help yourself in the water are about the water temperature in °C, so about 10 minutes at 10 °C. That is why the advice gets stricter below %@: stay near the shore and don't row alone. Your club's own rules come first.",
+                Format.temperature(15), jacket, veryCold)
+                + " "
+                + tr(
+                    "Cold water does not change the rowing light: the blue life-jacket badge under it shows what to bring. Below %@ the app's wind and gust limits are %@ lower, and below %@ small boats get an amber warning.",
+                    veryCold, Format.wind(RowingLimits.coldWindMarginMs), Format.temperature(RowingLimits.freezingWaterC)),
             yDomain: yDomain,
             history: true,
-            chartNote: forecastPoints.count > 1 ? tr("Measurements of the last days; dashed, the forecast from the air temperatures. Touch the chart to read a value.") : nil,
+            chartNote: forecastPoints.count > 1
+                ? tr("Measurements of the last days; dashed, the forecast from the air temperatures. Touch the chart to read a value.") : nil,
             facts: facts,
             rowing: rowing,
             source: source
@@ -1733,11 +1788,12 @@ extension ConditionDetail {
         let total = d.next24.compactMap(\.precipitationMm).reduce(0, +)
         let top = extreme(d.next24, \.precipitationMm, highest: true)
         let kinds = Set(d.next24.filter(\.isWet).compactMap { Sky(hour: $0).precipitationKind })
-        let light: String = switch d.now.light(for: Condition.precipitation.reasonNames) {
-        case .red: tr("red: hail")
-        case .amber: tr("amber: heavy rain")
-        default: tr("green: under %@ per hour", Format.rain(4))
-        }
+        let light: String =
+            switch d.now.light(for: Condition.precipitation.reasonNames) {
+            case .red: tr("red: hail")
+            case .amber: tr("amber: heavy rain")
+            default: tr("green: under %@ per hour", Format.rain(4))
+            }
         var facts: [(String, String)] = [(tr("Next 24 h"), tr("%@ in total", Format.rain(total)))]
         facts.append((tr("Kind"), kinds.isEmpty ? tr("dry") : kinds.sorted().joined(separator: ", ")))
         if let top, (top.precipitationMm ?? 0) >= 0.1 {
@@ -1748,8 +1804,13 @@ extension ConditionDetail {
         facts.append((tr("Rowing light now"), light))
         let wet = (h.precipitationMm ?? 0) >= 0.1
         var value = wet ? Format.rain(h.precipitationMm) : (d.traceNow ?? tr("Dry"))
-        var note = wet ? (Sky(hour: h).precipitationKind ?? "") : d.traceNow != nil ? d.rainLines.detail
-            : (d.forecastRain.map { $0.from <= d.moment ? tr("Expected this hour") : tr("Expected from %@", Format.dayTime($0.from)) } ?? tr("Dry next 24 h"))
+        var note =
+            wet
+            ? (Sky(hour: h).precipitationKind ?? "")
+            : d.traceNow != nil
+                ? d.rainLines.detail
+                : (d.forecastRain.map { $0.from <= d.moment ? tr("Expected this hour") : tr("Expected from %@", Format.dayTime($0.from)) }
+                    ?? tr("Dry next 24 h"))
         var lines = [ChartLine(name: tr("Precipitation"), color: .blue, kind: .bars, points: d.points { $0.precipitationMm.map(r.convert) }, drawOffset: 0.5)]
         var source = tr("Precipitation per hour and weather code, DWD via Open-Meteo. Official warnings appear under the warnings.")
         var handover: Double?
@@ -1768,8 +1829,10 @@ extension ConditionDetail {
             lines[0] = ChartLine(name: tr("Forecast"), color: .blue, kind: .bars, points: lines[0].points, drawOffset: 0.5, fade: 0.6)
             // First in the legend, as it comes first on the chart. It hides the forecast hours whose
             // middle (where their bar stands) lies under the radar.
-            lines.insert(ChartLine(name: tr("Radar"), color: .indigo, kind: .bars, points: points, barWidth: 2.5,
-                                   covers: (d.x(first.time) - 0.5)...(d.x(radar.end) - 0.5)), at: 0)
+            lines.insert(
+                ChartLine(
+                    name: tr("Radar"), color: .indigo, kind: .bars, points: points, barWidth: 2.5,
+                    covers: (d.x(first.time) - 0.5)...(d.x(radar.end) - 0.5)), at: 0)
             source += " " + tr("Radar: Deutscher Wetterdienst (DWD), CC BY 4.0")
             // Half a quarter hour after the last radar step, so the line stands just past its bar.
             handover = d.x(radar.end) + 0.125
@@ -1781,14 +1844,17 @@ extension ConditionDetail {
             unit: r.symbol,
             lines: lines,
             limits: [ChartLimit(value: r.convert(4), color: .orange, label: tr("Heavy rain"))],
-            limitInfo: tr("%@ per hour is a common line for heavy rain (the UK Met Office uses it; DWD only warns from 15 mm per hour). From there you are soaked within minutes, visibility drops and a long outing takes on water: amber. Hail always counts as red. Official warnings for heavy rain or hail always make the light red or amber as well.", Format.rain(4)),
+            limitInfo: tr(
+                "%@ per hour is a common line for heavy rain (the UK Met Office uses it; DWD only warns from 15 mm per hour). From there you are soaked within minutes, visibility drops and a long outing takes on water: amber. Hail always counts as red. Official warnings for heavy rain or hail always make the light red or amber as well.",
+                Format.rain(4)),
             yDomain: 0...max(r.convert(6), r.convert(highest) * 1.2),
             facts: facts,
-            rowing: advice(d, Condition.precipitation.reasonNames,
-                           red: tr("Hail is forecast: stay ashore."),
-                           amber: tr("Heavy rain now: you are soaked quickly and see less; keep the outing short."),
-                           later: tr("Heavy rain or hail from %@: plan to be back before then."),
-                           calm: tr("No heavy rain or hail in the next 24 hours.")),
+            rowing: advice(
+                d, Condition.precipitation.reasonNames,
+                red: tr("Hail is forecast: stay ashore."),
+                amber: tr("Heavy rain now: you are soaked quickly and see less; keep the outing short."),
+                later: tr("Heavy rain or hail from %@: plan to be back before then."),
+                calm: tr("No heavy rain or hail in the next 24 hours.")),
             source: source,
             handover: handover
         )
@@ -1822,17 +1888,19 @@ extension ConditionDetail {
                 ChartLimit(value: u.convert(1000), color: .orange, label: tr("Fog: row with care")),
                 ChartLimit(value: u.convert(500), color: .red, label: tr("Stay ashore")),
             ],
-            limitInfo: tr("Fog means visibility under %@ (the WMO definition): amber. Under %@ you see another boat or a passenger ship only about 2 minutes ahead at rowing speed, and you lose sight of the shore: red. Mist (up to %@) has no limit, but the app mentions it because it often thickens into fog. The scale is stretched at the bottom so short distances are easy to read.",
-                          Format.distance(1000), Format.distance(500), Format.distance(5000)),
+            limitInfo: tr(
+                "Fog means visibility under %@ (the WMO definition): amber. Under %@ you see another boat or a passenger ship only about 2 minutes ahead at rowing speed, and you lose sight of the shore: red. Mist (up to %@) has no limit, but the app mentions it because it often thickens into fog. The scale is stretched at the bottom so short distances are easy to read.",
+                Format.distance(1000), Format.distance(500), Format.distance(5000)),
             yDomain: u.convert(50)...u.convert(80_000),
             logScale: true,
             trendStep: 1,
             facts: facts,
-            rowing: advice(d, ["fog"],
-                           red: tr("Thick fog now: stay ashore."),
-                           amber: tr("Fog now: row with care, close to the shore, and carry a light."),
-                           later: tr("Clear now; fog from %@."),
-                           calm: tr("No fog in the next 24 hours.")),
+            rowing: advice(
+                d, ["fog"],
+                red: tr("Thick fog now: stay ashore."),
+                amber: tr("Fog now: row with care, close to the shore, and carry a light."),
+                later: tr("Clear now; fog from %@."),
+                calm: tr("No fog in the next 24 hours.")),
             source: tr("Visibility, DWD via Open-Meteo.")
         )
     }
@@ -1882,21 +1950,24 @@ extension ConditionDetail {
         }
         // The level alone says little while the pressure moves fast; the trend wins.
         let high = (h.pressureHpa ?? 1013) >= 1013
-        let state: String = switch change {
-        case let c? where c <= -1: high ? tr("high pressure, but falling: the weather is changing") : tr("low pressure and falling: unsettled")
-        case let c? where c >= 1: high ? tr("high pressure and rising: settled") : tr("low pressure, but rising: improving")
-        default: high ? tr("high pressure: mostly settled") : tr("low pressure: changeable")
-        }
+        let state: String =
+            switch change {
+            case let c? where c <= -1: high ? tr("high pressure, but falling: the weather is changing") : tr("low pressure and falling: unsettled")
+            case let c? where c >= 1: high ? tr("high pressure and rising: settled") : tr("low pressure, but rising: improving")
+            default: high ? tr("high pressure: mostly settled") : tr("low pressure: changeable")
+            }
         facts.append((d.nowLabel, state))
-        let rowing: String = switch change {
-        case let c? where c <= -3: tr("Falling fast: wind is likely soon.")
-        case let c? where c <= -1: tr("Falling: wind and rain more likely in the next day or two.")
-        case let c? where c >= 1: tr("Rising: the weather is settling.")
-        default: tr("Steady: no change in the weather expected from the pressure.")
-        }
+        let rowing: String =
+            switch change {
+            case let c? where c <= -3: tr("Falling fast: wind is likely soon.")
+            case let c? where c <= -1: tr("Falling: wind and rain more likely in the next day or two.")
+            case let c? where c >= 1: tr("Rising: the weather is settling.")
+            default: tr("Steady: no change in the weather expected from the pressure.")
+            }
         return ConditionDetail(
             value: Format.pressure(h.pressureHpa),
-            note: change.map { c in trend == .steady ? tr("Steady next 3 h") : tr("%@ %@ in 3 h", PressureTrend(change: c).title, Format.pressureChange(abs(c))) } ?? "",
+            note: change.map { c in trend == .steady ? tr("Steady next 3 h") : tr("%@ %@ in 3 h", PressureTrend(change: c).title, Format.pressureChange(abs(c)))
+            } ?? "",
             big: AnyView(PressureGauge(hpa: h.pressureHpa, trend: trend, arrowFont: .title2.weight(.bold)).frame(width: 90, height: 90)),
             unit: p.symbol,
             lines: [ChartLine(name: tr("Air pressure"), color: .purple, points: d.points { $0.pressureHpa.map(p.convert) })],
@@ -1914,8 +1985,9 @@ extension ConditionDetail {
     static func pressureNext24(now: Double, hours: [ForecastHour]) -> String? {
         let known = hours.filter { $0.pressureHpa != nil }
         guard let lo = known.min(by: { $0.pressureHpa! < $1.pressureHpa! }),
-              let hi = known.max(by: { $0.pressureHpa! < $1.pressureHpa! }),
-              let last = known.last?.pressureHpa else { return nil }
+            let hi = known.max(by: { $0.pressureHpa! < $1.pressureHpa! }),
+            let last = known.last?.pressureHpa
+        else { return nil }
         let fall = now - lo.pressureHpa!, rise = hi.pressureHpa! - now
         if max(fall, rise) < 1 { return tr("steady") }
         if fall >= rise {
@@ -1935,7 +2007,8 @@ extension ConditionDetail {
         facts.append((tr("Official thunderstorm warning"), d.warningNames(["GEWITTER"])))
         return ConditionDetail(
             value: stormLevel(d.now.light(for: Condition.thunderstorm.reasonNames)),
-            note: !d.warningsChecked ? tr("Warnings not checked")
+            note: !d.warningsChecked
+                ? tr("Warnings not checked")
                 : d.warnings(["GEWITTER"]).isEmpty ? tr("No official thunderstorm warning") : tr("Official thunderstorm warning"),
             unit: "J/kg",
             lines: [ChartLine(name: tr("Energy for storms (CAPE)"), color: .yellow, kind: .bars, points: d.points(\.capeJkg))],
@@ -1943,7 +2016,9 @@ extension ConditionDetail {
                 ChartLimit(value: 500, color: .orange, label: tr("Possible")),
                 ChartLimit(value: 1000, color: .red, label: tr("Likely")),
             ],
-            limitInfo: tr("CAPE is the energy the air has for rising, in J/kg. From 500 J/kg thunderstorms are possible if something sets them off (amber); from 1000 J/kg together with rain they are likely (red). This is the app's own estimate; an official thunderstorm warning always makes the light red."),
+            limitInfo: tr(
+                "CAPE is the energy the air has for rising, in J/kg. From 500 J/kg thunderstorms are possible if something sets them off (amber); from 1000 J/kg together with rain they are likely (red). This is the app's own estimate; an official thunderstorm warning always makes the light red."
+            ),
             yDomain: 0...max(1300, (d.timeline.compactMap(\.capeJkg).max() ?? 0) * 1.1),
             facts: facts,
             rowing: tr("If you hear thunder, head for the shore at once: lightning can strike 10 km ahead of a storm."),
@@ -1972,9 +2047,14 @@ extension ConditionDetail {
         }
         facts.append((tr("Protection needed"), protect.map(d.span) ?? tr("not in the next 24 h")))
         if let days = d.forecast.daylight?.sorted(by: { $0.sunrise < $1.sunrise }),
-           let day = days.first(where: { $0.sunset > .now }) {
+            let day = days.first(where: { $0.sunset > .now })
+        {
             let hour: TimeInterval = 3600
-            facts.append((tr("Low sun, glare"), "\(Format.time(day.sunrise))–\(Format.time(day.sunrise + hour)), \(Format.time(day.sunset - hour))–\(Format.time(day.sunset))"))
+            facts.append(
+                (
+                    tr("Low sun, glare"),
+                    "\(Format.time(day.sunrise))–\(Format.time(day.sunrise + hour)), \(Format.time(day.sunset - hour))–\(Format.time(day.sunset))"
+                ))
         }
         facts.append((tr("Feels %@ or more", Format.temperature(25)), hot.map { Format.dayTime($0.time) } ?? tr("not this week")))
         return ConditionDetail(
@@ -1987,13 +2067,17 @@ extension ConditionDetail {
                 ChartLimit(value: 6, color: .red, label: tr("High")),
                 ChartLimit(value: 8, color: .purple, label: tr("Very high")),
             ],
-            limitInfo: tr("These are the WHO UV bands: 0–2 low, 3–5 moderate, 6–7 high, 8–10 very high, 11 and more extreme. From 3 the WHO advises sun protection. On the water the surface reflects extra UV and outings are long, so the app gives its advice from 3. UV does not change the rowing light."),
+            limitInfo: tr(
+                "These are the WHO UV bands: 0–2 low, 3–5 moderate, 6–7 high, 8–10 very high, 11 and more extreme. From 3 the WHO advises sun protection. On the water the surface reflects extra UV and outings are long, so the app gives its advice from 3. UV does not change the rowing light."
+            ),
             yDomain: 0...max(10, (d.timeline.compactMap(\.uvIndex).max() ?? 0) + 1),
             facts: facts,
             twoColumnFacts: true,
             rowing: protect == nil
                 ? tr("No sun protection needed for UV in the next 24 hours; sunglasses still help against glare.")
-                : tr("From UV 3: sunscreen SPF 30 or more, also on neck, ears and the backs of the knees, a cap and sunglasses. When it feels %@ or more, drink before and during the outing.", Format.temperature(25)),
+                : tr(
+                    "From UV 3: sunscreen SPF 30 or more, also on neck, ears and the backs of the knees, a cap and sunglasses. When it feels %@ or more, drink before and during the outing.",
+                    Format.temperature(25)),
             source: tr("UV index forecast via Open-Meteo; bands from the WHO. Glare times calculated by the app from sunrise and sunset.")
         )
     }
@@ -2039,8 +2123,10 @@ extension ConditionDetail {
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: moment).flatMap { next in days.first { calendar.isDate($0.sunrise, inSameDayAs: next) } }
         var facts: [(String, String)] = []
         if let today {
-            facts += [(tr("Sunrise"), Format.time(today.sunrise)), (tr("Sunset"), Format.time(today.sunset)),
-                      (tr("Daylight"), Format.duration(from: today.sunrise, to: today.sunset))]
+            facts += [
+                (tr("Sunrise"), Format.time(today.sunrise)), (tr("Sunset"), Format.time(today.sunset)),
+                (tr("Daylight"), Format.duration(from: today.sunrise, to: today.sunset)),
+            ]
             if let tomorrow {
                 let change = Int((tomorrow.sunset.timeIntervalSince(tomorrow.sunrise) - today.sunset.timeIntervalSince(today.sunrise)) / 60)
                 facts.append((tr("Tomorrow"), change < 0 ? tr("%@ min shorter", "\(-change)") : tr("%@ min longer", "\(change)")))
@@ -2095,7 +2181,9 @@ struct WaterStationMap: View {
                     }
                     .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
                 } else {
-                    Button { live = true } label: {
+                    Button {
+                        live = true
+                    } label: {
                         LaunchPointSnapshot(coordinate: coordinate, region: region, symbol: "thermometer.medium", tint: .cyan)
                     }
                     .buttonStyle(.plain)

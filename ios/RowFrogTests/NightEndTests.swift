@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The table's last night is finished up to sunrise (owner's option B): it reads "17–07",

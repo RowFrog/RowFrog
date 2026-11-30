@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Reads testdata/reasons.json, every reason the backend may send; the backend's
@@ -51,8 +52,9 @@ final class ReasonNamesTests: XCTestCase {
             Reason(condition: "weather_warning", light: .amber, topic: "wind"), Reason(condition: "gusts", light: .red),
             Reason(condition: "brand_new_reason", light: .amber), Reason(condition: "nearby_water", light: .red, topic: "fog"),
         ]
-        XCTAssertEqual(reasons.ordered().map(\.condition),
-                       ["nearby_water", "gusts", "wind", "weather_warning", "brand_new_reason", "sunset_soon"])
+        XCTAssertEqual(
+            reasons.ordered().map(\.condition),
+            ["nearby_water", "gusts", "wind", "weather_warning", "brand_new_reason", "sunset_soon"])
     }
 
     func testAReasonNewerThanTheBuildNeverShowsItsRawName() {

@@ -277,6 +277,24 @@ test("an info-only warning is one grey line: full where it fits, else the event 
   await context.close();
 });
 
+// A 12-hour clock ("10:00 AM", "7 PM–7 AM") and wide values ("8–13" wind) stay on one line and whole in the
+// 48 hours, made smaller to fit as the app's minimumScaleFactor (weekly app vs website comparison, 29 Nov 2026:
+// "11 PM–7…" was cut and "10:00 AM" took two lines).
+test("with a 12-hour clock every time, night and value of the 48 hours fits its column on one line", async () => {
+  const { page, errors, context } = await open(visitor(), { width: 390, height: 844 }, "en-US");
+  await page.goto(`${base}/app/#/club/mrc-1880`);
+  await page.locator(".hourly-card .nightline").first().waitFor({ timeout: 20000 });
+  await page.locator(".hourly-card .nightline").first().click();
+  const cells = await page.evaluate(() => [...document.querySelectorAll(".hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num")]
+    .filter((el) => el.clientWidth).map((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth + 0.5, lines: el.getClientRects().length,
+      size: parseFloat(getComputedStyle(el).fontSize) })));
+  assert.ok(cells.some((c) => /AM|PM/.test(c.text)), "the sample shows 12-hour times");
+  assert.deepEqual(cells.filter((c) => c.cut || c.lines > 1), [], "nothing cut or wrapped");
+  assert.ok(cells.every((c) => c.size >= 14 * 0.7 - 0.1), "no text below 70 %");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("each night of the 48 hours is one line that opens on a tap", async () => {
   const { page, errors, context } = await open(visitor());
   await page.goto(`${base}/app/#/club/mrc-1880`);
@@ -624,6 +642,27 @@ for (const [name, hash, then] of [["the club page", "", null], ["the list", "#/l
     await context.close();
   });
 }
+
+// An iPad upright (PageChrome.pad): the buttons at the top as with the list beside the page, only the dots at the
+// bottom, and the list slides in over the page (weekly comparison, 29 Nov 2026). A phone on its side stays a phone.
+test("iPad upright: buttons at the top, the dots alone at the bottom, the list over the page; a phone on its side keeps its bar", async () => {
+  const { page, errors, context } = await open(visitor(), { width: 820, height: 1180 });
+  await page.goto(`${base}/app/#/club/${club.id}`);
+  await page.locator(".club-head h1").waitFor({ timeout: 20000 });
+  const labels = (selector) => page.locator(selector).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  assert.deepEqual(await labels(".top-title .head-side > *"), ["Show the club list", "Settings", "For small boats"]);
+  assert.deepEqual(await labels("nav.bottom a, nav.bottom button"), [club.shortName]);
+  assert.equal(await page.locator("aside.side").count(), 0, "no list beside the page");
+  await page.locator(".top-title [data-show-list]").click();
+  await page.locator("aside.side.over .row").first().waitFor({ timeout: 5000 });
+  await page.locator(".side-scrim").click({ position: { x: 700, y: 600 } });
+  await page.waitForFunction(() => !document.querySelector("aside.side.over"), null, { timeout: 5000 });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => document.querySelectorAll("nav.bottom .tool").length === 3, null, { timeout: 5000 });
+  assert.equal(await page.locator(".top-title .head-side > *").count(), 0, "no top buttons on a phone on its side");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
 
 test("wide windows: the page starts 10 px below the line of top buttons, level with the list's search field, the big name full width (PageTopButtons.gapBelow)", async () => {
   const { page, errors, context } = await open(visitor(), { width: 1194, height: 834 });

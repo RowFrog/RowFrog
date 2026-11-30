@@ -205,17 +205,19 @@ struct BoatLimitsView: View {
                 }
                 // As Date & Time > Set Automatically in iOS: the app's limits
                 // by default, the list only when the user wants their own.
-                Toggle(isOn: Binding {
-                    !ownLimits
-                } set: { useApp in
-                    if !useApp {
-                        withAnimation { ownLimits = true }
-                    } else if changed {
-                        confirmAppLimits = true
-                    } else {
-                        withAnimation { ownLimits = false }
+                Toggle(
+                    isOn: Binding {
+                        !ownLimits
+                    } set: { useApp in
+                        if !useApp {
+                            withAnimation { ownLimits = true }
+                        } else if changed {
+                            confirmAppLimits = true
+                        } else {
+                            withAnimation { ownLimits = false }
+                        }
                     }
-                }) {
+                ) {
                     Text(tr("The app's limits for this boat"))
                 }
                 // While the app's limits are in use they stay in view, greyed, as the
@@ -226,11 +228,14 @@ struct BoatLimitsView: View {
             } header: {
                 SectionTitle(tr("Limits"), symbol: "slider.horizontal.3")
             } footer: {
-                SectionFooter(ownLimits
-                              ? tr("Warnings, thunderstorms, fog, hail and darkness always count. Below %@ water the light reminds you to take extra care.",
-                                   Format.temperature(RowingLimits.coldWaterC))
-                              : tr("Turn off to set your own. Below %@ water the app lowers its wind and gust limits by %@.",
-                                   Format.temperature(RowingLimits.coldWaterC), Format.wind(RowingLimits.coldWindMarginMs)))
+                SectionFooter(
+                    ownLimits
+                        ? tr(
+                            "Warnings, thunderstorms, fog, hail and darkness always count. Below %@ water the light reminds you to take extra care.",
+                            Format.temperature(RowingLimits.coldWaterC))
+                        : tr(
+                            "Turn off to set your own. Below %@ water the app lowers its wind and gust limits by %@.",
+                            Format.temperature(RowingLimits.coldWaterC), Format.wind(RowingLimits.coldWindMarginMs)))
             }
             .surfaceRows()
             .confirmationDialog(tr("Use the app's limits again?"), isPresented: $confirmAppLimits, titleVisibility: .visible) {
@@ -323,23 +328,23 @@ private struct LimitRow: View {
             }
             .foregroundStyle(.secondary)
         } else {
-        Stepper {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label(limit.title, systemImage: limit.symbol)
-                        .symbolRenderingMode(.hierarchical)
-                    Text(mine ? tr("Your limit · the app's: %@", limit.format(usual)) : tr("The app's limit"))
-                        .font(.caption)
-                        .foregroundStyle(mine ? Color.orange : Color.secondary)
+            Stepper {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(limit.title, systemImage: limit.symbol)
+                            .symbolRenderingMode(.hierarchical)
+                        Text(mine ? tr("Your limit · the app's: %@", limit.format(usual)) : tr("The app's limit"))
+                            .font(.caption)
+                            .foregroundStyle(mine ? Color.orange : Color.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Text(limit.format(value)).monospacedDigit().fontWeight(.semibold)
                 }
-                Spacer(minLength: 4)
-                Text(limit.format(value)).monospacedDigit().fontWeight(.semibold)
+            } onIncrement: {
+                set(value + limit.step)
+            } onDecrement: {
+                set(value - limit.step)
             }
-        } onIncrement: {
-            set(value + limit.step)
-        } onDecrement: {
-            set(value - limit.step)
-        }
         }
     }
 

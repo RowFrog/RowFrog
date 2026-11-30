@@ -21,15 +21,21 @@ struct ChartDescription: AXChartDescriptorRepresentable {
         let times = series.flatMap { $0.points.map { $0.0.timeIntervalSince1970 } }
         let values = series.flatMap { $0.points.map(\.1) }
         let t0 = times.min() ?? 0, v0 = values.min() ?? 0
-        let x = AXNumericDataAxisDescriptor(title: tr("Time"), range: t0...max(times.max() ?? t0, t0 + 1),
-                                            gridlinePositions: []) { Format.dayTime(Date(timeIntervalSince1970: $0)) }
-        let y = AXNumericDataAxisDescriptor(title: unit, range: v0...max(values.max() ?? v0, v0 + 1),
-                                            gridlinePositions: []) { value(for: $0) }
-        return AXChartDescriptor(title: title, summary: summary, xAxis: x, yAxis: y, additionalAxes: [],
-                                 series: series.map { s in
-            AXDataSeriesDescriptor(name: s.name, isContinuous: s.continuous,
-                                   dataPoints: s.points.map { AXDataPoint(x: $0.0.timeIntervalSince1970, y: $0.1) })
-        })
+        let x = AXNumericDataAxisDescriptor(
+            title: tr("Time"), range: t0...max(times.max() ?? t0, t0 + 1),
+            gridlinePositions: []
+        ) { Format.dayTime(Date(timeIntervalSince1970: $0)) }
+        let y = AXNumericDataAxisDescriptor(
+            title: unit, range: v0...max(values.max() ?? v0, v0 + 1),
+            gridlinePositions: []
+        ) { value(for: $0) }
+        return AXChartDescriptor(
+            title: title, summary: summary, xAxis: x, yAxis: y, additionalAxes: [],
+            series: series.map { s in
+                AXDataSeriesDescriptor(
+                    name: s.name, isContinuous: s.continuous,
+                    dataPoints: s.points.map { AXDataPoint(x: $0.0.timeIntervalSince1970, y: $0.1) })
+            })
     }
 
     private func value(for y: Double) -> String {

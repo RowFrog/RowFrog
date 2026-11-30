@@ -99,27 +99,39 @@ enum WeatherMapLayer: String, CaseIterable, Identifiable {
     var palette: MapPalette? {
         switch self {
         case .temperature, .feelsLike:
-            MapPalette([(-20, 0x5B2A86, 0.75), (-10, 0x2F5DD8, 0.7), (0, 0x8EC5F2, 0.6), (5, 0x7FD3B8, 0.55),
-                        (10, 0x9BD565, 0.55), (15, 0xE8E05A, 0.6), (20, 0xF5B341, 0.62), (25, 0xF07C2E, 0.66),
-                        (30, 0xE0442B, 0.7), (38, 0x9E1B3B, 0.75)])
+            MapPalette([
+                (-20, 0x5B2A86, 0.75), (-10, 0x2F5DD8, 0.7), (0, 0x8EC5F2, 0.6), (5, 0x7FD3B8, 0.55),
+                (10, 0x9BD565, 0.55), (15, 0xE8E05A, 0.6), (20, 0xF5B341, 0.62), (25, 0xF07C2E, 0.66),
+                (30, 0xE0442B, 0.7), (38, 0x9E1B3B, 0.75),
+            ])
         case .wind, .gust:
-            MapPalette([(0, 0xBFE6F5, 0.15), (2, 0x9FD9E8, 0.35), (4, 0x7FD3A2, 0.5), (6, 0xD8E05A, 0.6),
-                        (8, 0xF5B341, 0.65), (10, 0xF07C2E, 0.7), (13, 0xE0442B, 0.75), (17, 0xB0306E, 0.8),
-                        (24, 0x6A2C8F, 0.85)])
+            MapPalette([
+                (0, 0xBFE6F5, 0.15), (2, 0x9FD9E8, 0.35), (4, 0x7FD3A2, 0.5), (6, 0xD8E05A, 0.6),
+                (8, 0xF5B341, 0.65), (10, 0xF07C2E, 0.7), (13, 0xE0442B, 0.75), (17, 0xB0306E, 0.8),
+                (24, 0x6A2C8F, 0.85),
+            ])
         case .humidity:
-            MapPalette([(20, 0xD9A55B, 0.6), (40, 0xEBD9A0, 0.45), (60, 0xBFE0D8, 0.4), (80, 0x6FB7E0, 0.55),
-                        (100, 0x2F6FC9, 0.65)])
+            MapPalette([
+                (20, 0xD9A55B, 0.6), (40, 0xEBD9A0, 0.45), (60, 0xBFE0D8, 0.4), (80, 0x6FB7E0, 0.55),
+                (100, 0x2F6FC9, 0.65),
+            ])
         case .pressure:
-            MapPalette([(975, 0x6A2C8F, 0.65), (990, 0x3D5FD0, 0.6), (1005, 0x7FC3E8, 0.5), (1013, 0xBFE6C8, 0.45),
-                        (1020, 0xE8E05A, 0.5), (1030, 0xF5A341, 0.6), (1040, 0xE0602B, 0.65)])
+            MapPalette([
+                (975, 0x6A2C8F, 0.65), (990, 0x3D5FD0, 0.6), (1005, 0x7FC3E8, 0.5), (1013, 0xBFE6C8, 0.45),
+                (1020, 0xE8E05A, 0.5), (1030, 0xF5A341, 0.6), (1040, 0xE0602B, 0.65),
+            ])
         case .visibility:
             // Fog stands out; good visibility leaves the map clear.
-            MapPalette([(0, 0xF2F2F2, 0.9), (0.5, 0xE0E0E6, 0.85), (1, 0xC8C8D4, 0.75), (3, 0xB4B8C8, 0.5),
-                        (6, 0xA8B4C8, 0.25), (10, 0xA8B4C8, 0.0)])
+            MapPalette([
+                (0, 0xF2F2F2, 0.9), (0.5, 0xE0E0E6, 0.85), (1, 0xC8C8D4, 0.75), (3, 0xB4B8C8, 0.5),
+                (6, 0xA8B4C8, 0.25), (10, 0xA8B4C8, 0.0),
+            ])
         case .rain:
-            MapPalette([(0, 0x9FD9F5, 0.0), (0.1, 0x9FD9F5, 0.35), (0.5, 0x5DB6EC, 0.55), (1, 0x2F7FD8, 0.65),
-                        (2, 0x2F9E5C, 0.7), (4, 0xE8D23A, 0.75), (8, 0xF07C2E, 0.8), (15, 0xD8302B, 0.85),
-                        (25, 0x9E1B6B, 0.9)])
+            MapPalette([
+                (0, 0x9FD9F5, 0.0), (0.1, 0x9FD9F5, 0.35), (0.5, 0x5DB6EC, 0.55), (1, 0x2F7FD8, 0.65),
+                (2, 0x2F9E5C, 0.7), (4, 0xE8D23A, 0.75), (8, 0xF07C2E, 0.8), (15, 0xD8302B, 0.85),
+                (25, 0x9E1B6B, 0.9),
+            ])
         case .uv, .lightning, .fog: nil
         }
     }
@@ -227,8 +239,9 @@ struct MapPalette {
 
     init(_ stops: [(Double, Int, Double)]) {
         self.stops = stops.map { value, rgb, alpha in
-            Stop(value: value, r: Double((rgb >> 16) & 0xFF) / 255, g: Double((rgb >> 8) & 0xFF) / 255,
-                 b: Double(rgb & 0xFF) / 255, a: alpha)
+            Stop(
+                value: value, r: Double((rgb >> 16) & 0xFF) / 255, g: Double((rgb >> 8) & 0xFF) / 255,
+                b: Double(rgb & 0xFF) / 255, a: alpha)
         }
     }
 
@@ -254,17 +267,20 @@ struct MapArea: Hashable {
     var west: Double, east: Double, south: Double, north: Double
 
     init(west: Double, east: Double, south: Double, north: Double) {
-        self.west = west; self.east = east
+        self.west = west
+        self.east = east
         // Mercator ends short of the poles.
-        self.south = max(south, -85); self.north = min(north, 85)
+        self.south = max(south, -85)
+        self.north = min(north, 85)
     }
 
     /// What a map shows.
     init(_ region: MKCoordinateRegion) {
-        self.init(west: region.center.longitude - region.span.longitudeDelta / 2,
-                  east: region.center.longitude + region.span.longitudeDelta / 2,
-                  south: region.center.latitude - region.span.latitudeDelta / 2,
-                  north: region.center.latitude + region.span.latitudeDelta / 2)
+        self.init(
+            west: region.center.longitude - region.span.longitudeDelta / 2,
+            east: region.center.longitude + region.span.longitudeDelta / 2,
+            south: region.center.latitude - region.span.latitudeDelta / 2,
+            north: region.center.latitude + region.span.latitudeDelta / 2)
     }
 
     /// About `km` across around a place.
@@ -274,8 +290,9 @@ struct MapArea: Hashable {
     }
 
     var region: MKCoordinateRegion {
-        MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2),
-                           span: MKCoordinateSpan(latitudeDelta: north - south, longitudeDelta: east - west))
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2),
+            span: MKCoordinateSpan(latitudeDelta: north - south, longitudeDelta: east - west))
     }
 
     var mapRect: MKMapRect {
@@ -397,8 +414,9 @@ struct ModelMapGrid {
             pixels[i * 4 + 3] = c.3
         }
         return pixels.withUnsafeMutableBytes { buffer in
-            CGContext(data: buffer.baseAddress, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
-                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+            CGContext(
+                data: buffer.baseAddress, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
                 .makeImage()
         }
     }
@@ -482,7 +500,8 @@ final class ModelMapStore {
     /// coloured over its patches and, for wind and gusts, the arrows.
     func overlays(_ layer: WeatherMapLayer, area: MapArea, time: Date) -> [WeatherMapOverlayContent] {
         guard let value = layer.modelValue, let palette = layer.palette, let index,
-              let hour = index.hours.firstIndex(of: time) else { return [] }
+            let hour = index.hours.firstIndex(of: time)
+        else { return [] }
         return index.cover(area).compactMap { tile, patches in
             guard let values = grid(tile: tile.id, value: value) else { return nil }
             var wind: WindField?
@@ -490,11 +509,12 @@ final class ModelMapStore {
                 // The arrows' length follows the layer shown: wind, or gusts.
                 wind = WindField(directions: directions, speeds: values, hour: hour)
             }
-            return WeatherMapOverlayContent(id: "\(tile.id)|\(value)",
-                                            northWest: CLLocationCoordinate2D(latitude: tile.north, longitude: tile.west),
-                                            southEast: CLLocationCoordinate2D(latitude: tile.south, longitude: tile.east),
-                                            image: values.image(hour: hour, palette: palette), smooth: true, wind: wind,
-                                            clip: patches)
+            return WeatherMapOverlayContent(
+                id: "\(tile.id)|\(value)",
+                northWest: CLLocationCoordinate2D(latitude: tile.north, longitude: tile.west),
+                southEast: CLLocationCoordinate2D(latitude: tile.south, longitude: tile.east),
+                image: values.image(hour: hour, palette: palette), smooth: true, wind: wind,
+                clip: patches)
         }
     }
 
@@ -524,37 +544,37 @@ final class ModelMapStore {
 }
 
 #if !WIDGET_EXTENSION
-extension APIClient {
-    func weatherMapIndex() async throws -> WeatherMapIndex {
-        try Self.decoder.decode(WeatherMapIndex.self, from: try await data("maps/index"))
-    }
+    extension APIClient {
+        func weatherMapIndex() async throws -> WeatherMapIndex {
+            try Self.decoder.decode(WeatherMapIndex.self, from: try await data("maps/index"))
+        }
 
-    func weatherMapData(tile: String, value: String) async throws -> Data {
-        try await data("maps/\(tile)/\(value)")
-    }
+        func weatherMapData(tile: String, value: String) async throws -> Data {
+            try await data("maps/\(tile)/\(value)")
+        }
 
-    /// With the kept copy's ETag, so a map file that didn't change since it was
-    /// last downloaded answers "304 Not Modified" and the kept copy is used.
-    private func data(_ path: String) async throws -> Data {
-        let address = url(path)
-        let kept = cache?.copy(of: address)
-        var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData)
-        if let kept, !kept.etag.isEmpty { request.setValue(kept.etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, response) = try await session.data(for: request)
-        let http = response as? HTTPURLResponse
-        if http?.statusCode == 304, let kept {
-            cache?.touch(address)
-            return kept.data
+        /// With the kept copy's ETag, so a map file that didn't change since it was
+        /// last downloaded answers "304 Not Modified" and the kept copy is used.
+        private func data(_ path: String) async throws -> Data {
+            let address = url(path)
+            let kept = cache?.copy(of: address)
+            var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData)
+            if let kept, !kept.etag.isEmpty { request.setValue(kept.etag, forHTTPHeaderField: "If-None-Match") }
+            let (data, response) = try await session.data(for: request)
+            let http = response as? HTTPURLResponse
+            if http?.statusCode == 304, let kept {
+                cache?.touch(address)
+                return kept.data
+            }
+            if let http, !(200..<300).contains(http.statusCode) {
+                throw HTTPStatusError(code: http.statusCode)
+            }
+            if let etag = http?.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
+                cache?.keep(data, etag: etag, for: address)
+            }
+            return data
         }
-        if let http, !(200..<300).contains(http.statusCode) {
-            throw HTTPStatusError(code: http.statusCode)
-        }
-        if let etag = http?.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
-            cache?.keep(data, etag: etag, for: address)
-        }
-        return data
     }
-}
 #endif
 
 /// The weather map, full screen: one value over the region around the club,
@@ -588,8 +608,10 @@ struct WeatherMapScreen: View {
     @State private var safeArea = EdgeInsets()
     @State private var barBottom: CGFloat = 0
 
-    init(point: Coordinate, clubID: String? = nil, layer: WeatherMapLayer, start: Date? = nil, time: Binding<Date?>? = nil,
-         chart: AnyView? = nil) {
+    init(
+        point: Coordinate, clubID: String? = nil, layer: WeatherMapLayer, start: Date? = nil, time: Binding<Date?>? = nil,
+        chart: AnyView? = nil
+    ) {
         self.point = point
         self.clubID = clubID
         self.start = start
@@ -624,21 +646,39 @@ struct WeatherMapScreen: View {
     private var screen: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
-                WeatherMapView(point: point, clubID: clubID, overlays: overlays, start: startArea, bottomInset: bottomInset,
-                               topInset: topInset) { area = $0 }
-                    // To every edge, as the lake view: a navigation bar left a dark band at the top (owner, 13 Nov 2026).
-                    .ignoresSafeArea()
+                WeatherMapView(
+                    point: point, clubID: clubID, overlays: overlays, start: startArea, bottomInset: bottomInset,
+                    topInset: topInset
+                ) { area = $0 }
+                // To every edge, as the lake view: a navigation bar left a dark band at the top (owner, 13 Nov 2026).
+                .ignoresSafeArea()
                 controls
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("weatherMap")).minY } action: { controlsTop = $0 }
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.frame(in: .named("weatherMap")).minY
+                    } action: {
+                        controlsTop = $0
+                    }
             }
             .overlay(alignment: .top) {
                 MapTopBar(title: layer.title, close: { dismiss() }) { layerMenu }
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("weatherMap")).maxY } action: { barBottom = $0 }
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.frame(in: .named("weatherMap")).maxY
+                    } action: {
+                        barBottom = $0
+                    }
             }
             .coordinateSpace(.named("weatherMap"))
             // The map reaches under the status bar and the home indicator; the stack stops inside them.
-            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeArea = $0 }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { mapHeight = $0 }
+            .onGeometryChange(for: EdgeInsets.self) {
+                $0.safeAreaInsets
+            } action: {
+                safeArea = $0
+            }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom
+            } action: {
+                mapHeight = $0
+            }
             .toolbar(.hidden, for: .navigationBar)
             .task(id: layer) { await load() }
             // Zoomed out or moved: the tiles or the wider picture it needs now.
@@ -686,8 +726,9 @@ struct WeatherMapScreen: View {
             await store.prepare(layer, at: point, area: area)
         } else if let source = layer.live {
             let (times, first) = layer.liveTimes()
-            let frames = RadarFrames(point: point, times: times, layer: source.layer, server: source.server, nowIndex: first,
-                                     region: RadarRegion.around(point, showing: area))
+            let frames = RadarFrames(
+                point: point, times: times, layer: source.layer, server: source.server, nowIndex: first,
+                region: RadarRegion.around(point, showing: area))
             live = frames
             index = first
             await frames.load()
@@ -697,8 +738,9 @@ struct WeatherMapScreen: View {
     /// A live layer zoomed out or moved past its pictures: pictures of the area on screen.
     private func widenLive() async {
         guard let live, let source = layer.live, !live.region.covers(area) else { return }
-        let frames = RadarFrames(point: point, times: live.times, layer: source.layer, server: source.server,
-                                 nowIndex: live.nowIndex, region: RadarRegion(covering: area))
+        let frames = RadarFrames(
+            point: point, times: live.times, layer: source.layer, server: source.server,
+            nowIndex: live.nowIndex, region: RadarRegion(covering: area))
         self.live = frames
         await frames.load()
     }
@@ -731,10 +773,11 @@ struct WeatherMapScreen: View {
     /// The value at the club in the hour shown.
     private var valueAtClub: String? {
         guard let value = layer.modelValue, let tile, let index = store.index, frames.indices.contains(self.index),
-              let grid = store.grid(tile: tile.id, value: value),
-              let pixel = tile.pixel(point, columns: index.columns, rows: index.rows),
-              let hour = index.hours.firstIndex(of: frames[self.index]),
-              let v = grid.value(hour: hour, row: pixel.row, column: pixel.column) else { return nil }
+            let grid = store.grid(tile: tile.id, value: value),
+            let pixel = tile.pixel(point, columns: index.columns, rows: index.rows),
+            let hour = index.hours.firstIndex(of: frames[self.index]),
+            let v = grid.value(hour: hour, row: pixel.row, column: pixel.column)
+        else { return nil }
         return layer.text(v)
     }
 
@@ -785,12 +828,20 @@ struct WeatherMapScreen: View {
             }
             if frames.count > 1 {
                 HStack(spacing: 12) {
-                    Button { playing.toggle() } label: {
+                    Button {
+                        playing.toggle()
+                    } label: {
                         Image(systemName: playing ? "pause.fill" : "play.fill").font(.title3)
                     }
                     .accessibilityLabel(playing ? tr("Pause") : tr("Play"))
-                    Slider(value: Binding(get: { Double(index) }, set: { index = Int($0.rounded()); playing = false }),
-                           in: 0...Double(frames.count - 1), step: 1)
+                    Slider(
+                        value: Binding(
+                            get: { Double(index) },
+                            set: {
+                                index = Int($0.rounded())
+                                playing = false
+                            }),
+                        in: 0...Double(frames.count - 1), step: 1)
                     Button {
                         loops.toggle()
                     } label: {
@@ -823,8 +874,9 @@ extension RadarFrames {
     /// A live layer's picture at one of its times, for the weather map.
     func overlay(at time: Date) -> WeatherMapOverlayContent {
         // A wider picture is a new overlay.
-        WeatherMapOverlayContent(id: "\(layer)|\(region.minX)|\(region.maxX)", northWest: region.northWest, southEast: region.southEast,
-                                 image: images[time]?.cgImage, smooth: false, alpha: Self.alpha(layer))
+        WeatherMapOverlayContent(
+            id: "\(layer)|\(region.minX)|\(region.maxX)", northWest: region.northWest, southEast: region.southEast,
+            image: images[time]?.cgImage, smooth: false, alpha: Self.alpha(layer))
     }
 }
 
@@ -864,14 +916,18 @@ struct WeatherMapPanel: View {
     /// The radar picture shown instead of the rain forecast, once it has loaded.
     private var radarFrame: Date? {
         guard layer == .rain, let radar, let frame = RadarWindow.nearest(time, in: radar.times),
-              radar.images[frame] != nil else { return nil }
+            radar.images[frame] != nil
+        else { return nil }
         return frame
     }
 
     var body: some View {
-        WeatherMapView(point: point, clubID: clubID, overlays: radarFrame.flatMap { radar?.overlay(at: $0) }.map { [$0] } ?? shown.map { date in
-            layer.modelValue != nil ? store.overlays(layer, area: area, time: date) : live.map { [$0.overlay(at: date)] } ?? []
-        } ?? [], start: startArea, bottomInset: 0) { area = $0 }
+        WeatherMapView(
+            point: point, clubID: clubID,
+            overlays: radarFrame.flatMap { radar?.overlay(at: $0) }.map { [$0] } ?? shown.map { date in
+                layer.modelValue != nil ? store.overlays(layer, area: area, time: date) : live.map { [$0.overlay(at: date)] } ?? []
+            } ?? [], start: startArea, bottomInset: 0
+        ) { area = $0 }
         // The radar's pictures load once the time is within its reach.
         .task(id: layer == .rain && RadarWindow.covers(time)) {
             guard layer == .rain, RadarWindow.covers(time), radar == nil else { return }
@@ -885,8 +941,9 @@ struct WeatherMapPanel: View {
                 live = nil
             } else if let source = layer.live {
                 let (times, first) = layer.liveTimes()
-                let frames = RadarFrames(point: point, times: times, layer: source.layer, server: source.server, nowIndex: first,
-                                         region: RadarRegion.around(point, showing: area))
+                let frames = RadarFrames(
+                    point: point, times: times, layer: source.layer, server: source.server, nowIndex: first,
+                    region: RadarRegion.around(point, showing: area))
                 live = frames
                 await frames.load()
             }
@@ -898,8 +955,9 @@ struct WeatherMapPanel: View {
         .task(id: area) {
             // A live layer zoomed out or moved past its pictures: pictures of the area on screen.
             guard let live, let source = layer.live, !live.region.covers(area) else { return }
-            let frames = RadarFrames(point: point, times: live.times, layer: source.layer, server: source.server,
-                                     nowIndex: live.nowIndex, region: RadarRegion(covering: area))
+            let frames = RadarFrames(
+                point: point, times: live.times, layer: source.layer, server: source.server,
+                nowIndex: live.nowIndex, region: RadarRegion(covering: area))
             self.live = frames
             await frames.load()
         }
@@ -915,12 +973,14 @@ private struct WeatherMapColourBar: View {
     var body: some View {
         let values = layer.legendValues
         VStack(spacing: 2) {
-            LinearGradient(stops: stride(from: 0.0, through: 1.0, by: 0.05).map { f in
-                let lo = values.first ?? 0, hi = values.last ?? 1
-                return .init(color: palette.color(at: lo + (hi - lo) * f), location: f)
-            }, startPoint: .leading, endPoint: .trailing)
-                .frame(height: 8)
-                .clipShape(Capsule())
+            LinearGradient(
+                stops: stride(from: 0.0, through: 1.0, by: 0.05).map { f in
+                    let lo = values.first ?? 0, hi = values.last ?? 1
+                    return .init(color: palette.color(at: lo + (hi - lo) * f), location: f)
+                }, startPoint: .leading, endPoint: .trailing
+            )
+            .frame(height: 8)
+            .clipShape(Capsule())
             GeometryReader { geo in
                 let lo = values.first ?? 0, hi = values.last ?? 1
                 ForEach(values, id: \.self) { v in
@@ -974,7 +1034,8 @@ struct WindField {
             return (sin(r), cos(r))
         }
         guard let parts, parts.0 != 0 || parts.1 != 0,
-              let speed = blend(speeds, x, y, { ($0, 0) })?.0 else { return nil }
+            let speed = blend(speeds, x, y, { ($0, 0) })?.0
+        else { return nil }
         return (atan2(parts.0, parts.1) * 180 / .pi, speed)
     }
 
@@ -1017,14 +1078,16 @@ extension ModelMapStore {
     /// hour nearest the time, if within an hour and a half.
     func landWind(at p: Coordinate, time: Date) -> LandWind? {
         guard let index, let tile = index.tile(for: p),
-              let hour = index.hours.indices.min(by: { abs(index.hours[$0].timeIntervalSince(time)) < abs(index.hours[$1].timeIntervalSince(time)) }),
-              abs(index.hours[hour].timeIntervalSince(time)) <= 90 * 60,
-              let speeds = grid(tile: tile.id, value: WeatherMapLayer.wind.rawValue),
-              let directions = grid(tile: tile.id, value: "windDirection") else { return nil }
+            let hour = index.hours.indices.min(by: { abs(index.hours[$0].timeIntervalSince(time)) < abs(index.hours[$1].timeIntervalSince(time)) }),
+            abs(index.hours[hour].timeIntervalSince(time)) <= 90 * 60,
+            let speeds = grid(tile: tile.id, value: WeatherMapLayer.wind.rawValue),
+            let directions = grid(tile: tile.id, value: "windDirection")
+        else { return nil }
         let nw = MKMapPoint(CLLocationCoordinate2D(latitude: tile.north, longitude: tile.west))
         let se = MKMapPoint(CLLocationCoordinate2D(latitude: tile.south, longitude: tile.east))
-        return LandWind(field: WindField(directions: directions, speeds: speeds, hour: hour),
-                        rect: MKMapRect(x: nw.x, y: nw.y, width: se.x - nw.x, height: se.y - nw.y))
+        return LandWind(
+            field: WindField(directions: directions, speeds: speeds, hour: hour),
+            rect: MKMapRect(x: nw.x, y: nw.y, width: se.x - nw.x, height: se.y - nw.y))
     }
 
     /// Loads the wind map's wind for the tile around a place: the same two files the wind map uses.
@@ -1144,11 +1207,21 @@ private struct WeatherMapView: UIViewRepresentable {
 final class StartingMapView: MKMapView {
     var start: MKMapRect?
     var bottomInset: CGFloat? {
-        didSet { if bottomInset != oldValue { applied = false; setNeedsLayout() } }
+        didSet {
+            if bottomInset != oldValue {
+                applied = false
+                setNeedsLayout()
+            }
+        }
     }
     /// The part of the map's top under the status bar and the floating top bar.
     var topInset: CGFloat = 0 {
-        didSet { if topInset != oldValue { applied = false; setNeedsLayout() } }
+        didSet {
+            if topInset != oldValue {
+                applied = false
+                setNeedsLayout()
+            }
+        }
     }
     private(set) var applied = false
 
@@ -1160,8 +1233,9 @@ final class StartingMapView: MKMapView {
         // and give the map the whole view at that scale.
         let free = CGSize(width: bounds.width, height: bounds.height - bottomInset - topInset)
         let scale = max(start.width / free.width, start.height / free.height)
-        let shown = MKMapRect(x: start.midX - free.width / 2 * scale, y: start.midY - (topInset + free.height / 2) * scale,
-                              width: bounds.width * scale, height: bounds.height * scale)
+        let shown = MKMapRect(
+            x: start.midX - free.width / 2 * scale, y: start.midY - (topInset + free.height / 2) * scale,
+            width: bounds.width * scale, height: bounds.height * scale)
         setVisibleMapRect(shown, animated: false)
     }
 }
@@ -1191,7 +1265,10 @@ final class WeatherMapRenderer: MKOverlayRenderer {
     func show(_ content: WeatherMapOverlayContent) {
         clip = content.clip
         // A frame still loading keeps the last picture rather than an empty map.
-        if content.image == nil, image != nil { setNeedsDisplay(); return }
+        if content.image == nil, image != nil {
+            setNeedsDisplay()
+            return
+        }
         image = content.image
         smooth = content.smooth
         pictureAlpha = content.alpha
@@ -1235,7 +1312,8 @@ final class WeatherMapRenderer: MKOverlayRenderer {
             while gy <= area.maxY {
                 defer { gy += spacing }
                 guard let sample = wind.sample(x: (gx - rect.minX) / rect.width, y: (gy - rect.minY) / rect.height),
-                      sample.speed >= 0.5 else { continue }
+                    sample.speed >= 0.5
+                else { continue }
                 // Longer in stronger wind, as on the lake map.
                 let length = LakeRenderer.arrowLength(sample.speed) / zoomScale
                 let angle = sample.towards * .pi / 180

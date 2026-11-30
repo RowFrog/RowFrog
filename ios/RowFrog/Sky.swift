@@ -5,7 +5,7 @@ import SwiftUI
 /// code DWD's model gives; without one, from cloud cover and precipitation.
 enum Sky: CaseIterable {
     case clear, mostlyClear, partlyCloudy, cloudy, fog, drizzle, rain, showers, heavyRain,
-         freezingRain, sleet, snow, thunderstorm, hail
+        freezingRain, sleet, snow, thunderstorm, hail
 
     init(code: Int?, cloudCoverPct: Double?, precipitationMm: Double?) {
         switch code {
@@ -26,12 +26,19 @@ enum Sky: CaseIterable {
         default:
             let rain = precipitationMm ?? 0
             let cloud = cloudCoverPct ?? 0
-            if rain >= 4 { self = .heavyRain }
-            else if rain >= 0.1 { self = .rain }
-            else if cloud >= 80 { self = .cloudy }
-            else if cloud >= 40 { self = .partlyCloudy }
-            else if cloud >= 15 { self = .mostlyClear }
-            else { self = .clear }
+            if rain >= 4 {
+                self = .heavyRain
+            } else if rain >= 0.1 {
+                self = .rain
+            } else if cloud >= 80 {
+                self = .cloudy
+            } else if cloud >= 40 {
+                self = .partlyCloudy
+            } else if cloud >= 15 {
+                self = .mostlyClear
+            } else {
+                self = .clear
+            }
         }
     }
 

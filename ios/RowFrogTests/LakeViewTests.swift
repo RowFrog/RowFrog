@@ -1,25 +1,26 @@
 import CoreGraphics
 import CoreLocation
 import XCTest
+
 @testable import RowFrog
 
 final class LakeViewTests: XCTestCase {
     /// A 2 x 3 grid with four water cells, two forecast points and two parts.
     private let json = """
-    {"lakeId": "test-see", "name": "Test See", "generatedAt": "2026-10-20T12:00:00+00:00", "sample": false,
-     "attribution": [],
-     "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 2, "rows": 3, "cellM": 1000,
-              "cells": [0, 1, 3, 5], "cellPoint": [1, 1, 0, 0], "cellZone": [1, 1, 0, 0]},
-     "zones": ["north", "south"],
-     "outline": [[[11.295, 47.795], [11.315, 47.795], [11.315, 47.825], [11.295, 47.825]]],
-     "points": [{"lat": 47.82, "lon": 11.31}, {"lat": 47.80, "lon": 11.305}],
-     "clubs": [{"id": "c", "shortName": "Club", "launchPoint": {"lat": 47.80, "lon": 11.30}}],
-     "hours": [{"time": "2026-10-20T12:00:00+00:00",
-                "lakeWide": {"light": "green", "reasons": []},
-                "lights": "0012", "wavesMm": [30, 50, 200, 340],
-                "wind": [{"speedMs": 5.0, "gustMs": 7.5, "fromDeg": 180}, {"speedMs": 4.0, "gustMs": 6.0, "fromDeg": 190}],
-                "zones": [{"light": "red", "maxWaveM": 0.34}, {"light": "green", "maxWaveM": 0.05}]}]}
-    """
+        {"lakeId": "test-see", "name": "Test See", "generatedAt": "2026-10-20T12:00:00+00:00", "sample": false,
+         "attribution": [],
+         "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 2, "rows": 3, "cellM": 1000,
+                  "cells": [0, 1, 3, 5], "cellPoint": [1, 1, 0, 0], "cellZone": [1, 1, 0, 0]},
+         "zones": ["north", "south"],
+         "outline": [[[11.295, 47.795], [11.315, 47.795], [11.315, 47.825], [11.295, 47.825]]],
+         "points": [{"lat": 47.82, "lon": 11.31}, {"lat": 47.80, "lon": 11.305}],
+         "clubs": [{"id": "c", "shortName": "Club", "launchPoint": {"lat": 47.80, "lon": 11.30}}],
+         "hours": [{"time": "2026-10-20T12:00:00+00:00",
+                    "lakeWide": {"light": "green", "reasons": []},
+                    "lights": "0012", "wavesMm": [30, 50, 200, 340],
+                    "wind": [{"speedMs": 5.0, "gustMs": 7.5, "fromDeg": 180}, {"speedMs": 4.0, "gustMs": 6.0, "fromDeg": 190}],
+                    "zones": [{"light": "red", "maxWaveM": 0.34}, {"light": "green", "maxWaveM": 0.05}]}]}
+        """
 
     private func decode() throws -> LakeView {
         try APIClient.decoder.decode(LakeView.self, from: Data(json.utf8))
@@ -84,7 +85,10 @@ final class LakeViewTests: XCTestCase {
         XCTAssertEqual(image.width, 16)
         XCTAssertEqual(image.height, 24)
         let bytes = try XCTUnwrap(image.dataProvider?.data as Data?)
-        func pixel(_ x: Int, _ y: Int) -> [UInt8] { let j = (y * image.width + x) * 4; return Array(bytes[j..<j + 3]) }
+        func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+            let j = (y * image.width + x) * 4
+            return Array(bytes[j..<j + 3])
+        }
         // Cell 5 (top right, waves 0.34 m) is red at its centre; cell 0 (bottom left, 0.03 m) green.
         XCTAssertEqual(pixel(12, 4), [255, 59, 48])
         XCTAssertEqual(pixel(4, 20), [52, 199, 89])
@@ -128,22 +132,22 @@ final class LakeViewTests: XCTestCase {
         // 5 x 4 squares, all water: the outer ring (distance 1) red from fog, the six inner ones green.
         let lights = (0..<20).map { i in [6, 7, 8, 11, 12, 13].contains(i) ? "0" : "2" }.joined()
         let foggy = """
-        {"lakeId": "fog-see", "name": "Fog See", "generatedAt": "2026-11-12T09:00:00+00:00", "sample": false,
-         "attribution": [],
-         "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 5, "rows": 4, "cellM": 1000,
-                  "cells": [\((0..<20).map(String.init).joined(separator: ", "))],
-                  "cellPoint": [\(Array(repeating: "0", count: 20).joined(separator: ", "))],
-                  "cellZone": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
-         "zones": ["north", "south"],
-         "outline": [[[11.295, 47.795], [11.345, 47.795], [11.345, 47.835], [11.295, 47.835]]],
-         "points": [{"lat": 47.815, "lon": 11.32}],
-         "clubs": [],
-         "hours": [{"time": "2026-11-12T09:00:00+00:00",
-                    "lakeWide": {"light": "green", "reasons": []},
-                    "lights": "\(lights)", "wavesMm": [\(Array(repeating: "10", count: 20).joined(separator: ", "))],
-                    "wind": [{"speedMs": 1.0, "gustMs": 2.0, "fromDeg": 315, "other": 2, "visM": 300, "storm": 0}],
-                    "zones": [{"light": "red", "maxWaveM": 0.01}, {"light": "red", "maxWaveM": 0.01}]}]}
-        """
+            {"lakeId": "fog-see", "name": "Fog See", "generatedAt": "2026-11-12T09:00:00+00:00", "sample": false,
+             "attribution": [],
+             "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 5, "rows": 4, "cellM": 1000,
+                      "cells": [\((0..<20).map(String.init).joined(separator: ", "))],
+                      "cellPoint": [\(Array(repeating: "0", count: 20).joined(separator: ", "))],
+                      "cellZone": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+             "zones": ["north", "south"],
+             "outline": [[[11.295, 47.795], [11.345, 47.795], [11.345, 47.835], [11.295, 47.835]]],
+             "points": [{"lat": 47.815, "lon": 11.32}],
+             "clubs": [],
+             "hours": [{"time": "2026-11-12T09:00:00+00:00",
+                        "lakeWide": {"light": "green", "reasons": []},
+                        "lights": "\(lights)", "wavesMm": [\(Array(repeating: "10", count: 20).joined(separator: ", "))],
+                        "wind": [{"speedMs": 1.0, "gustMs": 2.0, "fromDeg": 315, "other": 2, "visM": 300, "storm": 0}],
+                        "zones": [{"light": "red", "maxWaveM": 0.01}, {"light": "red", "maxWaveM": 0.01}]}]}
+            """
         let view = try APIClient.decoder.decode(LakeView.self, from: Data(foggy.utf8))
         let hour = view.hours[0]
         XCTAssertEqual(view.shoreDistance(), [1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1])
@@ -164,22 +168,22 @@ final class LakeViewTests: XCTestCase {
     func testZoneReadingGivesTheNumbersAndTheWindDirection() throws {
         let fogLights = String(repeating: "2", count: 20)
         let source = """
-        {"lakeId": "dir-see", "name": "Dir See", "generatedAt": "2026-11-12T09:00:00+00:00", "sample": false,
-         "attribution": [],
-         "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 5, "rows": 4, "cellM": 1000,
-                  "cells": [\((0..<20).map(String.init).joined(separator: ", "))],
-                  "cellPoint": [\(Array(repeating: "0", count: 20).joined(separator: ", "))],
-                  "cellZone": [\(Array(repeating: "0", count: 20).joined(separator: ", "))]},
-         "zones": ["whole"],
-         "outline": [[[11.295, 47.795], [11.345, 47.795], [11.345, 47.835], [11.295, 47.835]]],
-         "points": [{"lat": 47.815, "lon": 11.32}],
-         "clubs": [],
-         "hours": [{"time": "2026-11-12T09:00:00+00:00",
-                    "lakeWide": {"light": "green", "reasons": []},
-                    "lights": "\(fogLights)", "wavesMm": [\(Array(repeating: "60", count: 20).joined(separator: ", "))],
-                    "wind": [{"speedMs": 3.0, "gustMs": 4.0, "fromDeg": 45, "other": 2, "visM": 300, "storm": 0}],
-                    "zones": [{"light": "red", "maxWaveM": 0.06}]}]}
-        """
+            {"lakeId": "dir-see", "name": "Dir See", "generatedAt": "2026-11-12T09:00:00+00:00", "sample": false,
+             "attribution": [],
+             "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 5, "rows": 4, "cellM": 1000,
+                      "cells": [\((0..<20).map(String.init).joined(separator: ", "))],
+                      "cellPoint": [\(Array(repeating: "0", count: 20).joined(separator: ", "))],
+                      "cellZone": [\(Array(repeating: "0", count: 20).joined(separator: ", "))]},
+             "zones": ["whole"],
+             "outline": [[[11.295, 47.795], [11.345, 47.795], [11.345, 47.835], [11.295, 47.835]]],
+             "points": [{"lat": 47.815, "lon": 11.32}],
+             "clubs": [],
+             "hours": [{"time": "2026-11-12T09:00:00+00:00",
+                        "lakeWide": {"light": "green", "reasons": []},
+                        "lights": "\(fogLights)", "wavesMm": [\(Array(repeating: "60", count: 20).joined(separator: ", "))],
+                        "wind": [{"speedMs": 3.0, "gustMs": 4.0, "fromDeg": 45, "other": 2, "visM": 300, "storm": 0}],
+                        "zones": [{"light": "red", "maxWaveM": 0.06}]}]}
+            """
         let view = try APIClient.decoder.decode(LakeView.self, from: Data(source.utf8))
         let r = try XCTUnwrap(view.zoneReading(0, hour: view.hours[0]))
         XCTAssertEqual(try XCTUnwrap(r.fromDeg), 45, accuracy: 0.5)
@@ -187,8 +191,9 @@ final class LakeViewTests: XCTestCase {
         XCTAssertEqual(r.gustMs, 4.0)
         XCTAssertEqual(r.visM, 300)
         XCTAssertEqual(r.visLight, .red)
-        XCTAssertEqual(view.zoneValues(0, hour: view.hours[0]).map(\.text),
-                       [Format.waves(r.waveM), Format.windRange(3, 4), Format.distance(300)])
+        XCTAssertEqual(
+            view.zoneValues(0, hour: view.hours[0]).map(\.text),
+            [Format.waves(r.waveM), Format.windRange(3, 4), Format.distance(300)])
     }
 
     /// The direction averages as vectors, so north-west and north-east give north, not south.
@@ -210,8 +215,10 @@ final class LakeViewTests: XCTestCase {
     /// covers more than about 1.5 screen points it is smoothed first, so the
     /// finer rowing light shows no steps when zoomed in (owner, 12 Nov 2026).
     func testLakePictureIsSmoothedOnceAPixelIsWiderThanAPointAndAHalf() throws {
-        let ctx = try XCTUnwrap(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
-                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let ctx = try XCTUnwrap(
+            CGContext(
+                data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let image = try XCTUnwrap(ctx.makeImage())
         let rect = CGRect(x: 0, y: 0, width: 400, height: 400)  // 100 map points a pixel
         // Zoomed out: a pixel is 1 screen point, drawn as it is.
@@ -362,15 +369,21 @@ final class LakeViewTests: XCTestCase {
         let half = WindArrows.mix((90, 4), (0, 2), 0.5)
         XCTAssertEqual(half.towardDeg, 45, accuracy: 0.001)
         XCTAssertEqual(half.speedMs, 3, accuracy: 0.001)
-        let blended = WindArrows.arrows(in: area, spacing: 10, water: water, from: samples, land: { _ in (0, 3) },
-                                        shore: shore, blend: 20)
+        let blended = WindArrows.arrows(
+            in: area, spacing: 10, water: water, from: samples, land: { _ in (0, 3) },
+            shore: shore, blend: 20)
         for a in blended where a.ashore {
-            guard let d = shore.distance(to: a.at, within: 20) else { XCTAssertEqual(a.towardDeg, 0, accuracy: 0.001); continue }
+            guard let d = shore.distance(to: a.at, within: 20) else {
+                XCTAssertEqual(a.towardDeg, 0, accuracy: 0.001)
+                continue
+            }
             XCTAssertEqual(a.speedMs, 4 + (3 - 4) * Double(d / 20), accuracy: 0.001)
         }
         // Opposite winds of equal weight don't make a strong wind sideways.
-        let two = [WindArrows.Sample(point: CGPoint(x: 0, y: 0), towardDeg: 0, speedMs: 5),
-                   WindArrows.Sample(point: CGPoint(x: 10, y: 0), towardDeg: 10, speedMs: 5)]
+        let two = [
+            WindArrows.Sample(point: CGPoint(x: 0, y: 0), towardDeg: 0, speedMs: 5),
+            WindArrows.Sample(point: CGPoint(x: 10, y: 0), towardDeg: 10, speedMs: 5),
+        ]
         XCTAssertEqual(WindArrows.wind(at: CGPoint(x: 5, y: 0), from: two)?.towardDeg ?? 0, 5, accuracy: 0.01)
     }
 

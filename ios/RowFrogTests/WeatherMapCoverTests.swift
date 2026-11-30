@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 final class WeatherMapCoverTests: XCTestCase {
@@ -8,9 +9,9 @@ final class WeatherMapCoverTests: XCTestCase {
             #"{"id": "e\#(Int(west))n\#(Int(south))", "west": \#(west), "east": \#(west + 6), "south": \#(south), "north": \#(south + 4)}"#
         }
         let json = #"""
-        {"run": "2026-10-26T12:00:00Z", "hours": [], "columns": 150, "rows": 130, "arrowStep": 5,
-         "tiles": [\#(tiles.joined(separator: ","))], "values": {}, "credit": ""}
-        """#
+            {"run": "2026-10-26T12:00:00Z", "hours": [], "columns": 150, "rows": 130, "arrowStep": 5,
+             "tiles": [\#(tiles.joined(separator: ","))], "values": {}, "credit": ""}
+            """#
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(WeatherMapIndex.self, from: Data(json.utf8))

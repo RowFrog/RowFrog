@@ -63,10 +63,11 @@ private struct LakePanelChrome: ViewModifier {
                 }
             }
             // Pull up for everything, push down for the map.
-            .gesture(DragGesture(minimumDistance: 20).onEnded { drag in
-                if drag.translation.height < -30 { withAnimation(.snappy) { expanded = true } }
-                if drag.translation.height > 30 { withAnimation(.snappy) { expanded = false } }
-            })
+            .gesture(
+                DragGesture(minimumDistance: 20).onEnded { drag in
+                    if drag.translation.height < -30 { withAnimation(.snappy) { expanded = true } }
+                    if drag.translation.height > 30 { withAnimation(.snappy) { expanded = false } }
+                })
     }
 }
 
@@ -96,4 +97,3 @@ struct CappedScroll<Content: View>: View {
         }
     }
 }
-

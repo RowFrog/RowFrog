@@ -218,7 +218,6 @@ struct RoutePlan: Hashable {
     var currentMs: Double? = nil
     var noHeadway = false
 
-
     var worstLight: Light { stops.map(\.light).max() ?? .green }
     var maxWaveM: Double { stops.map(\.waveM).max() ?? 0 }
 
@@ -265,14 +264,15 @@ struct RoutePlanner {
             let steps = max(1, Int((length / Self.stepM).rounded(.up)))
             for k in 0..<steps {
                 let mid = Self.interpolate(a, b, (Double(k) + 0.5) / Double(steps))
-                points.append(Point(
-                    coordinate: mid,
-                    distanceM: travelled + length * (Double(k) + 0.5) / Double(steps),
-                    cell: Self.cell(at: mid, grid: grid, byFlat: byFlat),
-                    headingDeg: heading,
-                    stepM: length / Double(steps),
-                    withCurrent: Self.withCurrent(at: mid, heading: heading, flow: flow)
-                ))
+                points.append(
+                    Point(
+                        coordinate: mid,
+                        distanceM: travelled + length * (Double(k) + 0.5) / Double(steps),
+                        cell: Self.cell(at: mid, grid: grid, byFlat: byFlat),
+                        headingDeg: heading,
+                        stepM: length / Double(steps),
+                        withCurrent: Self.withCurrent(at: mid, heading: heading, flow: flow)
+                    ))
                 pieces.append([Self.interpolate(a, b, Double(k) / Double(steps)), Self.interpolate(a, b, Double(k + 1) / Double(steps))])
             }
             travelled += length
@@ -306,21 +306,23 @@ struct RoutePlanner {
             h = min(h, hours.count - 1)
             let hour = hours[h]
             let wind = view.wind(at: p.coordinate, cell: p.cell, in: hour)
-            stops.append(RoutePlan.Stop(
-                coordinate: Coordinate(lat: p.coordinate.latitude, lon: p.coordinate.longitude),
-                distanceM: p.distanceM,
-                time: time,
-                cell: p.cell,
-                light: max(hour.lights[p.cell], hour.lakeWide.light),
-                waveM: hour.wave(ofCell: p.cell),
-                windMs: wind?.speedMs,
-                gustMs: wind?.gustMs,
-                relation: wind?.fromDeg.map { WindRelation(heading: p.headingDeg, windFrom: $0) }
-            ))
+            stops.append(
+                RoutePlan.Stop(
+                    coordinate: Coordinate(lat: p.coordinate.latitude, lon: p.coordinate.longitude),
+                    distanceM: p.distanceM,
+                    time: time,
+                    cell: p.cell,
+                    light: max(hour.lights[p.cell], hour.lakeWide.light),
+                    waveM: hour.wave(ofCell: p.cell),
+                    windMs: wind?.speedMs,
+                    gustMs: wind?.gustMs,
+                    relation: wind?.fromDeg.map { WindRelation(heading: p.headingDeg, windFrom: $0) }
+                ))
         }
         let end = start.addingTimeInterval(elapsed)
-        return RoutePlan(start: start, end: end, distanceM: distanceM, stops: stops, segments: segments(stops), beyondForecast: beyond,
-                         currentMs: view.currentMs, noHeadway: noHeadway)
+        return RoutePlan(
+            start: start, end: end, distanceM: distanceM, stops: stops, segments: segments(stops), beyondForecast: beyond,
+            currentMs: view.currentMs, noHeadway: noHeadway)
     }
 
     /// The start time within the forecast that meets the best conditions:
@@ -328,7 +330,8 @@ struct RoutePlanner {
     /// Hours that end the trip past the forecast are left out.
     func bestStart(paceSecondsPer500: Double, from: Date = .now) -> RoutePlan? {
         let starts = view.hours.map(\.time).filter { $0.addingTimeInterval(3600) > from }.map { max($0, from) }
-        return starts
+        return
+            starts
             .map { plan(start: $0, paceSecondsPer500: paceSecondsPer500) }
             .filter { !$0.beyondForecast }
             .min { ($0.worstLight, ($0.maxWaveM * 100).rounded(), $0.start) < ($1.worstLight, ($1.maxWaveM * 100).rounded(), $1.start) }

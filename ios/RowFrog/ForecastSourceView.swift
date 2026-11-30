@@ -74,7 +74,9 @@ private struct ForecastSourceSheet: View {
                         }
                     }
                 } footer: {
-                    Text(tr("Weather models are computer forecasts from national weather services. A finer grid shows more of the lake and the hills around it."))
+                    Text(
+                        tr("Weather models are computer forecasts from national weather services. A finer grid shows more of the lake and the hills around it.")
+                    )
                 }
                 if AppSettings.shared.developerOptions, !choices.isEmpty {
                     ModelPickerSection(

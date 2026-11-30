@@ -103,9 +103,11 @@ struct RouteDraft {
     private(set) var selected: Int?
     private(set) var history: [Snapshot] = []
 
-    init(chart: Statechart = RouteDraft.chart, lakeId: String, launch: CLLocationCoordinate2D?,
-         points: [CLLocationCoordinate2D] = [], outAndBack: Bool = false, saved: Route? = nil, rowed: Route? = nil,
-         state: [String]? = nil, selected: Int? = nil) {
+    init(
+        chart: Statechart = RouteDraft.chart, lakeId: String, launch: CLLocationCoordinate2D?,
+        points: [CLLocationCoordinate2D] = [], outAndBack: Bool = false, saved: Route? = nil, rowed: Route? = nil,
+        state: [String]? = nil, selected: Int? = nil
+    ) {
         self.chart = chart
         self.lakeId = lakeId
         self.launch = launch
@@ -150,8 +152,10 @@ struct RouteDraft {
         saved.count == points.count && zip(saved, points).allSatisfy { $0.lat == $1.latitude && $0.lon == $1.longitude }
     }
 
-    static let guardNames: Set<String> = ["canAdd", "isStretch", "isTurningPoint", "wayBackAllowed", "hasRoute",
-                                          "canUndo", "hasSaved", "canSaveAsNew"]
+    static let guardNames: Set<String> = [
+        "canAdd", "isStretch", "isTurningPoint", "wayBackAllowed", "hasRoute",
+        "canUndo", "hasSaved", "canSaveAsNew",
+    ]
 
     private func allows(_ name: String, _ event: RouteEditorEvent) -> Bool {
         let i = event.index ?? -1
@@ -174,9 +178,11 @@ struct RouteDraft {
         }
     }
 
-    static let actionNames: Set<String> = ["deselect", "startAtClub", "newRoute", "openRoute", "record", "add", "insert",
-                                           "move", "select", "removeSelected", "wayBack", "clear", "undo", "save",
-                                           "saveAsNew", "forgetSaved", "routeChanged"]
+    static let actionNames: Set<String> = [
+        "deselect", "startAtClub", "newRoute", "openRoute", "record", "add", "insert",
+        "move", "select", "removeSelected", "wayBack", "clear", "undo", "save",
+        "saveAsNew", "forgetSaved", "routeChanged",
+    ]
 
     private mutating func run(_ name: String, _ event: RouteEditorEvent) {
         switch (name, event) {

@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The lake map's panel (owner's option B, 12 Nov 2026): full width on an upright iPhone,

@@ -135,7 +135,8 @@ extension LakeView {
     func zoneReading(_ zone: Int, hour: LakeHour) -> LakeZoneReading? {
         let cells = hour.lights.indices.filter { $0 < grid.cellZone.count && grid.cellZone[$0] == zone && $0 < hour.wavesMm.count }
         guard !cells.isEmpty else { return nil }
-        let cold = waterC.map { $0 < RowingLimits.coldWaterC }
+        let cold =
+            waterC.map { $0 < RowingLimits.coldWaterC }
             ?? hour.lakeWide.reasons.contains { $0.condition == "cold_water" }
         let l = limits.forWater(cold ? 0 : nil)
         let winds = cells.compactMap { cellWind($0, in: hour) }

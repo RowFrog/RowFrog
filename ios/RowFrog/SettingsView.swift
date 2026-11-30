@@ -163,7 +163,9 @@ struct SettingsView: View {
             }
             if typeSize.isAccessibilitySize {
                 // The boat under the name, as in the rows below; beside it, it was cut short.
-                Menu { boats } label: {
+                Menu {
+                    boats
+                } label: {
                     HStack(spacing: 12) {
                         SettingsIcon(symbol: "figure.rower", color: .green)
                         VStack(alignment: .leading, spacing: 2) {
@@ -184,14 +186,17 @@ struct SettingsView: View {
             topic(.boats, value: limitsSummary)
             topic(.routes, value: routesSummary)
         } footer: {
-            SectionFooter(tr("The boat the rowing light is worked out for, on every club page and in the widgets. Routes holds the routes you saved on the lake maps."))
+            SectionFooter(
+                tr("The boat the rowing light is worked out for, on every club page and in the widgets. Routes holds the routes you saved on the lake maps."))
         }
         .surfaceRows()
 
         Section {
-            topic(.appearance, value: settings.developerOptions
-                  ? "\(settings.appearance.title) · \(settings.allPagesBackground.title)"
-                  : settings.allPagesBackground.title)
+            topic(
+                .appearance,
+                value: settings.developerOptions
+                    ? "\(settings.appearance.title) · \(settings.allPagesBackground.title)"
+                    : settings.allPagesBackground.title)
             topic(.clubPages, value: settings.pageLayout == .standard ? tr("Standard") : tr("Custom"))
             topic(.widgets, value: settings.widgetUpdates.title)
         }
@@ -383,14 +388,14 @@ extension View {
     @ViewBuilder func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
         // Xcode 16 (the iOS 18 CI job) has no iOS 26 SDK, so the bar is compiled only by newer compilers.
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            safeAreaBar(edge: .bottom, spacing: 0, content: bar)
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0, content: bar)
-        }
+            if #available(iOS 26.0, *) {
+                safeAreaBar(edge: .bottom, spacing: 0, content: bar)
+                    .scrollEdgeEffectStyle(.soft, for: .bottom)
+            } else {
+                safeAreaInset(edge: .bottom, spacing: 0, content: bar)
+            }
         #else
-        safeAreaInset(edge: .bottom, spacing: 0, content: bar)
+            safeAreaInset(edge: .bottom, spacing: 0, content: bar)
         #endif
     }
 }
@@ -455,15 +460,22 @@ struct SettingsSearch: Identifiable {
             SettingsSearch("Rowing light for", .boats, path: [], words: ["boat", "Boot", "Ampel"]),
             SettingsSearch("Your boat", .boats, words: ["small", "big", "klein", "groß", "Boot"]),
             SettingsSearch("My boats", .boats, words: ["Meine Boote", "gig", "add", "hinzufügen"]),
-            SettingsSearch("Fine-tune the limits", .boats, words: ["limit", "Grenze", "wind", "gusts", "Böen", "waves", "Wellen", "water temperature", "Wassertemperatur"]),
-            SettingsSearch("Routes", .routes, words: ["Routen", "saved routes", "gesicherte Routen", "Manage routes", "Routen verwalten", "pace", "Tempo", "Standard-Tempo"]),
+            SettingsSearch(
+                "Fine-tune the limits", .boats, words: ["limit", "Grenze", "wind", "gusts", "Böen", "waves", "Wellen", "water temperature", "Wassertemperatur"]),
+            SettingsSearch(
+                "Routes", .routes,
+                words: ["Routen", "saved routes", "gesicherte Routen", "Manage routes", "Routen verwalten", "pace", "Tempo", "Standard-Tempo"]),
             SettingsSearch("Background pictures", .appearance, path: [.appearance, .backgrounds], words: ["photo", "Foto", "Bild", "Hintergrund"]),
             SettingsSearch("Blur the picture", .appearance, path: [.appearance, .backgrounds], words: ["blur", "unscharf", "Weichzeichnen", "frosted"]),
             SettingsSearch("In the tiles", .appearance, path: [.appearance, .backgrounds], words: ["tiles", "Kacheln", "frosted", "solid"]),
             SettingsSearch("App icon", .appearance, path: [.appearance, .appIcon], words: ["App-Symbol", "home screen", "Home-Bildschirm"]),
-            SettingsSearch("Current conditions in the top tile", .clubPages, words: ["top tile", "obere Kachel", "combined", "zusammen", "separate", "getrennt", "all values", "alle Werte", "morph"]),
+            SettingsSearch(
+                "Current conditions in the top tile", .clubPages,
+                words: ["top tile", "obere Kachel", "combined", "zusammen", "separate", "getrennt", "all values", "alle Werte", "morph"]),
             SettingsSearch("Card order", .clubPages, words: ["arrange", "anordnen", "Reihenfolge", "Karten", "cards"]),
-            SettingsSearch("Location in the club header", .clubPages, words: ["Steg", "launch point", "Standort", "clubhouse", "Bootshaus", "header", "Kopf", "map", "Karte", "Open in Maps", "directions", "Route"]),
+            SettingsSearch(
+                "Location in the club header", .clubPages,
+                words: ["Steg", "launch point", "Standort", "clubhouse", "Bootshaus", "header", "Kopf", "map", "Karte", "Open in Maps", "directions", "Route"]),
             SettingsSearch("Open places in", .clubPages, words: ["Apple Maps", "Apple Karten", "Google Maps", "map app", "Karten-App", "directions", "Route"]),
             SettingsSearch("Weather maps start", .clubPages, words: ["map zoom", "Kartenzoom", "weather map", "Wetterkarte", "close", "nah", "wide", "weit"]),
             SettingsSearch("Widget background", .widgets, words: ["sky", "Himmel", "picture", "Bild", "satellite", "Satellit"]),
@@ -494,8 +506,11 @@ struct SettingsSearch: Identifiable {
                 all.insert(SettingsSearch("Landscape", .appearance, words: ["Querformat", "rotate", "drehen", "columns", "Spalten"]), at: appearance + 1)
             }
             let language = all.lastIndex { $0.topic == .language }.map { $0 + 1 } ?? all.endIndex
-            all.insert(contentsOf: [SettingsSearch("Time", .language, words: ["Uhrzeit", "12", "24", "format"]),
-                                    SettingsSearch("Date", .language, words: ["Datum", "format"])], at: language)
+            all.insert(
+                contentsOf: [
+                    SettingsSearch("Time", .language, words: ["Uhrzeit", "12", "24", "format"]),
+                    SettingsSearch("Date", .language, words: ["Datum", "format"]),
+                ], at: language)
             all.append(SettingsSearch("Developer options", .developer, words: ["Entwickler", "weather model", "Wettermodell"]))
         }
         return all
@@ -605,15 +620,20 @@ private struct ClubPagesSettingsView: View {
             Section {
                 Toggle(tr("Current conditions in the top tile"), isOn: $settings.combinedTopTile)
             } footer: {
-                SectionFooter(settings.combinedTopTile
-                              ? tr("The top tile opens into all values: tap \"All values\" under it. Values it hides show as a line while they matter for the rowing light.")
-                              : tr("Current conditions is a card of its own under the top tile, as before."))
+                SectionFooter(
+                    settings.combinedTopTile
+                        ? tr(
+                            "The top tile opens into all values: tap \"All values\" under it. Values it hides show as a line while they matter for the rowing light."
+                        )
+                        : tr("Current conditions is a card of its own under the top tile, as before."))
             }
             .surfaceRows()
 
             Section {
                 // A row with its value and ›, as rows that open an editor have in iOS.
-                Button { arrangingPages = true } label: {
+                Button {
+                    arrangingPages = true
+                } label: {
                     LabeledContent(tr("Card order")) {
                         HStack(spacing: 6) {
                             Text(settings.pageLayout == .standard ? tr("Standard") : tr("Custom"))
@@ -634,9 +654,10 @@ private struct ClubPagesSettingsView: View {
             Section {
                 Toggle(tr("Location in the club header"), isOn: $settings.launchPointInHeader)
             } footer: {
-                SectionFooter(settings.launchPointInHeader
-                              ? tr("Tap the lake and town under the club's name for a map with the launch point.")
-                              : tr("The Launch point card is on the page."))
+                SectionFooter(
+                    settings.launchPointInHeader
+                        ? tr("Tap the lake and town under the club's name for a map with the launch point.")
+                        : tr("The Launch point card is on the page."))
             }
             .surfaceRows()
 
@@ -710,29 +731,29 @@ private struct LanguageSettingsView: View {
                         .contentShape(Rectangle())
                     }
                     if settings.developerOptions {
-                    // As Date & Time > Set Automatically in iOS: the phone's
-                    // choice by default, the languages only when it is off.
-                    Toggle(isOn: $settings.languageLikeDevice.animation()) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(likeDevice)
-                            if settings.languageLikeDevice {
-                                Text(AppSettings.deviceLanguage.title)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                        // As Date & Time > Set Automatically in iOS: the phone's
+                        // choice by default, the languages only when it is off.
+                        Toggle(isOn: $settings.languageLikeDevice.animation()) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(likeDevice)
+                                if settings.languageLikeDevice {
+                                    Text(AppSettings.deviceLanguage.title)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
-                    }
-                    if !settings.languageLikeDevice {
-                        Picker(selection: $settings.language) {
-                            ForEach(AppLanguage.allCases.filter { $0 != .device }) { language in
-                                Text(language.title).tag(language)
+                        if !settings.languageLikeDevice {
+                            Picker(selection: $settings.language) {
+                                ForEach(AppLanguage.allCases.filter { $0 != .device }) { language in
+                                    Text(language.title).tag(language)
+                                }
+                            } label: {
+                                EmptyView()
                             }
-                        } label: {
-                            EmptyView()
+                            .pickerStyle(.inline)
+                            .labelsHidden()
                         }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
-                    }
                     }
                 } header: {
                     SectionTitle(tr("Language"), symbol: "globe")
@@ -756,32 +777,34 @@ private struct LanguageSettingsView: View {
                 .id("units")
 
                 if settings.developerOptions {
-                Section {
-                    Toggle(isOn: $settings.dateTimeLikeDevice.animation()) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(likeDevice)
-                            if settings.dateTimeLikeDevice {
-                                Text("\(TimeFormat.device.string(from: Self.sampleTime)) · \(DateFormat.device.string(from: .now, locale: settings.locale))")
+                    Section {
+                        Toggle(isOn: $settings.dateTimeLikeDevice.animation()) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(likeDevice)
+                                if settings.dateTimeLikeDevice {
+                                    Text(
+                                        "\(TimeFormat.device.string(from: Self.sampleTime)) · \(DateFormat.device.string(from: .now, locale: settings.locale))"
+                                    )
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                }
                             }
                         }
-                    }
-                    if !settings.dateTimeLikeDevice {
-                        FormatRow(title: tr("Time"), symbol: "clock", selection: $settings.timeFormat) { format in
-                            format.string(from: Self.sampleTime)
+                        if !settings.dateTimeLikeDevice {
+                            FormatRow(title: tr("Time"), symbol: "clock", selection: $settings.timeFormat) { format in
+                                format.string(from: Self.sampleTime)
+                            }
+                            FormatRow(title: tr("Date"), symbol: "calendar", selection: $settings.dateFormat) { format in
+                                format.string(from: .now, locale: AppSettings.shared.locale)
+                            }
                         }
-                        FormatRow(title: tr("Date"), symbol: "calendar", selection: $settings.dateFormat) { format in
-                            format.string(from: .now, locale: AppSettings.shared.locale)
-                        }
+                    } header: {
+                        SectionTitle(tr("Date and time"), symbol: "calendar.badge.clock")
+                    } footer: {
+                        SectionFooter(tr("Today and tomorrow are always written as words."))
                     }
-                } header: {
-                    SectionTitle(tr("Date and time"), symbol: "calendar.badge.clock")
-                } footer: {
-                    SectionFooter(tr("Today and tomorrow are always written as words."))
-                }
-                .surfaceRows()
-                .id("datetime")
+                    .surfaceRows()
+                    .id("datetime")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -813,10 +836,13 @@ private struct DataSettingsView: View {
             Section {
                 Toggle(tr("Save mobile data"), isOn: $settings.saveMobileData)
                 if DataSaver.shared.saving {
-                    Label(DataSaver.shared.lowDataModeOn ? tr("Low Data Mode is on: the app is saving data now.") : tr("On mobile data: the app is saving data now."),
-                          systemImage: "leaf")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    Label(
+                        DataSaver.shared.lowDataModeOn
+                            ? tr("Low Data Mode is on: the app is saving data now.") : tr("On mobile data: the app is saving data now."),
+                        systemImage: "leaf"
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
             } header: {
                 SectionTitle(tr("Data use"), symbol: "arrow.up.arrow.down.circle")
@@ -830,18 +856,21 @@ private struct DataSettingsView: View {
                 SectionTitle(tr("Battery"), symbol: "battery.75percent")
             } footer: {
                 // "Widgets" opens the Widgets page, where their updates are set.
-                SectionFooter(markdown: tr("Row Frog does nothing in the background. Only the [widgets](rowfrog-settings://widgets) load forecasts on their own."))
+                SectionFooter(
+                    markdown: tr("Row Frog does nothing in the background. Only the [widgets](rowfrog-settings://widgets) load forecasts on their own."))
             }
         }
         .scrollContentBackground(.hidden)
         .pageBackground(.settings)
         .navigationTitle(tr("Battery and data"))
         .navigationBarTitleDisplayMode(.inline)
-        .environment(\.openURL, OpenURLAction { url in
-            guard url.scheme == "rowfrog-settings" else { return .systemAction }
-            path.append(.widgets)
-            return .handled
-        })
+        .environment(
+            \.openURL,
+            OpenURLAction { url in
+                guard url.scheme == "rowfrog-settings" else { return .systemAction }
+                path.append(.widgets)
+                return .handled
+            })
     }
 }
 
@@ -865,11 +894,14 @@ private struct HelpSettingsView: View {
                     Tutorial.replayTips()
                     tipsComingBack = true
                 } label: {
-                    Label(tipsComingBack ? tr("Tips come back next time you open the app") : tr("Show the tips again"),
-                          systemImage: tipsComingBack ? "checkmark.circle" : "lightbulb")
+                    Label(
+                        tipsComingBack ? tr("Tips come back next time you open the app") : tr("Show the tips again"),
+                        systemImage: tipsComingBack ? "checkmark.circle" : "lightbulb")
                 }
                 .disabled(tipsComingBack)
-                Button { showingLegend = true } label: {
+                Button {
+                    showingLegend = true
+                } label: {
                     Label(tr("Legend: what the symbols mean"), systemImage: "info.circle")
                 }
                 // Advice for rowers rather than a legal text, so it lives here (owner, 5.11.2026).
@@ -944,7 +976,10 @@ private struct AboutSettingsView: View {
             }
             Button(tr("Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("Every setting, the card order and the app icon go back to how the app came, your own pictures are deleted and every limit goes back to the app's. Your clubs and boats stay."))
+            Text(
+                tr(
+                    "Every setting, the card order and the app icon go back to how the app came, your own pictures are deleted and every limit goes back to the app's. Your clubs and boats stay."
+                ))
         }
     }
 }
@@ -967,7 +1002,10 @@ private struct DeveloperSettingsView: View {
                 }
                 .disabled(settings.pickedModels.isEmpty)
             } footer: {
-                SectionFooter(tr("Test: on a confirmed club's page, tap the forecast line at the bottom to pick another weather model. Switched off, every club uses the automatic model again. Tap the version seven times to show this again."))
+                SectionFooter(
+                    tr(
+                        "Test: on a confirmed club's page, tap the forecast line at the bottom to pick another weather model. Switched off, every club uses the automatic model again. Tap the version seven times to show this again."
+                    ))
             }
             .surfaceRows()
             Section {
@@ -975,7 +1013,10 @@ private struct DeveloperSettingsView: View {
                     ForEach(ColumnFill.allCases) { Text($0.title).tag($0) }
                 }
             } footer: {
-                SectionFooter(tr("On wide screens, how the two columns of a club page end level. Fold the 48 hours: the table shows 24 hours until opened. Always 48 hours: the whole table, so columns may end further apart. Switching the developer options off goes back to the whole table."))
+                SectionFooter(
+                    tr(
+                        "On wide screens, how the two columns of a club page end level. Fold the 48 hours: the table shows 24 hours until opened. Always 48 hours: the whole table, so columns may end further apart. Switching the developer options off goes back to the whole table."
+                    ))
             }
             .surfaceRows()
             Section {
@@ -983,14 +1024,21 @@ private struct DeveloperSettingsView: View {
                     ForEach(NightHours.allCases) { Text($0.title).tag($0) }
                 }
             } footer: {
-                SectionFooter(tr("One line per night: the dark hours fold into one line with the night's lowest temperatures, strongest wind, highest waves, all its rain and its poorest visibility; a tap opens them. Every night hour: one row per hour, as before. Switching the developer options off goes back to one line per night."))
+                SectionFooter(
+                    tr(
+                        "One line per night: the dark hours fold into one line with the night's lowest temperatures, strongest wind, highest waves, all its rain and its poorest visibility; a tap opens them. Every night hour: one row per hour, as before. Switching the developer options off goes back to one line per night."
+                    ))
             }
             .surfaceRows()
             Section {
-                Toggle(isOn: Binding(get: { PowerState.forced }, set: {
-                    PowerState.forced = $0
-                    DiagnosisLog.note("draw as in Low Power Mode: \($0 ? "on" : "off")")
-                })) {
+                Toggle(
+                    isOn: Binding(
+                        get: { PowerState.forced },
+                        set: {
+                            PowerState.forced = $0
+                            DiagnosisLog.note("draw as in Low Power Mode: \($0 ? "on" : "off")")
+                        })
+                ) {
                     Label(tr("Draw as in Low Power Mode"), systemImage: "battery.25percent")
                 }
                 ShareLink(item: DiagnosisLog.url) {
@@ -998,7 +1046,10 @@ private struct DeveloperSettingsView: View {
                 }
                 .disabled(!DiagnosisLog.exists)
             } footer: {
-                SectionFooter(tr("Draw as in Low Power Mode: solid tiles, bar buttons and clock strip instead of blur and glass, also with Low Power Mode off; a test for the closings on return. If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it."))
+                SectionFooter(
+                    tr(
+                        "Draw as in Low Power Mode: solid tiles, bar buttons and clock strip instead of blur and glass, also with Low Power Mode off; a test for the closings on return. If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it."
+                    ))
             }
             .surfaceRows()
         }
@@ -1038,8 +1089,9 @@ private struct AppIconPicker: View {
                             .clipShape(RoundedRectangle(cornerRadius: 13.5, style: .continuous))
                             .overlay {
                                 RoundedRectangle(cornerRadius: 13.5, style: .continuous)
-                                    .strokeBorder(option == selected ? Color.accentColor : Color.secondary.opacity(0.25),
-                                                  lineWidth: option == selected ? 3 : 0.5)
+                                    .strokeBorder(
+                                        option == selected ? Color.accentColor : Color.secondary.opacity(0.25),
+                                        lineWidth: option == selected ? 3 : 0.5)
                             }
                             .overlay(alignment: .bottomTrailing) {
                                 if option == selected {
@@ -1104,8 +1156,10 @@ private struct AppearancePicker: View {
             case .light: shape.fill(Color(white: 0.95))
             case .dark: shape.fill(Color(white: 0.12))
             case .device:
-                shape.fill(LinearGradient(stops: [.init(color: Color(white: 0.95), location: 0.5), .init(color: Color(white: 0.12), location: 0.5)],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.fill(
+                    LinearGradient(
+                        stops: [.init(color: Color(white: 0.95), location: 0.5), .init(color: Color(white: 0.12), location: 0.5)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
             }
             Image(systemName: option.symbol)
                 .font(.title2)
@@ -1245,8 +1299,9 @@ struct BackgroundSettingsView: View {
                     // The settings keep the plain iOS background unless the developer options are on.
                     ForEach(PageKind.allCases.filter { $0 != .settings || settings.developerOptions }) { page in
                         NavigationLink(value: SettingsRoute.picker(.page(page))) {
-                            BackgroundRow(title: page.title, symbol: page.symbol, choice: settings.pageBackgrounds[page],
-                                          inherited: tr("Same as all pages"))
+                            BackgroundRow(
+                                title: page.title, symbol: page.symbol, choice: settings.pageBackgrounds[page],
+                                inherited: tr("Same as all pages"))
                         }
                     }
                 } header: {
@@ -1260,8 +1315,9 @@ struct BackgroundSettingsView: View {
                 Section {
                     ForEach(locations.saved) { club in
                         NavigationLink(value: SettingsRoute.picker(.club(club.id))) {
-                            BackgroundRow(title: club.displayName, symbol: club.id == locations.homeID ? "house.fill" : "figure.rower",
-                                          choice: settings.clubBackgrounds[club.id], inherited: tr("Same as club pages"))
+                            BackgroundRow(
+                                title: club.displayName, symbol: club.id == locations.homeID ? "house.fill" : "figure.rower",
+                                choice: settings.clubBackgrounds[club.id], inherited: tr("Same as club pages"))
                         }
                     }
                 } header: {
@@ -1458,7 +1514,8 @@ struct BackgroundPickerView: View {
                                 }
                             }
                             .frame(height: 98 * 2.16 * 0.62)
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5])))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5])))
                             Text(tr("Your own photo")).font(.caption).multilineTextAlignment(.center)
                         }
                     }
@@ -1549,12 +1606,13 @@ struct BackgroundPickerView: View {
         case let .page(page): settings.pageBackgrounds[page] = choice
         case let .club(id): settings.clubBackgrounds[id] = choice
         case let .widgets(id):
-            let background: WidgetBackground? = switch choice {
-            case nil: nil
-            case .noPicture?: .sky
-            case .satellite?: .satellite
-            case let other?: .picture(other)
-            }
+            let background: WidgetBackground? =
+                switch choice {
+                case nil: nil
+                case .noPicture?: .sky
+                case .satellite?: .satellite
+                case let other?: .picture(other)
+                }
             if let id { settings.clubWidgetBackgrounds[id] = background } else { settings.widgetBackground = background ?? .sky }
         }
     }
@@ -1562,7 +1620,9 @@ struct BackgroundPickerView: View {
     /// A thumbnail with its name; a tick marks the one in use.
     private func option(_ choice: BackgroundChoice?, title: String) -> some View {
         let selected = current == choice
-        return Button { select(choice) } label: {
+        return Button {
+            select(choice)
+        } label: {
             VStack(spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
                     BackgroundThumbnail(choice: choice ?? inheritedChoice, width: 98 * 0.62)

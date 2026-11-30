@@ -26,10 +26,12 @@ enum RoutePinImage {
             (pin.isSelected ? disc : blue).setStroke()
             circle.lineWidth = 2
             circle.stroke()
-            let number = NSAttributedString(string: "\(pin.index)", attributes: [
-                .font: UIFont.systemFont(ofSize: 12, weight: .bold),
-                .foregroundColor: pin.isSelected ? disc : blue,
-            ])
+            let number = NSAttributedString(
+                string: "\(pin.index)",
+                attributes: [
+                    .font: UIFont.systemFont(ofSize: 12, weight: .bold),
+                    .foregroundColor: pin.isSelected ? disc : blue,
+                ])
             let box = number.size()
             number.draw(at: CGPoint(x: (size - box.width) / 2, y: (size - box.height) / 2))
         }

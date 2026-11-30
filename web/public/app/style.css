@@ -228,7 +228,13 @@ button.wide { margin-top: 0; }
 .original { background: color-mix(in srgb, var(--sub) 10%, transparent); color: var(--sub); border-radius: 8px; padding: 8px; font-size: 12px; margin-top: 6px; }
 .original p { margin: 2px 0; }
 .tag { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 6px; background: var(--fill); color: var(--text); }
-.shore summary { color: var(--accent); font-weight: 600; font-size: 15px; cursor: pointer; margin: 8px 0; }
+.shore summary { color: var(--accent); font-weight: 600; font-size: 15px; cursor: pointer; margin: 8px 0; list-style: none; display: flex; align-items: center; gap: 8px; }
+.shore summary::-webkit-details-marker { display: none; }
+.shore summary .label { flex: 1; min-width: 0; }
+.shore summary .chev { flex: none; display: flex; color: var(--accent); transition: transform .2s ease-in-out; }
+.shore summary .chev .i { width: 15px; height: 15px; }
+.shore[open] summary .chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .shore summary .chev { transition: none; } }
 .shore summary .lights-off { color: var(--text); }
 .shore .legend.dimmed { opacity: .6; }
 
@@ -332,6 +338,8 @@ svg.filled { width: 22px; height: 22px; }
 /* Next 48 hours (HourlyCard). */
 .hourly { font-variant-numeric: tabular-nums; }
 .hrow { display: grid; grid-template-columns: 46px 16px 26px repeat(6, minmax(0, 1fr)); gap: 6px; align-items: center; width: 100%; padding: 6.5px 0; font-size: 15px; }
+/* One line, as the app's lineLimit(1): fitHourTimes (app.js) makes a 12-hour time smaller to fit instead. */
+.hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .hrow.night { opacity: .6; }
 .hrow.nightline { width: calc(100% + 12px); margin: 2px -6px; padding: 6px; border-radius: 9px; background: color-mix(in srgb, #5856d6 14%, transparent); cursor: pointer; }
 .hrow.nightline .range { font-weight: 600; white-space: nowrap; overflow: hidden; font-size: 14px; letter-spacing: -.02em; }
@@ -614,6 +622,15 @@ body.wide-bar.title-gone .hhead { top: calc(var(--head-mid, 22px) + 22px + var(-
 @keyframes grow-in { from { width: 0; margin-right: -8px; opacity: 0; } }
 .split.hiding > .side { margin-left: -400px; opacity: 0; transition: margin-left .3s ease-in-out, opacity .3s ease-in-out; }
 .side.slide-in { animation: side-in .3s ease-in-out; }
+/* An iPad upright: the list slides in over the page with a light shade behind it, rounded on its right
+   (RootView.showingSideOverlay); tapping the shade or the sidebar button slides it out again. */
+.side.over { position: fixed; z-index: 60; top: 0; left: 0; width: min(400px, 88vw); height: 100dvh; padding-top: calc(12px + var(--safe-top));
+  background: var(--bg); border-right: none; border-radius: 0 24px 24px 0; box-shadow: 0 0 24px rgba(0, 0, 0, .25); }
+.side-scrim { position: fixed; z-index: 59; inset: 0; background: rgba(0, 0, 0, .15); animation: scrim-in .3s ease-in-out; }
+.side.over.sliding-out { transform: translateX(-100%); transition: transform .3s ease-in-out; }
+.side-scrim.sliding-out { opacity: 0; transition: opacity .3s ease-in-out; }
+@keyframes scrim-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .side-scrim { animation: none; } }
 @keyframes side-in { from { margin-left: -400px; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .head-side .slide-in, .side.slide-in { animation: none; } }
 

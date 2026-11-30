@@ -19,16 +19,16 @@ struct CloseButton: View {
     let action: () -> Void
 
     @ViewBuilder var body: some View {
-#if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            Button(role: .close, action: action)
-                .accessibilityIdentifier("close")
-        } else {
+        #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                Button(role: .close, action: action)
+                    .accessibilityIdentifier("close")
+            } else {
+                plainX
+            }
+        #else
             plainX
-        }
-#else
-        plainX
-#endif
+        #endif
     }
 
     /// Before iOS 26, or when built with an older Xcode (the iOS 18 CI job).

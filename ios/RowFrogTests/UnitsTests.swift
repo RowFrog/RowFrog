@@ -1,12 +1,20 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Reads testdata/units.json, the table the website's units test reads too, so
 /// the app and rowfrog.com show the same number in every unit.
 final class UnitsTests: XCTestCase {
     private struct Table: Decodable {
-        struct Conversion: Decodable { let kind, app, web: String; let metric, shown: Double }
-        struct Digits: Decodable { let kind, app: String; let digits: Int; let changeDigits: Int? }
+        struct Conversion: Decodable {
+            let kind, app, web: String
+            let metric, shown: Double
+        }
+        struct Digits: Decodable {
+            let kind, app: String
+            let digits: Int
+            let changeDigits: Int?
+        }
         let conversions: [Conversion]
         let beaufort: [[Double]]
         let digits: [Digits]
@@ -49,8 +57,9 @@ final class UnitsTests: XCTestCase {
         ]
         for (kind, names) in units {
             for name in names {
-                XCTAssertTrue(Self.table.conversions.contains { $0.kind == kind && $0.app == name },
-                              "\(kind) \(name) missing from testdata/units.json")
+                XCTAssertTrue(
+                    Self.table.conversions.contains { $0.kind == kind && $0.app == name },
+                    "\(kind) \(name) missing from testdata/units.json")
             }
         }
     }

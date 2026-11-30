@@ -1,5 +1,5 @@
-import SwiftUI
 import Observation
+import SwiftUI
 
 /// The hour a detail sheet shows, shared by its chart and its weather map,
 /// and kept while swiping from one value to the next.
@@ -31,7 +31,8 @@ final class DetailTime {
 
     init() {
         // Screenshot hook: `-RWChartSelect 5` puts the blue line five hours on.
-        let selected = UserDefaults.standard.object(forKey: DefaultsKey.chartSelect) != nil
+        let selected =
+            UserDefaults.standard.object(forKey: DefaultsKey.chartSelect) != nil
             ? UserDefaults.standard.double(forKey: DefaultsKey.chartSelect).rounded() : 0
         hour = selected
         mapHour = selected
@@ -88,8 +89,8 @@ extension ConditionData {
     /// for the big number at the chart's blue line. Itself at 0.
     func at(_ x: Double) -> ConditionData {
         guard abs(x) >= 0.5,
-              let hour = timeline.min(by: { abs(self.x($0.time) - x) < abs(self.x($1.time) - x) }),
-              hour.time != now.time
+            let hour = timeline.min(by: { abs(self.x($0.time) - x) < abs(self.x($1.time) - x) }),
+            hour.time != now.time
         else { return self }
         return ConditionData(forecast: forecast, now: hour, radar: radar)
     }

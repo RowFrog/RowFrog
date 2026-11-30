@@ -1,6 +1,6 @@
 import Foundation
-import SwiftUI
 import MetricKit
+import SwiftUI
 import UIKit
 
 /// A short log of what the app did just before leaving and after coming back,
@@ -165,7 +165,8 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
     /// Keeps the newer half once the file grows past the limit.
     private static func trim(_ url: URL) {
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > maxBytes,
-              let data = try? Data(contentsOf: url) else { return }
+            let data = try? Data(contentsOf: url)
+        else { return }
         var kept = data.suffix(maxBytes / 2)
         if let newline = kept.firstIndex(of: UInt8(ascii: "\n")) { kept = kept[kept.index(after: newline)...] }
         try? Data(kept).write(to: url)
@@ -243,7 +244,10 @@ private struct LayerCounts {
     }
 
     mutating func walk(_ layer: CALayer) {
-        guard all < 20_000 else { capped = true; return }
+        guard all < 20_000 else {
+            capped = true
+            return
+        }
         all += 1
         let name = String(describing: type(of: layer))
         if name != "CALayer" { byClass[name, default: 0] += 1 }

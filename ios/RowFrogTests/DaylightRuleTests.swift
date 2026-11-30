@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// The daylight light to the minute and the half-and-half dots (owner's pick D, 6 Nov 2026).
@@ -36,8 +37,9 @@ final class DaylightRuleTests: XCTestCase {
     }
 
     func testSunriseHour() {
-        XCTAssertEqual(DaylightRule.halves(from: at("05:00"), days: [SunDay(sunrise: at("05:37"), sunset: at("16:49"))], floor: .green),
-                       DotHalves(start: .red, end: .green))
+        XCTAssertEqual(
+            DaylightRule.halves(from: at("05:00"), days: [SunDay(sunrise: at("05:37"), sunset: at("16:49"))], floor: .green),
+            DotHalves(start: .red, end: .green))
     }
 
     func testOwnPlacesUseTheSameRule() {
@@ -76,18 +78,22 @@ final class DaylightRuleTests: XCTestCase {
                 for hm in hours {
                     let start = at(hm)
                     let sun = DaylightRule.parts(from: start, days: days).map(\.light).max()!
-                    for floor in lights { for before in lights { for after in lights {
-                        let row = max(sun, floor)
-                        let label = "\(hm) minute \(minute) floor \(floor) before \(before) after \(after)"
-                        guard let h = DaylightRule.halves(from: start, days: days, floor: floor, before: before, after: after) else { continue }
-                        splits += 1
-                        XCTAssertNotEqual(h.start, h.end, label)
-                        XCTAssertEqual(max(h.start, h.end), row, label)
-                        XCTAssertTrue(h.start >= floor && h.end >= floor, label)
-                        if h.start < h.end { XCTAssertTrue(h.start >= before, label) } else { XCTAssertTrue(h.end >= after, label) }
-                        XCTAssertTrue(h.start >= DaylightRule.light(at: start, days: days), label)
-                        XCTAssertTrue(h.end >= DaylightRule.light(at: start.addingTimeInterval(3540), days: days), label)
-                    } } }
+                    for floor in lights {
+                        for before in lights {
+                            for after in lights {
+                                let row = max(sun, floor)
+                                let label = "\(hm) minute \(minute) floor \(floor) before \(before) after \(after)"
+                                guard let h = DaylightRule.halves(from: start, days: days, floor: floor, before: before, after: after) else { continue }
+                                splits += 1
+                                XCTAssertNotEqual(h.start, h.end, label)
+                                XCTAssertEqual(max(h.start, h.end), row, label)
+                                XCTAssertTrue(h.start >= floor && h.end >= floor, label)
+                                if h.start < h.end { XCTAssertTrue(h.start >= before, label) } else { XCTAssertTrue(h.end >= after, label) }
+                                XCTAssertTrue(h.start >= DaylightRule.light(at: start, days: days), label)
+                                XCTAssertTrue(h.end >= DaylightRule.light(at: start.addingTimeInterval(3540), days: days), label)
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -58,7 +58,9 @@ struct LegendButton: View {
     @Binding var showing: Bool
 
     var body: some View {
-        Button { showing = true } label: {
+        Button {
+            showing = true
+        } label: {
             Image(systemName: "info.circle").font(.subheadline)
                 .tapArea(12)
         }

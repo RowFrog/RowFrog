@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Fails every request as if the phone had no internet, and counts them.
@@ -38,18 +39,20 @@ final class KeptForecastTests: XCTestCase {
     private func keep(club: String, hourFromNow: TimeInterval, keptAgo: TimeInterval) throws {
         let time = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(hourFromNow))
         let json = """
-        {"clubId": "\(club)", "lakeId": "starnberger-see", "generatedAt": "\(ISO8601DateFormatter().string(from: .now.addingTimeInterval(-keptAgo)))",
-         "attribution": [], "daylight": [],
-         "hours": [{"time": "\(time)", "light": "green", "reasons": [], "windSpeedMs": 2, "temperatureC": 10}]}
-        """
+            {"clubId": "\(club)", "lakeId": "starnberger-see", "generatedAt": "\(ISO8601DateFormatter().string(from: .now.addingTimeInterval(-keptAgo)))",
+             "attribution": [], "daylight": [],
+             "hours": [{"time": "\(time)", "light": "green", "reasons": [], "windSpeedMs": 2, "temperatureC": 10}]}
+            """
         let url = base.appending(path: "clubs/\(club)/forecast")
         let files = KeptFiles(folder: folder)
         files.keep(Data(json.utf8), etag: #"W/"k-1""#, for: url)
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-keptAgo)],
-                                              ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_clubs_\(club)_forecast.body").path)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-keptAgo)],
+            ofItemAtPath: folder.appending(path: "api.rowfrog.com_v1_clubs_\(club)_forecast.body").path)
     }
 
     func testColdStartOfflineShowsTheKeptForecastWithTheReason() async throws {
+        let start = Date.now
         try keep(club: "mrc-1880", hourFromNow: 1800, keptAgo: 1800)
         let forecasts = ForecastStore(api: api())
         await forecasts.load("mrc-1880")
@@ -57,7 +60,8 @@ final class KeptForecastTests: XCTestCase {
         XCTAssertEqual(forecasts.status("mrc-1880"), .updateFailed(.offline, outOfDate: false))
         // When it came, not now: a return to the app loads it again.
         let loaded = try XCTUnwrap(forecasts.loadedAt["mrc-1880"])
-        XCTAssertEqual(loaded.timeIntervalSinceNow, -1800, accuracy: 5)
+        // Measured from the test's start, not from now: the offline load alone can take over 10 s on a slow runner.
+        XCTAssertEqual(loaded.timeIntervalSince(start), -1800, accuracy: 5)
         XCTAssertTrue(forecasts.loading.isEmpty)
     }
 

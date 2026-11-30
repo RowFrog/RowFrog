@@ -43,7 +43,8 @@ enum AppIcons {
     /// Switches the home-screen icon. iOS confirms the change with its own alert.
     @MainActor static func select(_ option: AppIconOption) async throws {
         guard UIApplication.shared.supportsAlternateIcons,
-              UIApplication.shared.alternateIconName != option.alternateIconName else { return }
+            UIApplication.shared.alternateIconName != option.alternateIconName
+        else { return }
         try await UIApplication.shared.setAlternateIconName(option.alternateIconName)
     }
 }
