@@ -933,12 +933,24 @@ struct ClubForecast: Codable, Hashable {
         if reason.condition == "sunset_soon" { return tr("Be back ashore by sunset.") }
         let parts = DaylightRule.parts(from: hour.time, days: days)
         if parts.count > 1 {
+            // The light from the change on is the one the 48-hour table shows: never better than
+            // the hour's own weather, and at the hour's end held to the next hour's (pick B), so
+            // the line never says "good to row" above a red table (owner, 1 Dec 2026).
+            let floor = DaylightRule.weather(hour)
+            let next = DaylightRule.weather(hours.first { $0.time == hour.time.addingTimeInterval(3600) })
             return parts.dropFirst().map { part -> String in
+                let shown = Swift.max(part.light, floor, part.to >= hour.time.addingTimeInterval(3600) ? next : .green)
                 switch part.light {
-                case .green: return tr("Sunrise at %@: good to row from then.", Format.time(part.from))
+                case .green:
+                    switch shown {
+                    case .green: return tr("Sunrise at %@: good to row from then.", Format.time(part.from))
+                    case .amber: return tr("Sunrise at %@: row with care from then.", Format.time(part.from))
+                    case .red: return tr("Sunrise at %@, but stay ashore after it too.", Format.time(part.from))
+                    }
                 case .red: return tr("Sunset at %@: stay ashore from then.", Format.time(part.from))
                 case .amber:
                     let set = part.from.addingTimeInterval(DaylightRule.sunsetWindow)
+                    if shown == .red { return tr("Sunset at %@: back ashore by then.", Format.time(set)) }
                     return tr("Sunset at %@: row with care from %@.", Format.time(set), Format.time(part.from))
                 }
             }.joined(separator: " ")

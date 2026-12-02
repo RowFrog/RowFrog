@@ -162,6 +162,8 @@ enum German {
         "Sunset soon": "Bald Sonnenuntergang",
         "Be back ashore by sunset.": "Bis Sonnenuntergang zurück an Land sein.",
         "Sunrise at %@: good to row from then.": "Sonnenaufgang um %@: ab dann gut zum Rudern.",
+        "Sunrise at %@: row with care from then.": "Sonnenaufgang um %@: ab dann vorsichtig rudern.",
+        "Sunrise at %@, but stay ashore after it too.": "Sonnenaufgang um %@, aber auch danach an Land bleiben.",
         "Sunset at %@: stay ashore from then.": "Sonnenuntergang um %@: ab dann nicht rudern.",
         "Sunset at %@: row with care from %@.": "Sonnenuntergang um %@: ab %@ vorsichtig rudern.",
         "Sunset at %@: back ashore by then.": "Sonnenuntergang um %@: bis dahin zurück an Land.",
@@ -1430,6 +1432,7 @@ enum German {
         "Rowing again from": "Rudern wieder ab",
         "Rowing until sunset at %@, %@ left": "Rudern bis Sonnenuntergang um %@, noch %@",
         "Rowing again from sunrise at %@": "Rudern wieder ab Sonnenaufgang um %@",
+        "Rowing again from %@, sunrise at %@": "Rudern wieder ab %@, Sonnenaufgang um %@",
         "Switched-off cards are left out of the page. The forecast source and credits stay at the end.":
             "Ausgeschaltete Karten fehlen auf der Seite. Vorhersagequelle und Quellenangaben bleiben am Ende.",
         "The rain radar card starts switched off: the rain tile in Current conditions shows the radar.":

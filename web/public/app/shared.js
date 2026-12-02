@@ -5,7 +5,7 @@
 import { t, num, locale, intl } from "./i18n.js";
 import { icon, iconShape, skyArt } from "./icons.js";
 import {
-  key, API, ZONE, shownLight, UNITS, unitStep, localDay, sky, SKY_TITLES, skyIcon, precipitationKind, BOATS, sunDaysOf, daylightParts, DAYLIGHT_REASONS, SUNSET_WINDOW_MS, GROUPS, BOAT_TYPES, LIMITS, isGroup, limitsFor, applyLimits, beaufort, COLD, REASONS, lightFor, pressureChange, pressureTrend, loadable,
+  key, API, ZONE, shownLight, UNITS, unitStep, localDay, sky, SKY_TITLES, skyIcon, precipitationKind, BOATS, sunDaysOf, daylightParts, weatherLight, DAYLIGHT_REASONS, SUNSET_WINDOW_MS, GROUPS, BOAT_TYPES, LIMITS, isGroup, limitsFor, applyLimits, beaufort, COLD, REASONS, lightFor, pressureChange, pressureTrend, loadable,
 } from "./logic.js";
 import { isOwn, loadOwnForecast } from "./ownplace.js";
 
@@ -760,9 +760,22 @@ export function hourExplanation(forecast, reason, hour, _now = new Date()) {
     const start = Date.parse(hour.time);
     const parts = daylightParts(start, days);
     if (parts.length > 1) {
+      // The light from the change on is the one the 48-hour table shows: never better than the
+      // hour's own weather, and at the hour's end held to the next hour's (pick B), so the line
+      // never says "good to row" above a red table (owner, 1 Dec 2026). ClubForecast.explanation.
+      const floor = weatherLight(hour);
+      const next = weatherLight((forecast.hours ?? []).find((x) => Date.parse(x.time) === start + 3600e3));
+      const rank = { green: 0, amber: 1, red: 2 };
+      const worst = (...lights) => lights.reduce((w, l) => (rank[l] > rank[w] ? l : w), "green");
       return parts.slice(1).map((p) => {
-        if (p.light === "green") return t("Sunrise at %@: good to row from then.", time(new Date(p.from)));
+        const shown = worst(p.light, floor, p.to >= start + 3600e3 ? next : "green");
+        if (p.light === "green") {
+          if (shown === "red") return t("Sunrise at %@, but stay ashore after it too.", time(new Date(p.from)));
+          if (shown === "amber") return t("Sunrise at %@: row with care from then.", time(new Date(p.from)));
+          return t("Sunrise at %@: good to row from then.", time(new Date(p.from)));
+        }
         if (p.light === "red") return t("Sunset at %@: stay ashore from then.", time(new Date(p.from)));
+        if (shown === "red") return t("Sunset at %@: back ashore by then.", time(new Date(p.from + SUNSET_WINDOW_MS)));
         return t("Sunset at %@: row with care from %@.", time(new Date(p.from + SUNSET_WINDOW_MS)), time(new Date(p.from)));
       }).join(" ");
     }

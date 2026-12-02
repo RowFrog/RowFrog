@@ -1056,8 +1056,20 @@ private struct NowCard: View {
                         .accessibilityLabel(tr("Rowing until sunset at %@, %@ left", Format.time(sunset), left))
                     case let .down(sunrise, _):
                         Image(systemName: "moon.stars.fill").foregroundStyle(.secondary).frame(width: 44)
-                        DaylightText(line: Text("\(tr("Rowing again from")) \(sunSymbol("sunrise.fill")) \(sunTime(sunrise))"))
-                            .accessibilityLabel(tr("Rowing again from sunrise at %@", Format.time(sunrise)))
+                        // "Rowing again from" the first time the 48-hour table is no longer red: the
+                        // sunrise, or a later hour when the weather keeps it red (owner, 1 Dec 2026).
+                        switch forecast.firstNotRed(from: at ?? .now) {
+                        case let back? where abs(back.timeIntervalSince(sunrise)) < 60:
+                            DaylightText(line: Text("\(tr("Rowing again from")) \(sunSymbol("sunrise.fill")) \(sunTime(sunrise))"))
+                                .accessibilityLabel(tr("Rowing again from sunrise at %@", Format.time(sunrise)))
+                        case let back?:
+                            let when = Calendar.current.isDate(back, inSameDayAs: sunrise) ? Format.time(back) : Format.dayTime(back)
+                            DaylightText(line: Text("\(tr("Rowing again from")) \(when)"))
+                                .accessibilityLabel(tr("Rowing again from %@, sunrise at %@", when, Format.time(sunrise)))
+                        case nil:
+                            DaylightText(line: Text("\(tr("Sunrise")) \(sunSymbol("sunrise.fill")) \(sunTime(sunrise))"))
+                                .accessibilityLabel(tr("Sunrise %@", Format.time(sunrise)))
+                        }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -1421,9 +1433,13 @@ private struct HourlyCard: View {
                         Button {
                             openHour = hour
                         } label: {
+                            // The "Now" row shows the light of this minute, as the top tile does, not
+                            // the strictest minute of its hour (owner, 1 Dec 2026).
+                            let running = isRunning(hour)
                             HourRow(
-                                hour: hour, stale: stale, halves: forecast.dotHalves(for: hour, stale: stale),
-                                coarser: forecast.coarserModel(for: hour) != nil, isNow: isRunning(hour)
+                                hour: running ? forecast.current(at: .now) ?? hour : hour, stale: stale,
+                                halves: running ? nil : forecast.dotHalves(for: hour, stale: stale),
+                                coarser: forecast.coarserModel(for: hour) != nil, isNow: running
                             ).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
