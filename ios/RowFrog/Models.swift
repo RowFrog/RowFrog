@@ -852,6 +852,9 @@ struct ClubForecast: Codable, Hashable {
     /// The weather model run the forecast comes from; missing from older backends
     /// and when the server could not ask Open-Meteo.
     var weatherRun: WeatherRun? = nil
+    /// When the weather in this file came from Open-Meteo; missing from older backends.
+    /// The file is written every 30 minutes, the weather only when a new model run is due.
+    var weatherAt: Date? = nil
 
     /// Without a station, for lakes the satellites see; missing from older backends.
     var waterEstimate: WaterEstimate? = nil
@@ -882,11 +885,25 @@ struct ClubForecast: Codable, Hashable {
     /// The backend publishes every half hour; after this the forecast counts as out of date.
     static let staleAfter: TimeInterval = 3 * 3600
 
-    /// True when the forecast is older than `staleAfter` at `date`: the app
-    /// then warns and shows grey instead of green. `-RWStaleForecast YES`
-    /// makes every forecast out of date, for screenshots.
+    /// The weather of a club people use comes with each model run, every 3 hours; after this it
+    /// counts as out of date even in a newly written file. From 30 Nov to 2 Dec 2026 Open-Meteo's
+    /// run list stood still, no weather loaded, and the files still looked current.
+    static let weatherStaleAfter: TimeInterval = 6 * 3600
+    /// Clubs nobody opened lately get their weather every 12 hours.
+    static let slowWeatherStaleAfter: TimeInterval = 15 * 3600
+
+    /// When the shown data is from: the weather's time when it is older than the file.
+    var dataTime: Date { min(generatedAt, weatherAt ?? generatedAt) }
+
+    /// True when the forecast is older than `staleAfter` at `date`, or its weather older than
+    /// `weatherStaleAfter`: the app then warns and shows grey instead of green.
+    /// `-RWStaleForecast YES` makes every forecast out of date, for screenshots.
     func isStale(at date: Date = .now) -> Bool {
-        UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || date.timeIntervalSince(generatedAt) > Self.staleAfter
+        if UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || date.timeIntervalSince(generatedAt) > Self.staleAfter {
+            return true
+        }
+        guard let weatherAt else { return false }
+        return date.timeIntervalSince(weatherAt) > (isSlowRefresh ? Self.slowWeatherStaleAfter : Self.weatherStaleAfter)
     }
 
     /// True for a club nobody opened lately: its file comes every 6 hours and

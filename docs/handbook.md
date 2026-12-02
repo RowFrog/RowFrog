@@ -198,8 +198,8 @@ Management.
 
 ## Which time means what (decision 0039)
 
-- Club page header "Modelllauf 06 UTC · aktualisiert 10:01": the ICON-D2 run by its UTC start hour (`weatherRun.started`), and when the Pi built the club's file (`generatedAt`, every :00/:30). Club list footer, widget clock and out-of-date lines use the same `generatedAt`.
-- "How often data is updated" at the page's end: run start and when it was ready on Open-Meteo (`weatherRun.available`), checked, and loaded on this device.
+- Club page header "Modelllauf 06 UTC · aktualisiert 10:01": the ICON-D2 run by its UTC start hour (`weatherRun.started`), and when the Pi built the club's file (`generatedAt`, every :00/:30). Out of date: the file older than 3 h, or its weather (`weatherAt`, when it came from Open-Meteo) older than 6 h (15 h for clubs nobody opened lately; lake views 15 h); the out-of-date lines, club list and widget then show the weather's time. The Pi ignores a "newest" ICON-D2 run older than 6 h and loads by the clock instead (`MODEL_RUN_MAX_AGE`; Open-Meteo's meta.json stood at the 30 Nov 15 UTC run until 2 Dec 2026, so no weather loaded); the run's info carries `model_run` (its start, `unknown` or `too-old`).
+- "How often data is updated" at the page's end: run start and when it was ready on Open-Meteo (`weatherRun.available`, with the day when not today), checked, and loaded on this device.
 - "Gemessen 09:45": the station's own reading time. "Regen ab 15:00": when forecast rain starts, the start of the first wet hour, never before the radar's end; with the radar symbol: the radar's time; "Regen in dieser Stunde" once that start has passed (decision 0040). Every hourly rain value (tile, 48 hours, charts, widget) is the hour from its time on: Open-Meteo sums the hour before its time stamp, so the backend moves each value one row earlier (`open_meteo.rain_to_hour_start`, decision 0043).
 - "Jetzt" (lake view card, first row of the 48-hour table, widget): the hour slot running now, 10:00–10:59 shows the 10:00 values.
 

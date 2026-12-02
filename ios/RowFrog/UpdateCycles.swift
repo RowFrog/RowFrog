@@ -23,7 +23,7 @@ struct UpdateCyclesButton: View {
         }
         .sheet(isPresented: $showing) {
             UpdateCyclesSheet(
-                run: forecast.weatherRun, checked: forecast.generatedAt,
+                run: forecast.weatherRun, checked: forecast.generatedAt, weatherAt: forecast.weatherAt,
                 warningsChecked: forecast.warnings.flatMap { $0.isEarlierCheck(forecastAt: forecast.generatedAt) ? $0.checkedAt : nil },
                 loaded: loaded)
         }
@@ -44,12 +44,20 @@ struct UpdateCyclesSheet: View {
     let run: WeatherRun?
     /// When the server last built this club's file (warnings, water, gauges).
     let checked: Date
+    /// When the weather came from Open-Meteo, when known (older than `checked` while no new run came).
+    var weatherAt: Date? = nil
     /// When the warnings were checked, where DWD failed on the last check and an
     /// earlier one is shown (up to 3 h, #516); nil when they were checked with the rest.
     var warningsChecked: Date? = nil
     /// When this phone loaded the file, when known.
     var loaded: Date? = nil
     @Environment(\.dismiss) private var dismiss
+
+    /// The time, with the day when it is not today: a run from two days ago must not
+    /// read like today's (Open-Meteo's run list stood still from 30 Nov to 2 Dec 2026).
+    static func timeWithDay(_ date: Date, calendar: Calendar = .current) -> String {
+        calendar.isDateInToday(date) ? Format.time(date) : Format.dayTime(date, calendar: calendar)
+    }
 
     struct Cycle: Identifiable {
         let symbol: String
@@ -117,10 +125,10 @@ struct UpdateCyclesSheet: View {
                     if let run {
                         Text(
                             tr(
-                                "This forecast: model run %@ UTC (started %@), ready at %@.", LocationPageView.runHour(run.started), Format.time(run.started),
-                                Format.time(run.available)))
+                                "This forecast: model run %@ UTC (started %@), ready at %@.", LocationPageView.runHour(run.started),
+                                Self.timeWithDay(run.started), Self.timeWithDay(run.available)))
                     } else {
-                        Text(tr("This forecast was built at %@.", Format.time(checked)))
+                        Text(tr("This forecast was built at %@.", Self.timeWithDay(min(checked, weatherAt ?? checked))))
                     }
                     if let warningsChecked {
                         Text(tr("Water and gauges checked at %@.", Format.time(checked)))

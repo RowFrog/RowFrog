@@ -10,6 +10,8 @@ struct LakeView: Decodable, Hashable {
     let lakeId: String
     let name: String
     let generatedAt: Date
+    /// When the lake's weather came from Open-Meteo; missing from older backends.
+    var weatherAt: Date? = nil
     /// The wind was replaced by a made-up sample, for the screenshots.
     let sample: Bool
     let attribution: [String]
@@ -81,10 +83,15 @@ struct LakeView: Decodable, Hashable {
     /// What to bring in cold water, for the boat in use.
     var coldWaterKit: ColdWaterKit? { ColdWaterKit(waterC: shoreWaterC, limits: limits) }
 
-    /// Older than a club forecast may be: the lights then turn grey instead of green.
+    /// Older than a club forecast may be, or weather older than a lake nobody opened lately
+    /// keeps (ClubForecast.slowWeatherStaleAfter): the lights then turn grey instead of green.
     var isStale: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || Date.now.timeIntervalSince(generatedAt) > ClubForecast.staleAfter
+            || weatherAt.map { Date.now.timeIntervalSince($0) > ClubForecast.slowWeatherStaleAfter } ?? false
     }
+
+    /// When the shown data is from: the weather's time when it is older than the file.
+    var dataTime: Date { min(generatedAt, weatherAt ?? generatedAt) }
 
     /// The hour that is running at `date`, else the first one.
     func hourIndex(at date: Date = .now) -> Int {

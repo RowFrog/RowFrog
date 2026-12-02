@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   isStale, shownLight, currentHour, nextHours, beaufort, windValue, compass, searchClubs, fold, town, overlayBox,
   sky, skyIcon, precipitationKind, lightFor, feelsLikeNote, pressureTrend, estimatedWater, iceOff, iceValue, sunState, shownReasons,
-  applyBoat, applyBoatToHour, coldWaterKit, place, twilight, applyLimitsToHour, limitsFor, riverForBoat, GROUPS,
+  applyBoat, applyBoatToHour, coldWaterKit, place, twilight, applyLimitsToHour, limitsFor, riverForBoat, GROUPS, dataTime,
 } from "../public/app/logic.js";
 
 const forecast = JSON.parse(readFileSync(new URL("fixtures/forecast.json", import.meta.url)));
@@ -19,6 +19,18 @@ test("a forecast more than 3 hours old is out of date, and only green turns grey
   assert.equal(shownLight("amber", true), "amber");
   assert.equal(shownLight("red", true), "red");
   assert.equal(shownLight("green", false), "green");
+});
+
+test("a new file with weather older than 6 hours is out of date (30 Nov to 2 Dec 2026)", () => {
+  const built = "2026-12-02T14:00:00+00:00";
+  const now = new Date("2026-12-02T14:05:00Z");
+  assert.equal(isStale({ generatedAt: built, weatherAt: "2026-11-30T16:30:00+00:00" }, now), true);
+  assert.equal(isStale({ generatedAt: built, weatherAt: "2026-12-02T11:00:00+00:00" }, now), false);
+  // Clubs nobody opened lately get their weather every 12 hours.
+  assert.equal(isStale({ generatedAt: built, weatherAt: "2026-12-02T03:00:00+00:00", refresh: { used: false } }, now), false);
+  assert.equal(isStale({ generatedAt: built, weatherAt: "2026-12-02T03:00:00+00:00" }, now), true);
+  assert.equal(dataTime({ generatedAt: built, weatherAt: "2026-11-30T16:30:00+00:00" }), "2026-11-30T16:30:00+00:00");
+  assert.equal(dataTime({ generatedAt: built }), built);
 });
 
 test("the current hour is the one the time falls in", () => {
