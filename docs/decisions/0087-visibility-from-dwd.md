@@ -2,6 +2,7 @@
 
 - Date: 2026-12-03
 - Status: decided (owner, thread "Fix missing fog visibility after DWD change", 3 Dec 2026 09:37 CET (08:37 UTC): "Then let's go with option A for now").
+- Superseded in part by 0089 (3 Dec 2026): DWD stopped filling the old folders, visibility now comes from ICON-D2-RUC.
 - Where: `backend/rowfrog/sources/dwd_visibility.py`; `scripts/publish_static.py` (`_batched`, `club_outlooks`, `_without_visibility`, `_dwd_visibility`).
 
 ## Why

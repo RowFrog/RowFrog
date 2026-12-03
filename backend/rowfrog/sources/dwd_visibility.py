@@ -1,102 +1,153 @@
-"""Visibility (fog) straight from DWD's open model data.
+"""Visibility (fog) straight from DWD's open model data: ICON-D2-RUC.
 
 Open-Meteo moved DWD's ICON models to their native grids on 30 Nov 2026 and
 has had no visibility for them since ("Visibility is no longer available
-following DWD's feed migration", open-meteo.com/en/docs/dwd-api). Its
-icon_seamless kept serving the ICON-EU run of 30 Nov 12 UTC, which ran out on
-5 Dec 12 UTC. DWD itself still publishes the field (owner's pick A, decision
-0087):
+following DWD's feed migration", open-meteo.com/en/docs/dwd-api). Decision
+0087 (owner's pick A) read it from DWD's own ICON-D2 and ICON-EU files instead.
 
-- ICON-D2, about 2 km, every 3 hours, 0 to 48 hours (`vis`);
-- ICON-EU, about 7 km, every 6 hours, hourly to 78 hours (`VIS`), for the hours
-  after ICON-D2's last one and places outside it.
+On 3 Dec 2026 DWD stopped filling its old folders (weather/nwp/icon-d2/grib/,
+icon-eu/grib/): the last runs there are ICON-D2 03 UTC and ICON-EU 00 UTC.
+New runs come only under weather/nwp/v1/m/<model>/p/<VAR>/r/<run>/s/, on the
+native (triangular) grid, and there only ICON-D2-RUC has visibility (VIS);
+ICON-D2 and ICON-EU have none (directory listings, 3 Dec 17:13 UTC). So:
 
-Both come on a regular latitude-longitude grid. The publish job loads the
-newest complete run of each once per process, the first time weather is
-loaded (`fill`), and reads each point's nearest grid value. No Open-Meteo
-calls; about 50 + 20 DWD downloads (some 75 MB) per load.
+- ICON-D2-RUC, about 2 km, a new run every hour, 0 to 27 hours (`VIS`, metres),
+  one file per 15 minutes; the whole hours are read.
+- Its native grid's cell centres come from the same run's CLAT and CLON
+  files; each point takes its nearest cell.
+- A run older than MAX_AGE is not used: visibility is then empty, never an old
+  forecast passed off as new.
+
+The publish job loads the newest complete run once per process, the first time
+weather is loaded (`fill`). No Open-Meteo calls; about 30 DWD downloads (some
+25 MB) per load.
 
 Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 """
 
 from __future__ import annotations
 
+import math
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 import httpx
 import numpy as np
 
-from . import icon_d2_maps
-
-D2_BASE = "https://opendata.dwd.de/weather/nwp/icon-d2/grib/"
-EU_BASE = "https://opendata.dwd.de/weather/nwp/icon-eu/grib/"
-D2_HOURS = 48
-# ICON-EU's 00, 06, 12 and 18 UTC runs are hourly to here (then 3-hourly to 120 h).
-EU_HOURS = 78
-# Only the part of ICON-EU around the clubs is kept: Germany, Switzerland, Austria and neighbours.
-EU_CROP = (43.0, 57.0, 2.0, 20.0)  # south, north, west, east
+BASE = "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/"
+MODEL = "ICON-D2-RUC"
+HOURS = 27
+# A run is complete about 40 minutes after its start (16 UTC run: last file 16:39 UTC, 3 Dec 2026).
+# Older than this, the newest run is not used at all.
+MAX_AGE = timedelta(hours=6)
 PARALLEL = 8
 # Stored in whole metres; more than this is clear anyway (the light's limits are 500 and 1000 m).
 CAP_M = 60000
+# Cells are found through buckets of this size (degrees); a cell is about 2 km across.
+BUCKET = 0.05
+# A point further than this from every cell centre (degrees, about 5 km) is outside the model.
+MAX_DISTANCE = 0.05
 
 requests_made = 0
 
 
+def url(var: str, run: datetime, step: int) -> str:
+    return f"{BASE}{var}/r/{run:%Y-%m-%dT%H}:00/s/PT{step:03d}H00M.grib2"
+
+
+class Grid:
+    """The model's native cell centres, and the nearest cell to a point."""
+
+    def __init__(self, lat: np.ndarray, lon: np.ndarray):
+        self.lat = lat.astype(np.float64)
+        self.lon = lon.astype(np.float64)
+        keys = self._key(np.floor(self.lat / BUCKET), np.floor(self.lon / BUCKET))
+        self._order = np.argsort(keys, kind="stable")
+        self._keys = keys[self._order]
+        self._found: dict[tuple[float, float], int | None] = {}
+
+    @staticmethod
+    def _key(row, col):
+        return (row + 10000) * 100000 + (col + 10000)
+
+    def nearest(self, lat: float, lon: float) -> int | None:
+        cached = self._found.get((lat, lon), -1)
+        if cached != -1:
+            return cached
+        row, col = math.floor(lat / BUCKET), math.floor(lon / BUCKET)
+        candidates = []
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                key = self._key(row + dr, col + dc)
+                lo, hi = np.searchsorted(self._keys, [key, key + 1])
+                candidates.append(self._order[lo:hi])
+        cells = np.concatenate(candidates)
+        found = None
+        if cells.size:
+            dlat = self.lat[cells] - lat
+            dlon = (self.lon[cells] - lon) * math.cos(math.radians(lat))
+            dist = dlat * dlat + dlon * dlon
+            best = int(np.argmin(dist))
+            if dist[best] <= MAX_DISTANCE**2:
+                found = int(cells[best])
+        self._found[(lat, lon)] = found
+        return found
+
+
 @dataclass
 class Run:
-    """One model run's visibility: hour -> metres (uint16) on a regular grid, rows south to north."""
+    """One model run's visibility: hour -> metres (uint16) per native cell."""
 
     model: str
     run: datetime
-    lat0: float
-    lon0: float
-    dlat: float
-    dlon: float
-    steps: dict[datetime, np.ndarray]
+    grid: Grid
+    steps: dict[datetime, np.ndarray] = field(default_factory=dict)
 
     def at(self, lat: float, lon: float, when: datetime) -> float | None:
-        field = self.steps.get(when)
-        if field is None:
+        values = self.steps.get(when)
+        if values is None:
             return None
-        row = round((lat - self.lat0) / self.dlat)
-        col = round((lon - self.lon0) / self.dlon)
-        if not (0 <= row < field.shape[0] and 0 <= col < field.shape[1]):
+        cell = self.grid.nearest(lat, lon)
+        if cell is None:
             return None
-        value = int(field[row, col])
-        return None if value == 0 else float(value)  # 0 is "no value" (outside the model)
+        value = int(values[cell])
+        return None if value == 0 else float(value)  # 0 is "no value"
 
 
-def _d2_url(run: datetime, step: int) -> str:
-    return (f"{D2_BASE}{run:%H}/vis/icon-d2_germany_regular-lat-lon_single-level_"
-            f"{run:%Y%m%d%H}_{step:03d}_2d_vis.grib2.bz2")
-
-
-def _eu_url(run: datetime, step: int) -> str:
-    return (f"{EU_BASE}{run:%H}/vis/icon-eu_europe_regular-lat-lon_single-level_"
-            f"{run:%Y%m%d%H}_{step:03d}_VIS.grib2.bz2")
-
-
-def _head(client: httpx.Client, url: str) -> bool:
+def _head(client: httpx.Client, address: str) -> bool:
     global requests_made
     requests_made += 1
     try:
-        return client.head(url, timeout=30).status_code == 200
+        return client.head(address, timeout=30).status_code == 200
     except httpx.HTTPError:
         return False
 
 
-def _newest(client: httpx.Client, now: datetime, every: int, url, last_step: int) -> datetime | None:
-    """The newest run (every `every` hours) whose `last_step` is published."""
-    t = now.astimezone(timezone.utc)
-    start = t.replace(hour=t.hour - t.hour % every, minute=0, second=0, microsecond=0)
-    for back in range(5):
-        run = start - timedelta(hours=every * back)
-        if _head(client, url(run, last_step)):
+def newest_run(client: httpx.Client, now: datetime) -> datetime | None:
+    """The newest complete run (its last hour published) no older than MAX_AGE; one HEAD request
+    per hour looked back. Cheap enough to ask on every publish run."""
+    t = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    for back in range(int(MAX_AGE / timedelta(hours=1)) + 1):
+        run = t - timedelta(hours=back)
+        if _head(client, url("VIS", run, HOURS)):
             return run
     return None
+
+
+def _values(data: bytes) -> np.ndarray:
+    """A GRIB2 message's values; missing ones as nan."""
+    import eccodes
+
+    gid = eccodes.codes_new_from_message(data)
+    try:
+        values = np.asarray(eccodes.codes_get_values(gid), dtype=np.float64)
+        if eccodes.codes_get(gid, "bitmapPresent"):
+            values[values == eccodes.codes_get(gid, "missingValue")] = np.nan
+        return values
+    finally:
+        eccodes.codes_release(gid)
 
 
 def _to_metres(values: np.ndarray) -> np.ndarray:
@@ -104,38 +155,16 @@ def _to_metres(values: np.ndarray) -> np.ndarray:
     return out.astype(np.uint16)
 
 
-def _load(client: httpx.Client, model: str, run: datetime, steps: list[int], url,
-          crop: tuple[float, float, float, float] | None = None) -> Run | None:
+def _get(client: httpx.Client, address: str) -> bytes:
     global requests_made
-
-    def get(step: int) -> tuple[int, bytes]:
-        global requests_made
-        requests_made += 1
-        resp = client.get(url(run, step), timeout=120)
-        resp.raise_for_status()
-        return step, resp.content
-
-    with ThreadPoolExecutor(PARALLEL) as pool:
-        files = list(pool.map(get, steps))
-    out: Run | None = None
-    for step, data in files:
-        grid = icon_d2_maps._decode(data)
-        values = grid.values
-        lat0, lon0 = grid.lat0, grid.lon0
-        if crop:
-            south, north, west, east = crop
-            r0, r1 = max(0, int((south - lat0) / grid.dlat)), int((north - lat0) / grid.dlat) + 1
-            c0, c1 = max(0, int((west - lon0) / grid.dlon)), int((east - lon0) / grid.dlon) + 1
-            values = values[r0:r1, c0:c1]
-            lat0, lon0 = lat0 + r0 * grid.dlat, lon0 + c0 * grid.dlon
-        if out is None:
-            out = Run(model, run, lat0, lon0, grid.dlat, grid.dlon, {})
-        out.steps[run + timedelta(hours=step)] = _to_metres(values)
-    return out
+    requests_made += 1
+    resp = client.get(address, timeout=120)
+    resp.raise_for_status()
+    return resp.content
 
 
 class Visibility:
-    """ICON-D2 where it has the hour and the place, else ICON-EU, else nothing."""
+    """The runs' values, first run first; None where none has the hour and the place."""
 
     def __init__(self, runs: list[Run]):
         self.runs = runs
@@ -154,30 +183,28 @@ class Visibility:
 
 
 def load(now: datetime, hours_ahead: int, client: httpx.Client | None = None) -> Visibility:
-    """The newest ICON-D2 and ICON-EU runs' visibility for the next `hours_ahead` hours."""
+    """The newest ICON-D2-RUC run's visibility for the hours from now (at most 27 after the run)."""
     own = client is None
     client = client or httpx.Client(follow_redirects=True)
     try:
-        runs: list[Run] = []
-        d2_run = _newest(client, now, 3, _d2_url, D2_HOURS)
-        d2_end = None
-        if d2_run:
-            d2 = _load(client, "ICON-D2", d2_run, list(range(D2_HOURS + 1)), _d2_url)
-            if d2:
-                runs.append(d2)
-                d2_end = d2_run + timedelta(hours=D2_HOURS)
-        eu_run = _newest(client, now, 6, _eu_url, EU_HOURS)
-        if eu_run:
-            until = now + timedelta(hours=hours_ahead + 1)
-            # Where ICON-D2 has the hour, ICON-EU is needed only outside its area; the
-            # clubs lie inside it, so ICON-EU is loaded for the hours after it.
-            first = d2_end if d2_end else now - timedelta(hours=1)
-            steps = [s for s in range(EU_HOURS + 1) if first < eu_run + timedelta(hours=s) <= until]
-            if steps:
-                eu = _load(client, "ICON-EU", eu_run, steps, _eu_url, EU_CROP)
-                if eu:
-                    runs.append(eu)
-        return Visibility(runs)
+        run = newest_run(client, now)
+        if run is None:
+            return Visibility([])
+        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        until = now + timedelta(hours=hours_ahead + 1)
+        steps = [s for s in range(HOURS + 1) if start <= run + timedelta(hours=s) <= until]
+        with ThreadPoolExecutor(PARALLEL) as pool:
+            lat = pool.submit(_get, client, url("CLAT", run, 0))
+            lon = pool.submit(_get, client, url("CLON", run, 0))
+            files = list(pool.map(lambda s: (s, _get(client, url("VIS", run, s))), steps))
+            grid = Grid(_values(lat.result()), _values(lon.result()))
+        out = Run(MODEL, run, grid)
+        for step, data in files:
+            values = _values(data)
+            if values.shape != grid.lat.shape:
+                raise ValueError(f"step {step}: {values.size} values for {grid.lat.size} cells")
+            out.steps[run + timedelta(hours=step)] = _to_metres(values)
+        return Visibility([out])
     finally:
         if own:
             client.close()
