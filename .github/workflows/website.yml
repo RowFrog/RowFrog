@@ -70,9 +70,12 @@ jobs:
           # Playwright's exact version comes from package-lock.json (repository root).
           npm run setup && npx --no -- playwright install --with-deps chromium
           RW_BROWSER_COVERAGE=v8-browser node --test web/tests/browser/*.test.mjs
-      - name: Coverage of the unit and browser tests together, in the run summary
+      # Fails below the floor in testdata/coverage-floor.json (decision 0091).
+      - name: Coverage of the unit and browser tests together, in the run summary (fails below the floor)
         if: always()
-        run: python3 scripts/coverage_summary.py v8 v8-unit,v8-browser "Website (unit and browser tests)" web/public | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          python3 scripts/coverage_summary.py v8 v8-unit,v8-browser "Website (unit and browser tests)" web/public --floor website | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Same versions as pinned (Node from .nvmrc, npm tools from package-lock.json)
         run: python3 scripts/check_versions.py --node --npm --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
