@@ -51,7 +51,7 @@ struct ClubPageHeader: View {
                 .foregroundStyle(.secondary)
             }
             if let forecast = forecasts.forecasts[club.id] {
-                let updated = forecast.generatedAt
+                let updated = forecast.dataTime
                 // One state at a time, decided in ForecastStatus (shared with the website).
                 let status = forecasts.status(club.id)
                 if status.isOutOfDate {

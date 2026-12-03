@@ -1118,6 +1118,10 @@
         "station"
       ]
     },
+    "weatherAt": {
+      "type": "string",
+      "description": "When the weather in this file came from Open-Meteo (ISO time). The file is written every run, the weather only when a new model run is due: the app judges 'out of date' by this. Missing from older backends."
+    },
     "weatherRun": {
       "type": "object",
       "properties": {

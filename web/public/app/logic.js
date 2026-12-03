@@ -24,8 +24,23 @@ export const ZONE = "Europe/Berlin";
 /** Marks an English text that the page shows through t(), so the build finds it and adds its German. */
 export const key = (english) => english;
 
+/** After this the weather in a forecast counts as out of date, even in a newly written file
+ * (ClubForecast.weatherStaleAfter and slowWeatherStaleAfter in the app): Open-Meteo's run list
+ * stood still from 30 Nov to 2 Dec 2026, no weather loaded, and the files still looked current. */
+export const WEATHER_STALE_AFTER_MS = 6 * 3600 * 1000;
+export const SLOW_WEATHER_STALE_AFTER_MS = 15 * 3600 * 1000;
+
+/** When the shown data is from: the weather's time (weatherAt) when it is older than the file. */
+export function dataTime(file) {
+  const built = new Date(file.generatedAt);
+  return file.weatherAt && new Date(file.weatherAt) < built ? file.weatherAt : file.generatedAt;
+}
+
 export function isStale(forecast, now = new Date()) {
-  return now - new Date(forecast.generatedAt) > STALE_AFTER_MS;
+  if (now - new Date(forecast.generatedAt) > STALE_AFTER_MS) return true;
+  if (!forecast.weatherAt) return false;
+  const slow = forecast.refresh && forecast.refresh.used === false;
+  return now - new Date(forecast.weatherAt) > (slow ? SLOW_WEATHER_STALE_AFTER_MS : WEATHER_STALE_AFTER_MS);
 }
 
 /**

@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "sources-status.json",
- "description": "What RowFrog's jobs' own requests say about each outside service. Written by RowFrog (backend/rowfrog/source_status.py, the publisher and the Pi's shell jobs); read by the Pi's connection monitor and pi-rowfrog. Field meanings: the module's docstring. version 1; a field may be added (readers ignore unknown fields), removing or retyping one needs version 2.",
+ "description": "What RowFrog's jobs' own requests say about each outside service. Written by RowFrog (backend/rowfrog/source_status.py, the publisher and the Pi's shell jobs); read by the Pi's connection monitor and the Pi's script folder. Field meanings: the module's docstring. version 1; a field may be added (readers ignore unknown fields), removing or retyping one needs version 2.",
  "x-sample": "sources-status.json",
  "x-writer": "RowFrog: backend/rowfrog/source_status.py (merge, write), checked by backend/tests/test_file_schemas.py",
  "type": "object",

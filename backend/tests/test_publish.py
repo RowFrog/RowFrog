@@ -59,6 +59,48 @@ def test_newest_run_reads_open_meteos_meta_file():
     assert run.available - run.started == timedelta(hours=2, minutes=20)
 
 
+def test_newest_run_follows_open_meteos_redirect():
+    # Since 2 Dec 2026 dwd_icon_d2 answers 307 and points to dwd_icon_d2_native.
+    import asyncio
+
+    import httpx
+
+    def answer(request):
+        if request.url.path == "/data/dwd_icon_d2/static/meta.json":
+            return httpx.Response(307, headers={"Location": "/data/dwd_icon_d2_native/static/meta.json"})
+        assert request.url.path == "/data/dwd_icon_d2_native/static/meta.json"
+        return httpx.Response(200, json={"last_run_initialisation_time": 1793268000,
+                                         "last_run_availability_time": 1793276400})
+
+    async def ask():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            return await open_meteo.newest_run(client)
+
+    assert asyncio.run(ask()).started == datetime.fromtimestamp(1793268000, timezone.utc)
+
+
+def test_a_newest_run_hours_old_is_not_believed(monkeypatch, capsys):
+    # 30 Nov to 2 Dec 2026: Open-Meteo kept naming the 30 Nov 15 UTC run, and no weather was due.
+    async def stuck(client, model="dwd_icon_d2"):
+        return open_meteo.ModelRun(datetime(2026, 11, 30, 15, tzinfo=timezone.utc),
+                                   datetime(2026, 11, 30, 16, 26, tzinfo=timezone.utc))
+
+    monkeypatch.setattr(open_meteo, "newest_run", stuck)
+    monkeypatch.setattr(publish, "RUN", publish.RunCounts())
+    monkeypatch.setattr(publish, "MODEL_RUN", None)  # put back after the test
+    state = publish.State(None)
+    now = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
+    publish.check_model_run(state, now)
+    assert publish.MODEL_RUN is None
+    assert publish.RUN.model_run == "too-old"
+    assert "not believed" in capsys.readouterr().out
+    # Back on the clock: weather loaded on 30 Nov is due again.
+    assert publish.due(datetime(2026, 11, 30, 16, 30, tzinfo=timezone.utc), now, 3)
+    # A run 4 hours old is the newest one, and is kept.
+    publish.check_model_run(state, datetime(2026, 11, 30, 19, 0, tzinfo=timezone.utc))
+    assert publish.MODEL_RUN is not None and publish.RUN.model_run == "2026-11-30T15:00:00+00:00"
+
+
 def test_lakes_nobody_uses_load_at_four_and_sixteen():
     offset = publish.LAKE_OTHER_OFFSET
     assert publish.last_ready(utc(23, 15, 0), 12, offset) == utc(23, 4, 0)

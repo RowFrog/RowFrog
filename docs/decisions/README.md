@@ -107,3 +107,5 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 84 | 2026-11-29 | [The pages before the app follow one statechart](0084-first-start-gate-statechart.md) |
 | 85 | 2026-11-29 | [One swift-format pass, then the formatting rules are enforced](0085-swift-formatting-pass.md) |
 | 86 | 2026-11-30 | [Two supported hooks for offline runs: RW_TRANSPORT and RW_FROZEN_NOW](0086-offline-hooks.md) |
+| 87 | 2026-12-03 | [Visibility comes from DWD's own ICON-D2 and ICON-EU files](0087-visibility-from-dwd.md) |
+| 88 | 2026-12-03 | [The app runs on Python 3.15.2](0088-app-python-3-15-2.md) |

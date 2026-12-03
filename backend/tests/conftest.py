@@ -49,3 +49,9 @@ def quick_radar_retries(monkeypatch):
     from rowfrog.sources import dwd_radar
 
     monkeypatch.setattr(dwd_radar, "RETRY_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def no_dwd_visibility(monkeypatch):
+    """The publisher reads visibility from DWD's model files (dwd_visibility); tests stay offline."""
+    monkeypatch.setenv("RW_DWD_VISIBILITY", "off")

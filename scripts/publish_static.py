@@ -103,6 +103,10 @@ FETCH_HOURS = api.FETCH_HOURS
 READY_AFTER = timedelta(hours=2, minutes=30)
 # Model runs noted in the availability log (v1/status/model-runs): two weeks.
 MODEL_RUNS_KEPT = 112
+# A "newest" run older than this is not believed (a new ICON-D2 run comes every 3 hours, ready
+# about 1.5 hours after it starts): the runs fall back to the clock, as when Open-Meteo can't be asked.
+# Open-Meteo's meta.json for dwd_icon_d2 stayed at the 30 Nov 15 UTC run, and no weather loaded until 2 Dec.
+MODEL_RUN_MAX_AGE = timedelta(hours=6)
 WEATHER_HOURS = {"used": 3, "other": 6, "other with usage": 12}
 # Finding 10 of the code review (2026-11-04): anyone can request forecasts,
 # so someone could mark hundreds of different clubs as used, which moves them
@@ -179,6 +183,9 @@ class RunCounts:
         self.same_inputs = 0
         self.compared_inputs = 0
         self.changed_inputs: dict[str, int] = {}
+        # The ICON-D2 run Open-Meteo named (its start, ISO), "unknown" when it could not be asked,
+        # "too-old" when the run it named was older than MODEL_RUN_MAX_AGE; None when not asked.
+        self.model_run: str | None = None
 
 
 RUN = RunCounts()
@@ -265,6 +272,7 @@ def run_counts() -> dict:
         "views": len(RUN.views),
         "empty_views": len(RUN.empty_views),
         "old_views": len(RUN.old_views),
+        "model_run": RUN.model_run,
         "water": {name: [len(api.water_counts[n].readings), len(api.water_counts[n].asked)]
                   for n, name in api.WATER_NETWORK_NAMES.items()},
     }
@@ -294,11 +302,19 @@ def check_model_run(state: "State", now: datetime) -> None:
         MODEL_RUN = asyncio.run(ask())
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
         MODEL_RUN = None
+        RUN.model_run = "unknown"
         print(f"  newest model run unknown ({e!r}); assuming each is ready {READY_AFTER} after it starts")
         return
     run = MODEL_RUN
     print(f"  ICON-D2 run {run.started:%d %b %H:%M}Z on Open-Meteo since {run.available:%H:%M}Z "
           f"({(run.available - run.started).total_seconds() / 3600:.2f} h after it started), asked {now:%H:%M}Z")
+    if now - run.started > MODEL_RUN_MAX_AGE:
+        MODEL_RUN = None
+        RUN.model_run = "too-old"
+        print(f"  WARNING: that run is {(now - run.started).total_seconds() / 3600:.1f} h old, more than "
+              f"{MODEL_RUN_MAX_AGE.total_seconds() / 3600:.0f} h; not believed, assuming each is ready {READY_AFTER} after it starts")
+        return
+    RUN.model_run = run.started.isoformat()
     if not state.model_runs or state.model_runs[-1]["started"] != run.started.isoformat():
         state.model_runs.append({"started": run.started.isoformat(), "available": run.available.isoformat(),
                                  "seen": now.replace(microsecond=0).isoformat()})
@@ -503,10 +519,25 @@ def _rain_to_hour_start(value):
     return value
 
 
+def _without_visibility(hourly: list[str]) -> list[str]:
+    """icon_seamless has had no visibility of its own since 30 Nov 2026; it comes from DWD (dwd_visibility)."""
+    return [v for v in hourly if v != "visibility"]
+
+
+def _dwd_visibility(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
+    try:
+        from rowfrog.sources import dwd_visibility  # needs numpy and eccodes, like the maps
+    except ImportError as e:
+        print(f"  visibility from DWD: not installed ({e})")
+        return forecasts
+    return dwd_visibility.fill(points, forecasts, dwd_visibility.get(datetime.now(timezone.utc), FETCH_HOURS))
+
+
 async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tuple[list[list | None], list[str]]:
-    """Forecasts for `points` in batches of BATCH; None where a batch failed."""
+    """Forecasts for `points` in batches of BATCH, visibility from DWD; None where a batch failed."""
     out: list[list | None] = []
     problems = []
+    hourly = _without_visibility(hourly)
     async with httpx.AsyncClient() as client:
         for start in range(0, len(points), BATCH):
             batch = points[start : start + BATCH]
@@ -520,7 +551,7 @@ async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tupl
                     detail = e.response.text[:200] if isinstance(e, httpx.HTTPStatusError) else ""
                     problems.append(f"batch {start // BATCH + 1} attempt {attempt + 1}: {e!r} {detail}")
             out += forecasts if forecasts else [None] * len(batch)
-    return out, problems
+    return _dwd_visibility(points, out), problems
 
 
 def count_sleet(clubs: list[locations.Club], hours: int) -> None:
@@ -682,12 +713,13 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                 hourly = open_meteo.HOURLY + sleet.HOURLY if cold else open_meteo.HOURLY
                 if cold:
                     count_sleet([club], open_meteo.OUTLOOK_HOURS + open_meteo.OUTLOOK_PAST_HOURS)
+                point = (club.launch_point.lat, club.launch_point.lon)
                 try:
-                    hours = await open_meteo.fetch_outlook(client, club.launch_point.lat, club.launch_point.lon, hourly)
+                    hours = await open_meteo.fetch_outlook(client, *point, _without_visibility(hourly))
                 except (httpx.HTTPError, ValueError, KeyError) as e:
                     print(f"  outlook {club.id}: {e!r}")
                     continue
-                state.outlooks[club.id] = (now, hours)
+                state.outlooks[club.id] = (now, _dwd_visibility([point], [hours])[0])
 
     stale = [c for c in clubs if c.id in used and due(state.outlooks.get(c.id, (None,))[0], now, OUTLOOK_HOURS)]
     with call_log.part(True):
@@ -1593,9 +1625,12 @@ def lake_view_workers() -> int:
         return min(4, os.cpu_count() or 1)
 
 
-def lake_views(out: Path, lake_ids: list[str], workers: int | None = None) -> int:
+def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
+               weather_at: dict[str, datetime] | None = None) -> int:
     """Writes the lake views and returns how many. Their weather, water and warnings
-    are loaded here first (network, shared caches); the building runs in `workers` processes."""
+    are loaded here first (network, shared caches); the building runs in `workers` processes.
+    `weather_at`: when each lake's weather came from Open-Meteo, written as the view's
+    "weatherAt" so the app can tell an old forecast in a newly written file."""
     inputs = []
     for lake_id in lake_ids:
         try:
@@ -1616,6 +1651,8 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None) -> in
         if problem:
             print(f"  lake view {lake_id}: {problem}")
             return
+        if weather_at and lake_id in weather_at:
+            body["weatherAt"] = weather_at[lake_id].replace(microsecond=0).isoformat()
         write(out / "lakes" / lake_id / "view", body)  # one at a time: a view is about 3 MB in memory
         views += 1
         RUN.views.append(lake_id)
@@ -2042,6 +2079,10 @@ def publish(args, now: datetime, state: "State") -> int:
                     body["radar"] = radar[club.id]
                 if club.id in state.club_runs:
                     body["weatherRun"] = {"model": "ICON-D2", **state.club_runs[club.id]}
+                if club.id in state.clubs:
+                    # When this weather came from Open-Meteo: the file is written every run, the weather
+                    # only when a new model run is due, so the app judges "out of date" by this.
+                    body["weatherAt"] = state.clubs[club.id][0].replace(microsecond=0).isoformat()
                 if with_usage:
                     body["refresh"] = refresh_block(club.id in used_clubs)
                 write(args.out / "clubs" / club.id / "forecast", body)
@@ -2061,7 +2102,7 @@ def publish(args, now: datetime, state: "State") -> int:
             clubs_written()
         new_views = [i for i in ready_lakes if i not in viewed]
         with timing.step("lake views"):
-            views += lake_views(args.out, new_views)
+            views += lake_views(args.out, new_views, weather_at={i: state.lakes[i][0] for i in new_views if i in state.lakes})
         viewed.update(new_views)
     print(f"Wrote {models_written} of {model_count} forecasts with other weather models")
     print(f"Wrote {views} of {lake_count} lake views")
