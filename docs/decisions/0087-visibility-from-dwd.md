@@ -1,7 +1,7 @@
 # 0087. Visibility comes from DWD's own ICON-D2 and ICON-EU files
 
 - Date: 2026-12-03
-- Status: built while the owner's pick is open (thread "Fix missing fog visibility after DWD change", card of 2 Dec 2026, option A recommended). Update this line with the owner's pick before merging.
+- Status: decided (owner, thread "Fix missing fog visibility after DWD change", 3 Dec 2026 09:37 CET (08:37 UTC): "Then let's go with option A for now").
 - Where: `backend/rowfrog/sources/dwd_visibility.py`; `scripts/publish_static.py` (`_batched`, `club_outlooks`, `_without_visibility`, `_dwd_visibility`).
 
 ## Why
