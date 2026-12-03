@@ -19,3 +19,8 @@ On 29 Nov the lint step counted 3,561 findings in rules not enforced yet: Indent
 
 - Fixing them by hand or a rule at a time: thousands of lines, same result.
 - Formatting on the owner's Mac: the CI runner's swift-format is the one that judges, and the Mac may have another Xcode.
+
+## Done
+
+- 30 Nov 2026: the formatting pass (7baddf3, #748). Afterwards only the 11 lowerCamelCase findings were left (CI on #746, 2 Dec).
+- 3 Dec 2026: the 11 names (Open-Meteo's column names in `OwnPlaces.swift`, now Swift names with `CodingKeys`) renamed, and AddLines, AlwaysUseLowerCamelCase, DoNotUseSemicolons, Indentation, LineLength, OrderedImports, RemoveLine, Spacing, TrailingComma and TrailingWhitespace enforced at 0.
