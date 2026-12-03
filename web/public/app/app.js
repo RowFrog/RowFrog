@@ -1560,7 +1560,7 @@ function forecastLines(club, forecast, status) {
   switch (status.name) {
     case "updateFailed":
     case "outOfDateAndUpdateFailed":
-      return `${old}<p class="orange small"><button class="link failed" id="failed" data-why="${h(status.failure[1])}">${icon("wifi-off")} ${h(t("Could not update: %@. Showing data from %@.", status.failure[0], outOfDate ? dayTime(dataTime(forecast)) : time(forecast.generatedAt)))} ${icon("info")}</button></p>`;
+      return `${old}<p class="orange small"><button class="link failed" id="failed" data-why="${h(status.failure[1])}">${icon("wifi-off")} ${h(t("Could not update: %@. Showing data from %@.", status.failure[0], outOfDate ? dayTime(dataTime(forecast)) : time(dataTime(forecast))))} ${icon("info")}</button></p>`;
     case "current":
       return `<p class="sub small" id="updated-line">${h(updatedLine(forecast.weatherRun, forecast.generatedAt))}</p>`;
     // The kept forecast while the new one loads (decision 0044), as ClubPageHeader's "Updating…".
