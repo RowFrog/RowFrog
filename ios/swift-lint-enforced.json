@@ -1,6 +1,16 @@
 {
-  "about": "swift-format rules that fail CI (newest-Xcode job): rule name -> most findings allowed. Add one rule at a time, after its findings are fixed; see scripts/swift_lint_check.py and decision 0082.",
+  "about": "swift-format rules that fail CI (newest-Xcode job): rule name -> most findings allowed. Since 3 Dec 2026 every rule that had findings on 29 Nov is enforced at 0 (decision 0085); a rule that shows up in the count-only table later gets added here after its findings are fixed. See scripts/swift_lint_check.py and decision 0082.",
   "enforced": {
-    "NeverUseImplicitlyUnwrappedOptionals": 0
+    "AddLines": 0,
+    "AlwaysUseLowerCamelCase": 0,
+    "DoNotUseSemicolons": 0,
+    "Indentation": 0,
+    "LineLength": 0,
+    "NeverUseImplicitlyUnwrappedOptionals": 0,
+    "OrderedImports": 0,
+    "RemoveLine": 0,
+    "Spacing": 0,
+    "TrailingComma": 0,
+    "TrailingWhitespace": 0
   }
 }

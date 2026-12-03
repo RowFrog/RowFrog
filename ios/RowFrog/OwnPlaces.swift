@@ -150,20 +150,36 @@ enum PlaceForecaster {
     struct Payload: Decodable {
         struct Hourly: Decodable {
             let time: [String]
-            let temperature_2m: [Double?]?
-            let wind_speed_10m: [Double?]?
-            let wind_gusts_10m: [Double?]?
-            let wind_direction_10m: [Double?]?
-            let cloud_cover: [Double?]?
+            let temperature2m: [Double?]?
+            let windSpeed10m: [Double?]?
+            let windGusts10m: [Double?]?
+            let windDirection10m: [Double?]?
+            let cloudCover: [Double?]?
             let visibility: [Double?]?
             let precipitation: [Double?]?
-            let weather_code: [Double?]?
-            let apparent_temperature: [Double?]?
-            let relative_humidity_2m: [Double?]?
-            let dew_point_2m: [Double?]?
-            let pressure_msl: [Double?]?
+            let weatherCode: [Double?]?
+            let apparentTemperature: [Double?]?
+            let relativeHumidity2m: [Double?]?
+            let dewPoint2m: [Double?]?
+            let pressureMsl: [Double?]?
             let cape: [Double?]?
-            let is_day: [Double?]?
+            let isDay: [Double?]?
+
+            /// Open-Meteo's column names (snake_case) for the Swift names above.
+            enum CodingKeys: String, CodingKey {
+                case time, visibility, precipitation, cape
+                case temperature2m = "temperature_2m"
+                case windSpeed10m = "wind_speed_10m"
+                case windGusts10m = "wind_gusts_10m"
+                case windDirection10m = "wind_direction_10m"
+                case cloudCover = "cloud_cover"
+                case weatherCode = "weather_code"
+                case apparentTemperature = "apparent_temperature"
+                case relativeHumidity2m = "relative_humidity_2m"
+                case dewPoint2m = "dew_point_2m"
+                case pressureMsl = "pressure_msl"
+                case isDay = "is_day"
+            }
         }
 
         let hourly: Hourly
@@ -184,13 +200,13 @@ enum PlaceForecaster {
         let days = times.isEmpty ? [] : Sun.days(from: times[0], to: times[times.count - 1], lat: p.lat, lon: p.lon)
         let (rain, codes) = Self.rainAtHourStart(
             times: times, rain: times.indices.map { at(h.precipitation, $0) },
-            codes: times.indices.map { at(h.weather_code, $0).map { Int($0) } }
+            codes: times.indices.map { at(h.weatherCode, $0).map { Int($0) } }
         )
         let hours = times.indices.map { i -> ForecastHour in
-            let wind = at(h.wind_speed_10m, i)
-            let gust = at(h.wind_gusts_10m, i)
+            let wind = at(h.windSpeed10m, i)
+            let gust = at(h.windGusts10m, i)
             let visibility = at(h.visibility, i)
-            let isDay = at(h.is_day, i).map { $0 > 0 }
+            let isDay = at(h.isDay, i).map { $0 > 0 }
             let (daylightName, daylight, sunUp) = Self.daylight(start: times[i], days: days, isDay: isDay)
             var reasons: [Reason] = []
             func add(_ name: String, _ light: Light) { if light > .green { reasons.append(Reason(condition: name, light: light)) } }
@@ -204,13 +220,13 @@ enum PlaceForecaster {
             reasons = reasons.ordered()
             return ForecastHour(
                 time: times[i], light: reasons.map(\.light).max() ?? .green, reasons: reasons,
-                windSpeedMs: wind, windGustMs: gust, windFromDeg: at(h.wind_direction_10m, i),
+                windSpeedMs: wind, windGustMs: gust, windFromDeg: at(h.windDirection10m, i),
                 waveHeightM: nil, fetchM: nil, visibilityM: visibility,
-                temperatureC: at(h.temperature_2m, i), cloudCoverPct: at(h.cloud_cover, i), sunUp: sunUp,
+                temperatureC: at(h.temperature2m, i), cloudCoverPct: at(h.cloudCover, i), sunUp: sunUp,
                 precipitationMm: rain[i], weatherCode: codes[i],
-                apparentTemperatureC: at(h.apparent_temperature, i),
-                humidityPct: at(h.relative_humidity_2m, i), dewPointC: at(h.dew_point_2m, i),
-                pressureHpa: at(h.pressure_msl, i), capeJkg: at(h.cape, i)
+                apparentTemperatureC: at(h.apparentTemperature, i),
+                humidityPct: at(h.relativeHumidity2m, i), dewPointC: at(h.dewPoint2m, i),
+                pressureHpa: at(h.pressureMsl, i), capeJkg: at(h.cape, i)
             )
         }
         return ClubForecast(
