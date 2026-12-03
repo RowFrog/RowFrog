@@ -55,3 +55,4 @@ def quick_radar_retries(monkeypatch):
 def no_dwd_visibility(monkeypatch):
     """The publisher reads visibility from DWD's model files (dwd_visibility); tests stay offline."""
     monkeypatch.setenv("RW_DWD_VISIBILITY", "off")
+    monkeypatch.setenv("VIS_WORKERS", "1")  # mocked decoding stays in this process
