@@ -1,4 +1,4 @@
-"""Visibility from DWD's ICON-D2 and ICON-EU files (owner's pick A, 2 Dec 2026)."""
+"""Visibility from DWD's ICON-D2-RUC files (decision 0087; DWD's new folders since 3 Dec 2026)."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -10,41 +10,46 @@ np = pytest.importorskip("numpy")
 from rowfrog.sources import dwd_visibility as dv  # noqa: E402
 from rowfrog.sources.open_meteo import ForecastHour  # noqa: E402
 
-T0 = datetime(2026, 12, 3, 6, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 3, 16, tzinfo=timezone.utc)
 
 
-def run(model, start, value, hours, lat0=47.0, lon0=10.0, size=(50, 50)):
-    return dv.Run(model, start, lat0, lon0, 0.02, 0.02,
-                  {start + timedelta(hours=h): np.full(size, value, dtype=np.uint16) for h in hours})
+def grid(lat0=47.0, lon0=10.0, n=60, step=0.02):
+    """A small triangle-free stand-in for the native grid: cell centres on a regular lattice."""
+    lats, lons = np.meshgrid(lat0 + step * np.arange(n), lon0 + step * np.arange(n), indexing="ij")
+    return dv.Grid(lats.ravel(), lons.ravel())
+
+
+def run(value, hours, g=None, start=T0):
+    g = g or grid()
+    return dv.Run(dv.MODEL, start, g, {start + timedelta(hours=h): np.full(g.lat.size, value, dtype=np.uint16) for h in hours})
 
 
 def hour(when, vis=12345.0):
     return ForecastHour(when, 3.0, 2.0, 4.0, 45.0, 100.0, 100.0, vis, 0.0, 0.0, True)
 
 
-def test_the_nearest_grid_point_and_no_value_outside():
-    r = run("ICON-D2", T0, 300, range(3))
-    r.steps[T0][10, 20] = 900
-    assert r.at(47.0 + 10 * 0.02, 10.0 + 20 * 0.02 + 0.009, T0) == 900
+def test_the_nearest_cell_and_no_value_outside():
+    g = grid()
+    r = run(300, range(3), g)
+    cell = g.nearest(47.0 + 10 * 0.02, 10.0 + 20 * 0.02 + 0.009)
+    assert (g.lat[cell], g.lon[cell]) == pytest.approx((47.2, 10.4))
+    r.steps[T0][cell] = 900
+    assert r.at(47.2, 10.409, T0) == 900
     assert r.at(47.5, 10.5, T0 + timedelta(hours=1)) == 300
     assert r.at(47.5, 10.5, T0 + timedelta(hours=5)) is None, "an hour the run does not have"
-    assert r.at(46.0, 10.5, T0) is None, "south of the grid"
-    r.steps[T0][0, 0] = 0
+    assert r.at(46.0, 10.5, T0) is None, "south of every cell"
+    r.steps[T0][g.nearest(47.0, 10.0)] = 0
     assert r.at(47.0, 10.0, T0) is None, "0 is the grid's own no value"
 
 
-def test_icon_d2_first_then_icon_eu():
-    d2 = run("ICON-D2", T0, 300, range(49), size=(200, 200))
-    eu = run("ICON-EU", T0, 5000, range(79), lat0=43.0, lon0=2.0, size=(700, 900))
-    vis = dv.Visibility([d2, eu])
-    assert vis.at(47.9, 11.3, T0 + timedelta(hours=10)) == 300
-    assert vis.at(47.9, 11.3, T0 + timedelta(hours=60)) == 5000, "after ICON-D2's last hour"
-    assert vis.at(55.0, 16.0, T0 + timedelta(hours=10)) == 5000, "outside ICON-D2's area"
-    assert vis.at(47.9, 11.3, T0 + timedelta(hours=100)) is None
+def test_nearest_looks_across_bucket_edges():
+    g = dv.Grid(np.array([47.049, 47.0, 47.2]), np.array([11.0, 11.0, 11.0]))
+    assert g.nearest(47.051, 11.0) == 0, "the nearest cell is in the bucket below"
+    assert g.nearest(47.9, 11.0) is None
 
 
 def test_fill_replaces_open_meteos_visibility_and_keeps_failed_points():
-    vis = dv.Visibility([run("ICON-D2", T0, 250, range(2))])
+    vis = dv.Visibility([run(250, range(2))])
     forecasts = [[hour(T0), hour(T0 + timedelta(hours=1)), hour(T0 + timedelta(hours=2))], None]
     out = dv.fill([(47.5, 10.5), (47.5, 10.5)], forecasts, vis)
     assert [h.visibility_m for h in out[0]] == [250, 250, None], "no stale Open-Meteo value for the third hour"
@@ -61,32 +66,50 @@ def test_metres_are_capped_and_missing_is_zero():
     assert dv._to_metres(np.array([0.3, 80.0, 1e6, np.nan])).tolist() == [1, 80, dv.CAP_M, 0]
 
 
-def test_newest_complete_runs_and_only_the_hours_needed(monkeypatch):
-    asked = []
-    complete = {"ICON-D2": T0 - timedelta(hours=3), "ICON-EU": T0 - timedelta(hours=6)}
+def test_the_new_folder_layout():
+    assert dv.url("VIS", T0, 27) == ("https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-12-03T16:00/s/PT027H00M.grib2")
 
+
+def _dwd(complete: datetime, asked: list):
     def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        model = "ICON-D2" if "icon-d2" in url else "ICON-EU"
-        stamp = url.split("_single-level_")[1][:10]
-        run_time = datetime.strptime(stamp, "%Y%m%d%H").replace(tzinfo=timezone.utc)
+        path = request.url.path
+        var = path.split("/p/")[1].split("/")[0]
+        run_time = datetime.strptime(path.split("/r/")[1][:13], "%Y-%m-%dT%H").replace(tzinfo=timezone.utc)
+        step = int(path.split("/s/PT")[1][:3])
         if request.method == "HEAD":
-            return httpx.Response(200 if run_time <= complete[model] else 404)
-        asked.append((model, int(url.split("_single-level_")[1][11:14])))
-        return httpx.Response(200, content=model.encode())
+            return httpx.Response(200 if run_time <= complete else 404)
+        asked.append((var, run_time, step))
+        return httpx.Response(200, content=var.encode())
 
-    def decode(data):
-        size = (10, 10)
-        return dv.icon_d2_maps.Grid(47.0, 10.0, 0.02, 0.02, np.full(size, 400.0 if data == b"ICON-D2" else 6000.0))
+    return handler
 
-    monkeypatch.setattr(dv.icon_d2_maps, "_decode", decode)
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        vis = dv.load(T0 + timedelta(minutes=40), 66, client)
-    assert [r.run for r in vis.runs] == [complete["ICON-D2"], complete["ICON-EU"]]
-    d2_steps = sorted(s for m, s in asked if m == "ICON-D2")
-    eu_steps = sorted(s for m, s in asked if m == "ICON-EU")
-    assert d2_steps == list(range(49))
-    # ICON-EU from the hour after ICON-D2's last (03 UTC + 48 h = 51 h after the 00 UTC run) to 66 h from now.
-    assert eu_steps[0] == 52 and eu_steps[-1] == 73
+
+def _decode(monkeypatch, g):
+    values = {b"CLAT": g.lat, b"CLON": g.lon, b"VIS": np.full(g.lat.size, 400.0)}
+    monkeypatch.setattr(dv, "_values", lambda data: values[data].copy())
+
+
+def test_newest_complete_run_and_only_the_hours_needed(monkeypatch):
+    asked: list = []
+    g = grid()
+    _decode(monkeypatch, g)
+    complete = T0 - timedelta(hours=1)  # the 16 UTC run is not finished at 16:20
+    with httpx.Client(transport=httpx.MockTransport(_dwd(complete, asked))) as client:
+        assert dv.newest_run(client, T0 + timedelta(minutes=20)) == complete
+        vis = dv.load(T0 + timedelta(minutes=20), 66, client)
+    assert [r.run for r in vis.runs] == [complete]
+    vis_steps = sorted(s for v, _, s in asked if v == "VIS")
+    assert vis_steps == list(range(1, dv.HOURS + 1)), "from this hour (16 UTC = step 1) to the run's last"
+    assert {v for v, _, _ in asked} == {"VIS", "CLAT", "CLON"}
     assert vis.at(47.05, 10.05, T0) == 400
-    assert vis.at(47.05, 10.05, T0 + timedelta(hours=60)) == 6000
+    assert vis.at(47.05, 10.05, complete + timedelta(hours=dv.HOURS + 1)) is None
+
+
+def test_an_old_run_is_not_used(monkeypatch):
+    asked: list = []
+    _decode(monkeypatch, grid())
+    frozen = T0 - dv.MAX_AGE - timedelta(hours=1)
+    with httpx.Client(transport=httpx.MockTransport(_dwd(frozen, asked))) as client:
+        vis = dv.load(T0, 66, client)
+    assert vis.runs == [] and vis.describe() == "none"
+    assert asked == [], "nothing downloaded"

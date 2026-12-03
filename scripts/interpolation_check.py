@@ -260,6 +260,7 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
     import httpx
     import numpy as np
     from rowfrog.sources import icon_d2_maps as d2
+    from rowfrog.sources import icon_native
 
     setups = {}
     for lake_id in lakes:
@@ -268,7 +269,7 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
             setups[lake_id] = (s, all_weights(s[2], s[1]))
             print(f"{lake_id}: {len(s[1])} squares, {len(s[2])} forecast points", file=sys.stderr)
 
-    def at(grid, lon, lat):  # bilinear on the model's regular grid
+    def at(grid, lon, lat):  # bilinear on the regular grid made from the model's cells
         g = grid
         fx = (lon - g.lon0) / g.dlon
         fy = (lat - g.lat0) / g.dlat
@@ -281,17 +282,42 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
         g = grid
         return float(g.values[round((lat - g.lat0) / g.dlat), round((lon - g.lon0) / g.dlon)])
 
+    @dataclasses.dataclass
+    class Regular:  # the native values sampled onto a fine regular grid around the lakes (DWD's files since 3 Dec 2026)
+        lat0: float
+        lon0: float
+        dlat: float
+        dlon: float
+        values: np.ndarray
+
+    points = [p for (grid, _, _), _ in setups.values() for p in list(grid.points) + list(grid.samples)]
+    lon0, lat0 = min(p[0] for p in points) - 0.05, min(p[1] for p in points) - 0.05
+    lon1, lat1 = max(p[0] for p in points) + 0.05, max(p[1] for p in points) + 0.05
+    step_deg = 0.005
+    lats = lat0 + step_deg * np.arange(int((lat1 - lat0) / step_deg) + 2)
+    lons = lon0 + step_deg * np.arange(int((lon1 - lon0) / step_deg) + 2)
+
     results = {k: {m: [] for m in METHODS} for k in ("wind", "gust", "vis")}
     with httpx.Client(timeout=60, follow_redirects=True) as client:
         run = d2.latest_run(client, datetime.now(timezone.utc))
         print(f"ICON-D2 run {run:%Y-%m-%d %H} UTC", file=sys.stderr)
+        native = icon_native.Grid(*(icon_native.values(d2._fetch(client, icon_native.url(d2.MODEL, v, run, 0)))
+                                    for v in ("CLAT", "CLON")))
+        cells = native.nearest_many(lats[:, None], lons[None, :])
+
+        def regular(values):
+            return Regular(lat0, lon0, step_deg, step_deg, np.where(cells >= 0, values[np.maximum(cells, 0)], np.nan))
+
         for step in steps:
             fields = {}
             for var in ("u_10m", "v_10m", "vmax_10m", "vis"):
-                fields[var] = d2._decode(d2._fetch(client, d2._url(run, var, step)))
+                if var == "vis" and step > d2.VIS_HOURS:
+                    continue  # only ICON-D2-RUC has visibility, to 27 hours
+                fields[var] = regular(icon_native.values(d2._fetch(client, d2._url(run, var, step))))
             wind_grid = dataclasses.replace(fields["u_10m"], values=np.hypot(fields["u_10m"].values, fields["v_10m"].values))
+            kinds = [("wind", wind_grid), ("gust", fields["vmax_10m"])] + ([("vis", fields["vis"])] if "vis" in fields else [])
             for lake_id, ((grid, sq, pts), weights) in setups.items():
-                for kind, g in (("wind", wind_grid), ("gust", fields["vmax_10m"]), ("vis", fields["vis"])):
+                for kind, g in kinds:
                     truth = [at(g, lon, lat) for lon, lat in grid.points]
                     inputs = [nearest_node(g, lon, lat) for lon, lat in grid.samples]
                     if kind == "vis":
