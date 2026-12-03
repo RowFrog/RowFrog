@@ -436,7 +436,9 @@ def test_a_try_that_a_retry_fixes_counts_as_retried(fake_net, tmp_path, monkeypa
     dwd = read(status)["sources"]["dwd"]
     assert (dwd["tries"], dwd["failed"], dwd["retried"]) == (4, 0, 2)
     assert dwd["last_ok"] == dwd["last_try"] and dwd["last_fail"] is None and dwd["reason"] == ""
-    assert "17:00" not in status.read_text()  # the request names stay in memory
+    # The request names stay in memory. (Not just "17:00": the file's own times are now, and
+    # this test failed when it ran at 17:00 UTC.)
+    assert "2026-11-28T17" not in status.read_text() and "TIME=" not in status.read_text()
 
 
 def test_a_request_that_stays_failed_still_counts(fake_net, tmp_path, monkeypatch):
