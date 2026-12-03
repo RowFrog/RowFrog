@@ -1,8 +1,8 @@
 """The weather maps end to end: DWD's ICON-D2 files (saved replies made with
-eccodes, served by a fake DWD) read, cut into tiles and written as the app
-reads them."""
+eccodes, served by a fake DWD in DWD's new folder layout) read, cut into tiles
+and written as the app reads them. The fake model's cells lie on a lattice; the
+code only reads their values and the CLAT/CLON centres, as on the native grid."""
 
-import bz2
 import json
 import zlib
 from datetime import datetime, timezone
@@ -16,34 +16,36 @@ eccodes = pytest.importorskip("eccodes")
 from rowfrog.sources import icon_d2_maps as maps  # noqa: E402
 
 CLUB = (47.9, 11.3)  # Starnberger See
-# A 0.1° grid from 8 to 15 °E and 45 to 55 °N, north row first as DWD sends it.
-NI, NJ = 71, 101
+# Cells every 0.05° from 8 to 15 °E and 45 to 55 °N, north row first.
+NI, NJ = 141, 201
 MISSING = 9999.0
 
 
-def grib(value: float, missing_corner: bool = False) -> bytes:
+def grib(value, missing_corner: bool = False) -> bytes:
     gid = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
     try:
         for key, v in [("Ni", NI), ("Nj", NJ), ("latitudeOfFirstGridPointInDegrees", 55.0),
                        ("latitudeOfLastGridPointInDegrees", 45.0), ("longitudeOfFirstGridPointInDegrees", 8.0),
-                       ("longitudeOfLastGridPointInDegrees", 15.0), ("iDirectionIncrementInDegrees", 0.1),
-                       ("jDirectionIncrementInDegrees", 0.1)]:
+                       ("longitudeOfLastGridPointInDegrees", 15.0), ("iDirectionIncrementInDegrees", 0.05),
+                       ("jDirectionIncrementInDegrees", 0.05)]:
             eccodes.codes_set(gid, key, v)
         eccodes.codes_set(gid, "bitmapPresent", 1)
         eccodes.codes_set(gid, "missingValue", MISSING)
-        values = np.full(NI * NJ, value)
+        values = np.full(NI * NJ, value) if np.isscalar(value) else value
         if missing_corner:
             values[0] = MISSING  # the north-west corner
         eccodes.codes_set_values(gid, values)
-        return bz2.compress(eccodes.codes_get_message(gid))
+        return eccodes.codes_get_message(gid)
     finally:
         eccodes.codes_release(gid)
 
 
+LATS, LONS = np.meshgrid(55.0 - 0.05 * np.arange(NJ), 8.0 + 0.05 * np.arange(NI), indexing="ij")
+
 # Each variable's value: 16 °C, wind from the north-east at 5 m/s, gusts 8 m/s,
 # 80 % humidity, 1013 hPa, 30 km visibility and 0.5 mm of rain an hour.
-VALUES = {"t_2m": 289.15, "u_10m": -3.0, "v_10m": -4.0, "vmax_10m": 8.0, "relhum_2m": 80.0,
-          "pmsl": 101_300.0, "vis": 30_000.0}
+VALUES = {"T_2M": 289.15, "U_10M": -3.0, "V_10M": -4.0, "VMAX_10M": 8.0, "RELHUM_2M": 80.0,
+          "PMSL": 101_300.0, "VIS": 30_000.0}
 
 
 @pytest.fixture
@@ -54,16 +56,21 @@ def dwd(monkeypatch):
 
     def answer(request: httpx.Request) -> httpx.Response:
         asked.append((request.method, request.url.path))
-        name = request.url.path.rsplit("/", 1)[-1]
-        parts = name.split("_")
-        stamp, step, var = parts[4], int(parts[5]), request.url.path.split("/")[-2]
-        if stamp.endswith("12"):
+        path = request.url.path
+        model, var = path.split("/m/")[1].split("/")[0], path.split("/p/")[1].split("/")[0]
+        stamp, step = path.split("/r/")[1][:13], int(path.split("/s/PT")[1][:3])
+        if stamp.endswith("T12"):
             return httpx.Response(404)
+        if (var == "VIS") != (model == "icon-d2-ruc"):
+            return httpx.Response(404)  # ICON-D2 has no visibility in the new folders
         if request.method == "HEAD":
             return httpx.Response(200)
         if (var, step) not in cache:
-            value = step * 0.5 if var == "tot_prec" else VALUES[var]
-            cache[(var, step)] = grib(value, missing_corner=var == "t_2m")
+            if var in ("CLAT", "CLON"):
+                value = (LATS if var == "CLAT" else LONS).ravel().copy()
+            else:
+                value = step * 0.5 if var == "TOT_PREC" else VALUES[var]
+            cache[(var, step)] = grib(value, missing_corner=var == "T_2M")
         return httpx.Response(200, content=cache[(var, step)])
 
     real = httpx.Client
@@ -81,10 +88,12 @@ def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd):
     run = maps.build(tmp_path, [CLUB], now)
     assert run == datetime(2026, 11, 3, 9, tzinfo=timezone.utc)
     # The 12 UTC run was asked for and passed over; every value of every step came from the 09 UTC run.
-    assert any("2026110312" in path for _, path in dwd)
+    assert any("2026-11-03T12" in path for _, path in dwd)
     gets = [path for method, path in dwd if method == "GET"]
-    assert len(gets) == len(maps.SOURCES) * len(maps.STEPS)
-    assert all("2026110309" in path for path in gets)
+    vis_steps = [s for s in maps.STEPS if s <= maps.VIS_HOURS]
+    assert len(gets) == (len(maps.SOURCES) - 1) * len(maps.STEPS) + len(vis_steps) + 2, "values, visibility, CLAT/CLON"
+    assert all("2026-11-03T09" in path for path in gets)
+    assert all("/icon-d2-ruc/" in path for path in gets if "/VIS/" in path)
 
     index = json.loads((tmp_path / "maps" / "index").read_text())
     assert index["run"] == "2026-11-03T09:00:00Z"
@@ -155,10 +164,16 @@ def test_nothing_is_written_when_no_newer_run_is_there(tmp_path, dwd):
 
 def test_a_url_names_the_run_step_and_value():
     run = datetime(2026, 11, 3, 9, tzinfo=timezone.utc)
-    assert maps._url(run, "t_2m", 7) == (
-        "https://opendata.dwd.de/weather/nwp/icon-d2/grib/09/t_2m/"
-        "icon-d2_germany_regular-lat-lon_single-level_2026110309_007_2d_t_2m.grib2.bz2"
-    )
+    assert maps._url(run, "t_2m", 7) == "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/T_2M/r/2026-11-03T09:00/s/PT007H00M.grib2"
+    assert maps._url(run, "vis", 7) == "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-11-03T09:00/s/PT007H00M.grib2"
+
+
+def test_visibility_ends_with_icon_d2_rucs_last_hour(tmp_path, dwd):
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    data = layers(tmp_path / "maps" / maps.tile_for(*CLUB).id / "visibility", "visibility")
+    row, col = maps.ROWS // 2, maps.COLS // 2
+    for n, step in enumerate(maps.STEPS):
+        assert (data[n, row, col] == maps.MISSING) == (step > maps.VIS_HOURS), step
 
 
 def test_a_download_is_tried_three_times():
