@@ -11,6 +11,9 @@ on:
   pull_request:
     paths:
       - web/**
+      # The Costs page's browser test (web/tests/browser/costs.test.mjs) runs the usage Worker.
+      - cloudflare/usage/**
+      - cloudflare/tests/fakes.mjs
       - testdata/**
       - scripts/build_web.py
       - ios/RowFrog/Assets.xcassets/AppIcon.appiconset/light.png

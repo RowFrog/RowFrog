@@ -19,7 +19,12 @@ final class DataSaver {
     /// Screenshot hook: `-RWSaveData YES` acts as if Low Data Mode were on.
     private let forced = UserDefaults.standard.bool(forKey: DefaultsKey.saveData)
 
-    var saving: Bool { lowDataModeOn || (mobile && AppSettings.shared.saveMobileData) }
+    var saving: Bool { Self.saves(lowDataMode: lowDataModeOn, mobile: mobile, saveMobileData: AppSettings.shared.saveMobileData) }
+
+    /// The rule: always in Low Data Mode; on mobile data (or a hotspot) only with "Save mobile data" on.
+    nonisolated static func saves(lowDataMode: Bool, mobile: Bool, saveMobileData: Bool) -> Bool {
+        lowDataMode || (mobile && saveMobileData)
+    }
     /// Low Data Mode, or the screenshot hook standing in for it.
     var lowDataModeOn: Bool { forced || lowDataMode }
 
