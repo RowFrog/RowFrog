@@ -90,10 +90,13 @@ export async function renderAddPlace(root, startName = "") {
   // Starts at the home base, else over the Alps' northern lakes.
   let point = store.clubs[0]?.launchPoint ?? { lat: 47.9, lon: 11.3 };
   let water = null;
+  const box = $("#place-map");
   const lakes = await loadCatalog().catch(() => null);
   const L = await loadLeaflet();
-  if (!$("#place-map")) return;
-  const map = L.map("place-map", { zoomControl: true }).setView([point.lat, point.lon], 15);
+  // Drawn again while the catalog or the map library loaded (the page routes twice as it opens):
+  // the newer drawing builds the map, else Leaflet stops on "Map container is already initialized".
+  if (!box.isConnected) return;
+  const map = L.map(box, { zoomControl: true }).setView([point.lat, point.lon], 15);
   // Satellite pictures first, then the last choice, with the globe button to switch (RWAddPlaceImagery, app #416).
   baseMap(L, map, { storeKey: "rf.addPlaceImagery", start: true, small: true });
   // Once the map stops: the nearest water is looked up among every lake.

@@ -57,3 +57,32 @@ def test_xccov_lists_targets_then_the_files_tested_least(tmp_path):
     assert round(total) == 67  # 200 of 300 lines; the test bundle does not count
     assert rows == [("RowFrog.app", 50.0), ("RowFrogWidgetExtension.appex", 100.0),
                     ("RowFrog.app: ConditionsCard.swift", 10.0), ("RowFrog.app: ColdStart.swift", 90.0)]
+
+
+def test_v8_counts_a_line_run_by_the_node_or_the_browser_tests(tmp_path):
+    app = tmp_path / "web" / "public" / "app"
+    app.mkdir(parents=True)
+    source = "// A comment\nexport function a() {\n  return 1;\n}\n\nexport function b() {\n  return 2;\n}\n"
+    (app / "x.js").write_text(source)
+    (app / "never.js").write_text("export const c = 3;\n")
+    (app / "vendor").mkdir()
+    (app / "vendor" / "lib.js").write_text("var v = 1;\n")
+    a, b = source.index("export function a"), source.index("export function b")
+    whole = {"startOffset": 0, "endOffset": len(source), "count": 1}
+    # The node tests load the file and call a(); the browser calls b(); a function not called is a range of count 0.
+    node, browser = tmp_path / "v8-unit", tmp_path / "v8-browser"
+    node.mkdir()
+    browser.mkdir()
+    (node / "1.json").write_text(json.dumps({"result": [{"url": (app / "x.js").as_uri(), "functions": [
+        {"ranges": [whole]}, {"ranges": [{"startOffset": b, "endOffset": len(source) - 1, "count": 0}]}]}]}))
+    (browser / "1.json").write_text(json.dumps([
+        {"url": "http://127.0.0.1:8765/app/x.js", "functions": [
+            {"ranges": [whole]}, {"ranges": [{"startOffset": a, "endOffset": b - 2, "count": 0}]}]},
+        {"url": "http://127.0.0.1:8765/app/vendor/lib.js", "functions": [{"ranges": [{"startOffset": 0, "endOffset": 10, "count": 1}]}]},
+    ]))
+    lines = coverage_summary.v8_lines(source, [(0, len(source), 1), (b, len(source) - 1, 0)])
+    assert lines == {2: True, 3: True, 4: True, 6: False, 7: False, 8: False}, "comments and blank lines do not count"
+    total, rows = coverage_summary.v8_report(f"{node},{browser}", str(tmp_path / "web" / "public"))
+    # x.js: all 6 code lines ran in one run or the other; never.js: its one line ran nowhere; vendor is left out.
+    assert round(total) == round(100 * 6 / 7)
+    assert rows == []  # both files are under 20 lines

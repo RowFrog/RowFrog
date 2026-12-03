@@ -31,3 +31,6 @@ ios/BuildNumber.local.xcconfig
 
 # Generated from backend/uv.lock by scripts/export_pins.sh (CI writes it at run time).
 backend/requirements-publish.txt
+# Raw V8 coverage of the website tests (website.yml)
+v8-unit/
+v8-browser/

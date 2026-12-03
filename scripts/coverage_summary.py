@@ -4,11 +4,16 @@
   python scripts/coverage_summary.py pytest coverage.json "Scripts" ../scripts/
   python scripts/coverage_summary.py node node-test.log "Cloudflare Workers"
   python scripts/coverage_summary.py xccov xccov.json "iOS app (unit tests)"
+  python scripts/coverage_summary.py v8 node-v8,browser-v8 "Website" web/public
 
 pytest: the JSON from pytest-cov (--cov-report=json). node: the output of
 `node --test --experimental-test-coverage`. xccov: `xcrun xccov view --report
 --json` (with --only-targets the targets only; without, also the files tested
-least). For pytest an optional fourth argument keeps only the files inside that
+least). v8: folders of raw V8 coverage, comma-separated: NODE_V8_COVERAGE's files
+and the browser tests' (RW_BROWSER_COVERAGE, web/tests/browser/launch.mjs); a line
+counts when any run ran it, and the fourth argument is the folder the browser's
+URLs point to. Its JavaScript files and the other files run from its parent folder
+count (not tests, dist or vendor), a file no run loaded with 0 %. For pytest an optional fourth argument keeps only the files inside that
 folder, seen from where the script runs (one JSON for the package and the
 scripts folder, each with its own total). Prints the total and the files tested least, so a gap
 shows without opening the logs. Information only: it never fails the job.
@@ -79,11 +84,77 @@ def xccov_report(path):
     return (100 * covered / lines if lines else None), rows + files[:LOWEST]
 
 
+SKIP = ("/tests/", "/dist/", "/vendor/", "/node_modules/")
+
+
+def v8_lines(source, ranges):
+    """{line number: ran} for the lines with code; a line ran when its first character's innermost range did."""
+    count = [0] * len(source)
+    # Outer ranges first, so the inner ones (blocks, functions inside functions) write over them.
+    for start, end, n in sorted(ranges, key=lambda r: (r[0], -r[1])):
+        count[start:end] = [n] * (min(end, len(source)) - start)
+    lines, offset = {}, 0
+    for number, line in enumerate(source.splitlines(keepends=True), 1):
+        code = line.strip()
+        if code and not code.startswith(("//", "/*", "*")):
+            lines[number] = count[offset + len(line) - len(line.lstrip())] > 0
+        offset += len(line)
+    return lines
+
+
+def v8_report(folders, served):
+    from urllib.parse import unquote, urlparse
+
+    served = os.path.abspath(served)
+    root = os.path.dirname(served)
+    ranges = {}
+    for folder in folders.split(","):
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".json"):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                data = json.load(f)
+            for script in data.get("result", []) if isinstance(data, dict) else data:
+                url = urlparse(script["url"])
+                if url.scheme == "file":
+                    path = unquote(url.path)
+                elif url.scheme in ("http", "https"):
+                    path = os.path.join(served, unquote(url.path).lstrip("/"))
+                else:
+                    continue
+                path = os.path.abspath(path)
+                if not path.endswith((".js", ".mjs")) or not path.startswith(root + os.sep) or any(s in path for s in SKIP):
+                    continue
+                ranges.setdefault(path, []).append(
+                    [(r["startOffset"], r["endOffset"], r["count"]) for f in script["functions"] for r in f["ranges"]])
+    for here, dirs, names in os.walk(served):
+        for name in names:
+            path = os.path.join(here, name)
+            if name.endswith(".js") and not any(s in path + "/" for s in SKIP):
+                ranges.setdefault(path, [])
+    files, lines, ran = [], 0, 0
+    for path, runs in ranges.items():
+        if not os.path.exists(path):
+            continue  # made by the build (web/dist only)
+        with open(path, encoding="utf-8") as f:
+            source = f.read()
+        merged = dict.fromkeys(v8_lines(source, []), False)
+        for run in runs:
+            for number, hit in v8_lines(source, run).items():
+                merged[number] = merged.get(number, False) or hit
+        if not merged:
+            continue
+        lines, ran = lines + len(merged), ran + sum(merged.values())
+        if len(merged) >= 20:
+            files.append((os.path.relpath(path, os.path.dirname(root)), 100 * sum(merged.values()) / len(merged)))
+    return (100 * ran / lines if lines else None), sorted(files, key=lambda r: r[1])[:LOWEST]
+
+
 def main():
     kind, path, title = sys.argv[1:4]
     extra = sys.argv[4:5]
     try:
-        total, rows = {"pytest": pytest_report, "node": node_report, "xccov": xccov_report}[kind](path, *extra)
+        total, rows = {"pytest": pytest_report, "node": node_report, "xccov": xccov_report, "v8": v8_report}[kind](path, *extra)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"### Test coverage: {title}\n\nNo coverage numbers ({error}).\n")
         return
