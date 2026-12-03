@@ -7,8 +7,10 @@ import XCTest
 /// plan row 19). The website's pacing has the same rules (web/tests/tippacing.test.mjs).
 @MainActor
 final class TipPacingTests: XCTestCase {
-    private let keys = [TipPacing.tourDayKey, TipPacing.offKey, DefaultsKey.clubTip, DefaultsKey.placeTip, DefaultsKey.riverTip,
-                        DefaultsKey.nearbyTip, DefaultsKey.showTips, DefaultsKey.laterTips]
+    private let keys = [
+        TipPacing.tourDayKey, TipPacing.offKey, DefaultsKey.clubTip, DefaultsKey.placeTip, DefaultsKey.riverTip,
+        DefaultsKey.nearbyTip, DefaultsKey.showTips, DefaultsKey.laterTips,
+    ]
     private var kept: [String: Any] = [:]
 
     override func setUp() {
