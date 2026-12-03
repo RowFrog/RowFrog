@@ -519,10 +519,25 @@ def _rain_to_hour_start(value):
     return value
 
 
+def _without_visibility(hourly: list[str]) -> list[str]:
+    """icon_seamless has had no visibility of its own since 30 Nov 2026; it comes from DWD (dwd_visibility)."""
+    return [v for v in hourly if v != "visibility"]
+
+
+def _dwd_visibility(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
+    try:
+        from rowfrog.sources import dwd_visibility  # needs numpy and eccodes, like the maps
+    except ImportError as e:
+        print(f"  visibility from DWD: not installed ({e})")
+        return forecasts
+    return dwd_visibility.fill(points, forecasts, dwd_visibility.get(datetime.now(timezone.utc), FETCH_HOURS))
+
+
 async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tuple[list[list | None], list[str]]:
-    """Forecasts for `points` in batches of BATCH; None where a batch failed."""
+    """Forecasts for `points` in batches of BATCH, visibility from DWD; None where a batch failed."""
     out: list[list | None] = []
     problems = []
+    hourly = _without_visibility(hourly)
     async with httpx.AsyncClient() as client:
         for start in range(0, len(points), BATCH):
             batch = points[start : start + BATCH]
@@ -536,7 +551,7 @@ async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tupl
                     detail = e.response.text[:200] if isinstance(e, httpx.HTTPStatusError) else ""
                     problems.append(f"batch {start // BATCH + 1} attempt {attempt + 1}: {e!r} {detail}")
             out += forecasts if forecasts else [None] * len(batch)
-    return out, problems
+    return _dwd_visibility(points, out), problems
 
 
 def count_sleet(clubs: list[locations.Club], hours: int) -> None:
@@ -698,12 +713,13 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                 hourly = open_meteo.HOURLY + sleet.HOURLY if cold else open_meteo.HOURLY
                 if cold:
                     count_sleet([club], open_meteo.OUTLOOK_HOURS + open_meteo.OUTLOOK_PAST_HOURS)
+                point = (club.launch_point.lat, club.launch_point.lon)
                 try:
-                    hours = await open_meteo.fetch_outlook(client, club.launch_point.lat, club.launch_point.lon, hourly)
+                    hours = await open_meteo.fetch_outlook(client, *point, _without_visibility(hourly))
                 except (httpx.HTTPError, ValueError, KeyError) as e:
                     print(f"  outlook {club.id}: {e!r}")
                     continue
-                state.outlooks[club.id] = (now, hours)
+                state.outlooks[club.id] = (now, _dwd_visibility([point], [hours])[0])
 
     stale = [c for c in clubs if c.id in used and due(state.outlooks.get(c.id, (None,))[0], now, OUTLOOK_HOURS)]
     with call_log.part(True):
