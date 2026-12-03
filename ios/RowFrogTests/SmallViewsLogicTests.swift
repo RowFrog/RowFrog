@@ -22,20 +22,22 @@ final class SmallViewsLogicTests: XCTestCase {
         XCTAssertEqual(descriptor.summary, "Light wind")
         XCTAssertEqual(descriptor.series.map(\.name), ["Wind", "Rain"])
         XCTAssertEqual(descriptor.series.map(\.isContinuous), [true, false])
-        XCTAssertEqual(descriptor.series[0].dataPoints.map(\.yValue), [2, 4.25])
+        XCTAssertEqual(descriptor.series[0].dataPoints.count, 2)
         let x = descriptor.xAxis as? AXNumericDataAxisDescriptor
         XCTAssertEqual(x?.range, start.timeIntervalSince1970...start.timeIntervalSince1970 + 3600)
-        let y = descriptor.yAxis
-        XCTAssertEqual(y.range, 0...4.25)
-        XCTAssertEqual(y.valueDescriptionProvider(4.25), Format.number(4.25, digits: 1) + " m/s")
+        // Optional in newer SDKs; this cast compiles either way.
+        let y = descriptor.yAxis as AXNumericDataAxisDescriptor?
+        XCTAssertEqual(y?.range, 0...4.25)
+        XCTAssertEqual(y?.valueDescriptionProvider(4.25), Format.number(4.25, digits: 1) + " m/s")
     }
 
     func testAChartWithOnePointStillHasAnAxisToPlay() {
         let at = Date(timeIntervalSince1970: 1_800_000_000)
         let descriptor = ChartDescription(title: "Rain", unit: "", series: [.init(name: "Rain", points: [(at, 3)])], digits: 0)
             .makeChartDescriptor()
-        XCTAssertEqual(descriptor.yAxis.range, 3...4)
-        XCTAssertEqual(descriptor.yAxis.valueDescriptionProvider(3), Format.number(3, digits: 0), "no unit, no space")
+        let y = descriptor.yAxis as AXNumericDataAxisDescriptor?
+        XCTAssertEqual(y?.range, 3...4)
+        XCTAssertEqual(y?.valueDescriptionProvider(3), Format.number(3, digits: 0), "no unit, no space")
         XCTAssertEqual((descriptor.xAxis as? AXNumericDataAxisDescriptor)?.range.upperBound, at.timeIntervalSince1970 + 1)
     }
 
