@@ -10,7 +10,7 @@ import {
   CONDITION_ICONS, forecasts, conditionIcon, boatControl, loadCatalog, rain, wavesNumber, distanceNumber, unitSymbol, markIcon,
 } from "./shared.js";
 import { riverSpeed } from "./river.js";
-import { compass, matchesStandard, coldWaterKit, reasonCondition, key, sunDaysOf } from "./logic.js";
+import { compass, matchesStandard, coldWaterKit, reasonCondition, key, sunDaysOf, dataTime } from "./logic.js";
 import {
   decodeView, hourIndex, viewStale, applyLakeLimits, stripes, stripesFall, coldShore, shares, zoneTitle, headline, windSummary, maxWave,
   waterKind, WATER_TEXTS, sectionEndTitle, openBounds,
@@ -599,7 +599,7 @@ export async function fillLakeCard(box, lakeId, clubId, waterC) {
       <div class="lake-summary">
         <small class="sub">${h(t("Now"))}</small>
         <strong class="headline">${h(headlineText(view, hour))}</strong>
-        ${stale ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(view.generatedAt)))}</p>` : ""}
+        ${stale ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(view))))}</p>` : ""}
         ${lakeWideBanner(hour.lakeWide, view)}
         ${mapBoatNote()}
         ${zones}
@@ -1260,7 +1260,7 @@ function viewingPanel(hour) {
       <p class="small sub">${h(t("Tap the water to see the conditions there."))}</p>`;
   }
   return `<p class="panel-head"><strong>${h(dayTime(hour.time))}</strong>${view.sample ? `<span class="small orange strong">${icon("triangle-alert")} ${h(t("Sample wind"))}</span>` : ""}${routeButton()}</p>
-    ${stale ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(view.generatedAt)))}</p>` : ""}
+    ${stale ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(view))))}</p>` : ""}
     ${lakeWideBanner(hour.lakeWide, view)}
     ${kitBadge(view)}
     ${details}
@@ -1282,7 +1282,7 @@ function collapsedViewing(hour, stale) {
     line = `<p class="one-line strong">${h(headlineText(view, hour))}</p>`;
   }
   return `<p class="panel-head"><strong>${h(dayTime(hour.time))}</strong>${view.sample ? `<span class="small orange strong">${icon("triangle-alert")} ${h(t("Sample wind"))}</span>` : ""}${routeButton()}</p>
-    ${stale ? `<p class="small orange strong one-line">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(view.generatedAt)))}</p>` : ""}
+    ${stale ? `<p class="small orange strong one-line">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(view))))}</p>` : ""}
     ${lakeWideBanner(hour.lakeWide, view, true)}
     ${kitBadge(view)}
     ${line}
@@ -1312,7 +1312,7 @@ function planningPanel(hour) {
       ${plan.currentMs >= 0.05 ? `<p class="small sub">${conditionIcon("current")} ${h(t("Times count with the current of ≈ %@: faster downstream, slower upstream.", riverSpeed(plan.currentMs)))}</p>` : ""}
       ${plan.noHeadway ? `<p class="small orange">${icon("triangle-alert")} ${h(t("Against this current your boat hardly makes headway on part of the route."))}</p>` : ""}
       ${plan.beyondForecast ? `<p class="small orange">${icon("clock-alert")} ${h(t("The forecast ends before you are back."))}</p>` : ""}
-      ${viewStale(view) ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(view.generatedAt)))}</p>` : ""}
+      ${viewStale(view) ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(view))))}</p>` : ""}
       ${adviceOnly()}
       ${page.followBoat ? "" : tip("boatTime")}
       <p class="boat-follow"><label class="tick inline"><input type="checkbox" id="follow" ${page.followBoat ? "checked" : ""}> ${icon("rower")} ${h(t("Lake at the boat's time"))}</label>

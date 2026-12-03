@@ -87,7 +87,7 @@ extension RowingSnapshot {
     /// The short line under the light: "Until 16:00", "Better from 14:00", or the reason.
     var shortWhy: String {
         guard let hour = current else { return "" }
-        if isStale, let forecast { return tr("As of %@", Format.dayTime(forecast.generatedAt)) }
+        if isStale, let forecast { return tr("As of %@", Format.dayTime(forecast.dataTime)) }
         if let until = goodUntil { return tr("Until %@", Format.time(until)) }
         if let better = betterFrom { return tr("Better from %@", Format.time(better)) }
         return detailLine(hour)

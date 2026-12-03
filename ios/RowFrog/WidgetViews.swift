@@ -163,7 +163,7 @@ extension RowingSnapshot {
     /// forecast says how old it is instead.
     func detailLine(_ hour: ForecastHour) -> String {
         if isStale, let forecast {
-            return tr("As of %@", Format.dayTime(forecast.generatedAt))
+            return tr("As of %@", Format.dayTime(forecast.dataTime))
         }
         if let reason = hour.reasons.filter({ $0.light == hour.light }).first, hour.light != .green {
             return reason.label

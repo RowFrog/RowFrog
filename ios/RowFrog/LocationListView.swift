@@ -322,7 +322,7 @@ private struct LocationSummaryRow: View {
                     if let now {
                         Text(now.light.title(stale: stale)).font(.subheadline.weight(.semibold))
                         if let forecast, stale {
-                            Label(tr("As of %@", Format.dayTime(forecast.generatedAt)), systemImage: "clock.badge.exclamationmark")
+                            Label(tr("As of %@", Format.dayTime(forecast.dataTime)), systemImage: "clock.badge.exclamationmark")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.orange)
                         }

@@ -54,7 +54,7 @@ struct RouteSummary: View {
             }
             if view.isStale {
                 Label(
-                    tr("Forecast out of date: from %@. Check the conditions yourself.", Format.dayTime(view.generatedAt)),
+                    tr("Forecast out of date: from %@. Check the conditions yourself.", Format.dayTime(view.dataTime)),
                     systemImage: "clock.badge.exclamationmark"
                 )
                 .font(.caption.weight(.semibold))

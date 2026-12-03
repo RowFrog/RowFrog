@@ -98,6 +98,25 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertTrue(forecast.isStale(at: ten.addingTimeInterval(3600)))
     }
 
+    /// 30 Nov to 2 Dec 2026: the file was written every 30 minutes, its weather was two days old.
+    func testNewFileWithOldWeatherIsOutOfDate() throws {
+        let json = """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-12-02T14:00:00+00:00", "weatherAt": "2026-11-30T16:30:00+00:00",
+             "attribution": [], "hours": [],
+             "weatherRun": {"model": "ICON-D2", "started": "2026-11-30T15:00:00+00:00", "available": "2026-11-30T16:26:25+00:00"}}
+            """
+        let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
+        let now = ISO8601DateFormatter().date(from: "2026-12-02T14:05:00Z")!
+        XCTAssertTrue(forecast.isStale(at: now))
+        XCTAssertEqual(forecast.dataTime, ISO8601DateFormatter().date(from: "2026-11-30T16:30:00Z")!)
+        // Weather from the last model run, 3 hours old, in a new file: current.
+        let fresh = """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-12-02T14:00:00+00:00", "weatherAt": "2026-12-02T11:00:00+00:00",
+             "attribution": [], "hours": []}
+            """
+        XCTAssertFalse(try APIClient.decoder.decode(ClubForecast.self, from: Data(fresh.utf8)).isStale(at: now))
+    }
+
     func testDecodesIceEstimate() throws {
         let json = """
             {"clubId": "x", "lakeId": "y", "generatedAt": "2027-01-20T11:20:00+00:00", "attribution": [], "hours": [],

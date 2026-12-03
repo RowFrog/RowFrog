@@ -22,7 +22,7 @@ import {
   lightFor, reasonCondition, feelsLikeNote, pressureChange, pressureTrend, estimatedWater, iceOff, ICE_TITLES, iceValue, sunState,
   coldWaterKit, place, GROUPS, BOAT_TYPES, BOAT_CLASSES, LIMITS, isGroup, standardLimit, applyLimits, steadierBoat, COLD,
   waterForHour, key, nightParts, nightSummary, sky, hourHalves, sunDaysOf, nearbyCondition, shownReasons, shownWind, shownWaveHeightM, shownVisibilityM,
-  forecastStatus, coarserModel, endsAtSunrise, loadable, shoreLightsState, daylightAt, warningGroups,
+  forecastStatus, coarserModel, endsAtSunrise, loadable, shoreLightsState, daylightAt, warningGroups, dataTime,
 } from "./logic.js";
 import { fillLakeCard, renderLakeMap, renderAllRoutes, openSharedRoutes, forgetView, splitClubPins } from "./lakeview.js";
 import { clubhouseOf, showsOars } from "./lake.js";
@@ -516,7 +516,7 @@ function paintRow(row, raw) {
   row.querySelector(".row-bottom").innerHTML = `
     <div class="row-why">
       <strong>${h(lightTitle(hour.light, stale))}</strong>
-      ${stale ? `<small class="orange">${icon("clock-alert")} ${h(t("As of %@", dayTime(forecast.generatedAt)))}</small>` : ""}
+      ${stale ? `<small class="orange">${icon("clock-alert")} ${h(t("As of %@", dayTime(dataTime(forecast))))}</small>` : ""}
       <small class="why${hour.reasons.length ? "" : " one-line"}">${h(hour.reasons.length ? t("Why: %@", shownReasons(hour).map(reasonLabel).join(", ")) : t("All within the limits"))}</small>
       ${kit ? `<small class="kit-line lead" title="${h(coldWaterText(kit)[1])}">${icon("life-buoy")}<span>${h(coldWaterText(kit)[0])}</span></small>` : ""}
       ${headline ? warningListLine(headline) : ""}
@@ -1402,8 +1402,10 @@ export function updateCyclesBody(forecast, loaded) {
   const run = forecast.weatherRun;
   const rows = UPDATE_CYCLES.map(([symbol, title, source, fetched]) => `<li><span class="tint">${icon(symbol)}</span><span>
     <strong>${h(t(title))}</strong><small>${h(t(source))}</small><small class="sub">${h(t(fetched))}</small></span></li>`).join("");
-  return `<p>${h(run ? t("This forecast: model run %@ UTC (started %@), ready at %@.", runHour(run.started), time(run.started), time(run.available))
-      : t("This forecast was built at %@.", time(forecast.generatedAt)))}</p>
+  // With the day when not today: a run from two days ago must not read like today's.
+  const when = (value) => localDay(value) === localDay(new Date()) ? time(value) : dayTime(value);
+  return `<p>${h(run ? t("This forecast: model run %@ UTC (started %@), ready at %@.", runHour(run.started), when(run.started), when(run.available))
+      : t("This forecast was built at %@.", when(dataTime(forecast))))}</p>
     ${isEarlierCheck(forecast.warnings, forecast)
       ? `<p>${h(t("Water and gauges checked at %@.", time(forecast.generatedAt)))}</p>
     <p>${h(t("Warnings checked at %@: the last check after that did not get through.", time(forecast.warnings.checkedAt)))}</p>`
@@ -1554,11 +1556,11 @@ function forecastLines(club, forecast, status) {
   // Nothing to show yet: the line says what the stand-in cards wait for (decision 0046).
   if (!forecast) return status.name === "loading" ? `<p class="sub small loading-line"><span class="spin">${icon("loader-circle")}</span> ${h(t("Loading the forecast…"))}</p>` : "";
   const outOfDate = status.name === "outOfDate" || status.name === "outOfDateAndUpdateFailed";
-  const old = outOfDate ? `<p class="orange small">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(forecast.generatedAt)))}</p>` : "";
+  const old = outOfDate ? `<p class="orange small">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(forecast))))}</p>` : "";
   switch (status.name) {
     case "updateFailed":
     case "outOfDateAndUpdateFailed":
-      return `${old}<p class="orange small"><button class="link failed" id="failed" data-why="${h(status.failure[1])}">${icon("wifi-off")} ${h(t("Could not update: %@. Showing data from %@.", status.failure[0], outOfDate ? dayTime(forecast.generatedAt) : time(forecast.generatedAt)))} ${icon("info")}</button></p>`;
+      return `${old}<p class="orange small"><button class="link failed" id="failed" data-why="${h(status.failure[1])}">${icon("wifi-off")} ${h(t("Could not update: %@. Showing data from %@.", status.failure[0], outOfDate ? dayTime(dataTime(forecast)) : time(forecast.generatedAt)))} ${icon("info")}</button></p>`;
     case "current":
       return `<p class="sub small" id="updated-line">${h(updatedLine(forecast.weatherRun, forecast.generatedAt))}</p>`;
     // The kept forecast while the new one loads (decision 0044), as ClubPageHeader's "Updating…".

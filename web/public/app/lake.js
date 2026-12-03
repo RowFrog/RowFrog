@@ -119,7 +119,9 @@ export function withDaylightNow(view, days, now = new Date()) {
 }
 
 /** Older than a club forecast may be: green turns grey. */
-export const viewStale = (view, now = new Date()) => now - new Date(view.generatedAt) > 3 * 3600 * 1000;
+/** As LakeView.isStale in the app: the file older than 3 hours, or its weather older than 15. */
+export const viewStale = (view, now = new Date()) => now - new Date(view.generatedAt) > 3 * 3600 * 1000
+  || (!!view.weatherAt && now - new Date(view.weatherAt) > 15 * 3600 * 1000);
 
 function light(value, amber, red) {
   if (value == null) return "green";
