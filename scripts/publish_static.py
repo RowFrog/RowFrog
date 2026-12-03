@@ -1999,13 +1999,6 @@ def main() -> int:
         # The long-running water temperature log (water_log.py) lives next to the state too.
         global WATER_LOG
         WATER_LOG = args.state.parent / "water-log"
-        # DWD's visibility: the values of the grid points used, kept until a newer model run is out.
-        try:
-            from rowfrog.sources import dwd_visibility
-
-            dwd_visibility.KEPT_FILE = args.state.parent / "visibility-kept.pkl.gz"
-        except ImportError:
-            pass
     # What this run's own requests say about each outside service (sources-status.json,
     # for the Pi's connection monitor; SOURCES_STATUS, else next to --state). The sources
     # only some clubs need are fetched every 30 minutes for used clubs, else in the
@@ -2168,12 +2161,6 @@ def publish(args, now: datetime, state: "State") -> int:
         if (areas := api.lake_areas_now()) is not None:
             state.lake_areas = (now - timedelta(seconds=areas[0]), areas[1])
         state.save()
-        try:
-            from rowfrog.sources import dwd_visibility
-
-            dwd_visibility.save()
-        except ImportError:
-            pass
 
     with timing.step("weather maps"):
         weather_maps(state, args.out, every, now)
