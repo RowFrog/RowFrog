@@ -1,5 +1,6 @@
 import SwiftUI
 import XCTest
+
 @testable import RowFrog
 
 /// Serves the sample forecast (testdata/api/v1, a full 10-day forecast) for
@@ -98,8 +99,9 @@ final class SpeedGuardTests: XCTestCase {
         SampleForecastStub.forecast = try Self.movedSample()
         let forecasts = store()
         await forecasts.load("mrc-1880")
-        let club = Club(id: "mrc-1880", name: "Münchener Ruder-Club von 1880", shortName: "MRC 1880", address: "Starnberg",
-                        website: nil, launchPoint: Coordinate(lat: 47.9995, lon: 11.3434), launchPointVerified: true)
+        let club = Club(
+            id: "mrc-1880", name: "Münchener Ruder-Club von 1880", shortName: "MRC 1880", address: "Starnberg",
+            website: nil, launchPoint: Coordinate(lat: 47.9995, lon: 11.3434), launchPointVerified: true)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
@@ -124,8 +126,9 @@ final class SpeedGuardTests: XCTestCase {
     private func store() -> ForecastStore {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SampleForecastStub.self]
-        let api = APIClient(baseURL: URL(string: "https://example.invalid/v1")!,
-                            session: URLSession(configuration: configuration), cache: nil)
+        let api = APIClient(
+            baseURL: URL(string: "https://example.invalid/v1")!,
+            session: URLSession(configuration: configuration), cache: nil)
         AppSettings.shared.pickedModels = [:]
         return ForecastStore(api: api)
     }

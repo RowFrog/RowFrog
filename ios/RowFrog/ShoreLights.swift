@@ -57,18 +57,27 @@ struct ShoreLightsGuide: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Group {
-                    row(flashes: 40, color: .orange, title: tr("Strong-wind warning"),
-                        text: tr("Wind or gusts of Beaufort 6 to 7 (39 to 61 km/h) are expected. Boats on the water head for the shore; small boats stay ashore. The rowing light is red for small racing and training boats and amber for the others."))
-                    row(flashes: 90, color: .red, title: tr("Storm warning"),
+                    row(
+                        flashes: 40, color: .orange, title: tr("Strong-wind warning"),
+                        text: tr(
+                            "Wind or gusts of Beaufort 6 to 7 (39 to 61 km/h) are expected. Boats on the water head for the shore; small boats stay ashore. The rowing light is red for small racing and training boats and amber for the others."
+                        ))
+                    row(
+                        flashes: 90, color: .red, title: tr("Storm warning"),
                         text: tr("Beaufort 8 or more (62 km/h and above). Go ashore at once and do not launch. The rowing light is red for every boat."))
                 }
                 .opacity(state == .on ? 1 : 0.6)
-                Text(season == .allYear
-                     ? tr("The lights here run all year, for shorter hours in winter. Outside these times there is no light, so check the forecast yourself.")
-                     : tr("The lights run from 1 April to 31 October, usually from 7:00 to 22:00; times may vary by lake. Outside these times there is no light, so check the forecast yourself."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    season == .allYear
+                        ? tr(
+                            "The lights here run all year, for shorter hours in winter. Outside these times there is no light, so check the forecast yourself.")
+                        : tr(
+                            "The lights run from 1 April to 31 October, usually from 7:00 to 22:00; times may vary by lake. Outside these times there is no light, so check the forecast yourself."
+                        )
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 6)
         } label: {

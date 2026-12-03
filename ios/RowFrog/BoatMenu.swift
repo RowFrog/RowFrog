@@ -58,10 +58,12 @@ struct BoatMenu<MenuLabel: View>: View {
     /// A tick at the boat in use; under its name the light it gets now.
     private func row(_ boat: Boat) -> some View {
         let settings = AppSettings.shared
-        return Toggle(isOn: Binding(
-            get: { settings.boat(at: clubID).id == boat.id },
-            set: { if $0 { settings.pick(boat.id, at: clubID) } }
-        )) {
+        return Toggle(
+            isOn: Binding(
+                get: { settings.boat(at: clubID).id == boat.id },
+                set: { if $0 { settings.pick(boat.id, at: clubID) } }
+            )
+        ) {
             Text(boat.title)
             Text(subtitle(boat))
         }

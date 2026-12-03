@@ -94,13 +94,15 @@ enum WhatsNew {
     static var points: [Point] {
         [
             Point(symbol: "figure.rower", text: tr("The boat button on the club page switches the boat for the rowing light right there.")),
-            Point(symbol: "scope", text: tr("The light also looks at the water within 1 km of the launch point; the Why line says when it is rougher out there.")),
+            Point(
+                symbol: "scope", text: tr("The light also looks at the water within 1 km of the launch point; the Why line says when it is rougher out there.")),
             Point(symbol: "checkmark.seal", text: tr("In the Location sheet, the club's place card from Apple Maps, with photos and opening hours.")),
             Point(symbol: "mappin.and.ellipse", text: tr("No club near you? Add a place yourself with ⋯ in the list.")),
             Point(symbol: "bookmark", text: tr("Settings › Routes shows all your saved routes.")),
             Point(symbol: "arrow.uturn.backward", text: tr("Undo in the route editor takes back the last step.")),
             Point(symbol: "chevron.down", text: tr("On a value's page, tap its title to jump to another value.")),
-            Point(symbol: "square.grid.2x2", text: tr("Widgets: pick a layout with fewer values or all six, and marks in the light's dots, under Edit Widget.")),
+            Point(
+                symbol: "square.grid.2x2", text: tr("Widgets: pick a layout with fewer values or all six, and marks in the light's dots, under Edit Widget.")),
         ]
     }
 }
@@ -162,7 +164,9 @@ enum TourPage: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
 
     /// The order they come in; `river` is last in the enum so `-RWTutorialPage n` keeps its numbers.
-    static let order: [TourPage] = [.welcome, .homeBase, .moreClubs, .rowingLight, .conditions, .warnings, .boats, .lake, .river, .locations, .wideScreen, .settings]
+    static let order: [TourPage] = [
+        .welcome, .homeBase, .moreClubs, .rowingLight, .conditions, .warnings, .boats, .lake, .river, .locations, .wideScreen, .settings,
+    ]
 
     var isChoice: Bool { self == .homeBase || self == .moreClubs }
 
@@ -219,9 +223,10 @@ enum TourPage: Int, CaseIterable, Identifiable {
         case .moreClubs: tr("Add the other places you row, or skip this and add clubs later in the list.")
         case .rowingLight: tr("Every page starts with the rowing light for the hour ahead.")
         // With Current conditions inside the top tile (#315), it opens into all values.
-        case .conditions: AppSettings.shared.combinedTopTile
-            ? tr("The tile with the light shows what matters on the water. Tap “All values” under it for the rest.")
-            : tr("Below the light you find what matters on the water.")
+        case .conditions:
+            AppSettings.shared.combinedTopTile
+                ? tr("The tile with the light shows what matters on the water. Tap “All values” under it for the rest.")
+                : tr("Below the light you find what matters on the water.")
         case .warnings: tr("Official warnings come right under the rowing light.")
         case .boats: tr("The rowing light is worked out for one boat. Switch it with the boat button on the club page.")
         case .lake: tr("Below the current conditions, the Lake view shows the whole lake.")
@@ -235,72 +240,115 @@ enum TourPage: Int, CaseIterable, Identifiable {
     /// Symbol and text for each point on the page.
     var points: [TourPoint] {
         switch self {
-        case .welcome: [
-            TourPoint(symbol: "house.fill", text: tr("Your home base opens first when you start the app.")),
-            TourPoint(symbol: "hand.draw", text: tr("To change it, open the list, swipe a club to the right and tap Home base.")),
-        ]
+        case .welcome:
+            [
+                TourPoint(symbol: "house.fill", text: tr("Your home base opens first when you start the app.")),
+                TourPoint(symbol: "hand.draw", text: tr("To change it, open the list, swipe a club to the right and tap Home base.")),
+            ]
         case .homeBase, .moreClubs: []
-        case .rowingLight: [
-            TourPoint(symbol: "text.bubble", text: tr("The \"Why\" line names what sets the light.")),
-            TourPoint(symbol: "sun.horizon", text: tr("Rowing is only advised while the sun is up.")),
-            TourPoint(symbol: "clock", text: tr("Each of the next 48 hours has its own light. Tap a night's line to see its hours.")),
-            TourPoint(symbol: "umbrella", text: tr("The rain tile shows DWD's radar for the next two hours, then the forecast.")),
-            TourPoint(symbol: "clock.badge.exclamationmark", text: tr("Grey instead of green: the forecast is over 3 hours old. Pull down to refresh.")),
-            TourPoint(symbol: "person.fill.questionmark", text: tr("The light is advice. You decide, and when in doubt you stay ashore.")),
-        ]
-        case .conditions: [
-            TourPoint(symbol: "snowflake", text: tr("In winter, the app estimates ice on the water from frost and water temperature, checked against satellite pictures on larger lakes. Always look at the water yourself.")),
-            TourPoint(symbol: "cloud.sun", text: tr("The forecast comes from the weather model that does best for your lake. The line near the end of each page names it.")),
-            TourPoint(symbol: "info.circle", text: tr("Tap ⓘ on a card to see what its icons and colours mean. Settings › Help has the full legend.")),
-        ]
-        case .warnings: [
-            TourPoint(symbol: "water.waves", text: tr("Storm warnings for the lake and weather warnings for the town.")),
-            TourPoint(symbol: "text.bubble", text: tr("A warning also appears in the Why line and on the location list.")),
-            TourPoint(symbol: "light.beacon.max", text: tr("On the lake, also watch the storm warning lights on the shore. The warnings card explains what they mean.")),
-            TourPoint(symbol: "arrow.up.arrow.down", text: tr("The light and the warnings always stay on top. Arrange this page, at the end of each page, sorts or hides the other cards.")),
-        ]
-        case .boats: [
-            TourPoint(symbol: "checkmark", text: tr("Small boats are picked at first. Tap Big boats if you row a four or an eight.")),
-            TourPoint(symbol: "list.bullet", text: tr("Add your own boats under My boats. When it is too rough for yours, the app names one that would be fine.")),
-            TourPoint(symbol: "info.circle", text: tr("ⓘ next to a boat opens its limits.")),
-            TourPoint(symbol: "map", text: tr("Pick the boat that colours the lake map.")),
-            TourPoint(symbol: "thermometer.snowflake", text: tr("Below %@ water a blue life-jacket badge shows; the light stays about the weather. Below %@ the advice is stricter.", Format.temperature(RowingLimit.lifeJacket.standard(for: .small)), Format.temperature(RowingLimits.coldWaterC))),
-        ]
-        case .lake: [
-            TourPoint(symbol: "map", text: tr("The Lake view shows the light, waves and wind across the whole lake. Tap it for the full map.")),
-            TourPoint(symbol: "clock", text: tr("On the map, move through the hours in the strip at the bottom and tap the water for one spot.")),
-            TourPoint(symbol: "point.topleft.down.to.point.bottomright.curvepath", text: tr("Plan a route: tap your turning points to see the light along the way and the best time to start.")),
-            TourPoint(symbol: "bookmark", text: tr("Save the routes you row often in the Routes menu. Settings › Routes shows them all. Share routes as a link for a browser or as a GPX file for other apps.")),
-            TourPoint(symbol: "globe.europe.africa", text: tr("Below it, the latest satellite picture of the lake, with a switch to the clearest one.")),
-        ]
-        case .river: [
-            TourPoint(symbol: "map", text: tr("The River view or Canal view shows your stretch between weirs or locks, with markers where it ends.")),
-            TourPoint(symbol: RiverConditions.symbol, text: tr("The Current tile shows the nearest gauge's flow speed, water level and trend. It is amber at high water or a fast current, red when shipping is stopped or the current is too strong.")),
-            TourPoint(symbol: "water.waves", text: tr("High water starts at the gauge's shipping mark I, or at mean high water where the gauge has no mark.")),
-            TourPoint(symbol: "hand.tap", text: tr("Tap it for the level chart and your pace upstream and downstream.")),
-        ]
-        case .locations: [
-            TourPoint(symbol: "hand.draw", text: tr("Swipe left and right to move between your clubs. The house marks your home base.")),
-            TourPoint(symbol: "magnifyingglass", text: tr("Search the list for a club and tap + to add it, or open ⋯ to browse by country or add a place of your own.")),
-            TourPoint(symbol: "arrow.up.arrow.down", text: tr("Touch and hold a club, then drag to reorder.")),
-            TourPoint(symbol: "trash", text: tr("Swipe a club in the list to the left to remove it.")),
-            TourPoint(symbol: "arrow.clockwise", text: tr("Pull a page or the list down to refresh.")),
-            TourPoint(symbol: "apps.iphone", text: tr("A Row Frog widget on your home or lock screen shows the rowing light and rain on the radar in the next two hours.")),
-        ]
-        case .wideScreen: [
-            TourPoint(symbol: "sidebar.left", text: tr("The location list stays on the left, the club page on the right.")),
-            TourPoint(symbol: "square.grid.2x2", text: tr("The cards on the club page sit in two columns.")),
-        ] + (Orientation.isPad ? [
-            TourPoint(symbol: "sidebar.left", text: tr("Hide the list with the sidebar button for a wider page.")),
-        ] : [
-            TourPoint(symbol: "gearshape", text: tr("Prefer portrait only? Use Rotation Lock in Control Centre.")),
-        ])
-        case .settings: [
-            TourPoint(symbol: "globe", text: tr("English or German, as the iPhone's Settings set it for Row Frog.")),
-            TourPoint(symbol: "ruler", text: tr("Units for temperature, wind, waves, rain, distances and air pressure.")),
-            TourPoint(symbol: "photo", text: tr("Appearance: background pictures, also your own photos, and the app icon.")),
-            TourPoint(symbol: "questionmark.circle", text: tr("Settings › Help shows this tour again.")),
-        ]
+        case .rowingLight:
+            [
+                TourPoint(symbol: "text.bubble", text: tr("The \"Why\" line names what sets the light.")),
+                TourPoint(symbol: "sun.horizon", text: tr("Rowing is only advised while the sun is up.")),
+                TourPoint(symbol: "clock", text: tr("Each of the next 48 hours has its own light. Tap a night's line to see its hours.")),
+                TourPoint(symbol: "umbrella", text: tr("The rain tile shows DWD's radar for the next two hours, then the forecast.")),
+                TourPoint(symbol: "clock.badge.exclamationmark", text: tr("Grey instead of green: the forecast is over 3 hours old. Pull down to refresh.")),
+                TourPoint(symbol: "person.fill.questionmark", text: tr("The light is advice. You decide, and when in doubt you stay ashore.")),
+            ]
+        case .conditions:
+            [
+                TourPoint(
+                    symbol: "snowflake",
+                    text: tr(
+                        "In winter, the app estimates ice on the water from frost and water temperature, checked against satellite pictures on larger lakes. Always look at the water yourself."
+                    )),
+                TourPoint(
+                    symbol: "cloud.sun",
+                    text: tr("The forecast comes from the weather model that does best for your lake. The line near the end of each page names it.")),
+                TourPoint(symbol: "info.circle", text: tr("Tap ⓘ on a card to see what its icons and colours mean. Settings › Help has the full legend.")),
+            ]
+        case .warnings:
+            [
+                TourPoint(symbol: "water.waves", text: tr("Storm warnings for the lake and weather warnings for the town.")),
+                TourPoint(symbol: "text.bubble", text: tr("A warning also appears in the Why line and on the location list.")),
+                TourPoint(
+                    symbol: "light.beacon.max",
+                    text: tr("On the lake, also watch the storm warning lights on the shore. The warnings card explains what they mean.")),
+                TourPoint(
+                    symbol: "arrow.up.arrow.down",
+                    text: tr("The light and the warnings always stay on top. Arrange this page, at the end of each page, sorts or hides the other cards.")),
+            ]
+        case .boats:
+            [
+                TourPoint(symbol: "checkmark", text: tr("Small boats are picked at first. Tap Big boats if you row a four or an eight.")),
+                TourPoint(
+                    symbol: "list.bullet", text: tr("Add your own boats under My boats. When it is too rough for yours, the app names one that would be fine.")),
+                TourPoint(symbol: "info.circle", text: tr("ⓘ next to a boat opens its limits.")),
+                TourPoint(symbol: "map", text: tr("Pick the boat that colours the lake map.")),
+                TourPoint(
+                    symbol: "thermometer.snowflake",
+                    text: tr(
+                        "Below %@ water a blue life-jacket badge shows; the light stays about the weather. Below %@ the advice is stricter.",
+                        Format.temperature(RowingLimit.lifeJacket.standard(for: .small)), Format.temperature(RowingLimits.coldWaterC))),
+            ]
+        case .lake:
+            [
+                TourPoint(symbol: "map", text: tr("The Lake view shows the light, waves and wind across the whole lake. Tap it for the full map.")),
+                TourPoint(symbol: "clock", text: tr("On the map, move through the hours in the strip at the bottom and tap the water for one spot.")),
+                TourPoint(
+                    symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                    text: tr("Plan a route: tap your turning points to see the light along the way and the best time to start.")),
+                TourPoint(
+                    symbol: "bookmark",
+                    text: tr(
+                        "Save the routes you row often in the Routes menu. Settings › Routes shows them all. Share routes as a link for a browser or as a GPX file for other apps."
+                    )),
+                TourPoint(symbol: "globe.europe.africa", text: tr("Below it, the latest satellite picture of the lake, with a switch to the clearest one.")),
+            ]
+        case .river:
+            [
+                TourPoint(symbol: "map", text: tr("The River view or Canal view shows your stretch between weirs or locks, with markers where it ends.")),
+                TourPoint(
+                    symbol: RiverConditions.symbol,
+                    text: tr(
+                        "The Current tile shows the nearest gauge's flow speed, water level and trend. It is amber at high water or a fast current, red when shipping is stopped or the current is too strong."
+                    )),
+                TourPoint(
+                    symbol: "water.waves", text: tr("High water starts at the gauge's shipping mark I, or at mean high water where the gauge has no mark.")),
+                TourPoint(symbol: "hand.tap", text: tr("Tap it for the level chart and your pace upstream and downstream.")),
+            ]
+        case .locations:
+            [
+                TourPoint(symbol: "hand.draw", text: tr("Swipe left and right to move between your clubs. The house marks your home base.")),
+                TourPoint(
+                    symbol: "magnifyingglass",
+                    text: tr("Search the list for a club and tap + to add it, or open ⋯ to browse by country or add a place of your own.")),
+                TourPoint(symbol: "arrow.up.arrow.down", text: tr("Touch and hold a club, then drag to reorder.")),
+                TourPoint(symbol: "trash", text: tr("Swipe a club in the list to the left to remove it.")),
+                TourPoint(symbol: "arrow.clockwise", text: tr("Pull a page or the list down to refresh.")),
+                TourPoint(
+                    symbol: "apps.iphone",
+                    text: tr("A Row Frog widget on your home or lock screen shows the rowing light and rain on the radar in the next two hours.")),
+            ]
+        case .wideScreen:
+            [
+                TourPoint(symbol: "sidebar.left", text: tr("The location list stays on the left, the club page on the right.")),
+                TourPoint(symbol: "square.grid.2x2", text: tr("The cards on the club page sit in two columns.")),
+            ]
+                + (Orientation.isPad
+                    ? [
+                        TourPoint(symbol: "sidebar.left", text: tr("Hide the list with the sidebar button for a wider page."))
+                    ]
+                    : [
+                        TourPoint(symbol: "gearshape", text: tr("Prefer portrait only? Use Rotation Lock in Control Centre."))
+                    ])
+        case .settings:
+            [
+                TourPoint(symbol: "globe", text: tr("English or German, as the iPhone's Settings set it for Row Frog.")),
+                TourPoint(symbol: "ruler", text: tr("Units for temperature, wind, waves, rain, distances and air pressure.")),
+                TourPoint(symbol: "photo", text: tr("Appearance: background pictures, also your own photos, and the app icon.")),
+                TourPoint(symbol: "questionmark.circle", text: tr("Settings › Help shows this tour again.")),
+            ]
         }
     }
 }
@@ -383,8 +431,14 @@ struct TutorialView: View {
                 TourPager(pages: pages, selection: $page) { page in
                     Group {
                         if page.isChoice {
-                            ClubChoicePage(page: page, locations: locations, near: here.coordinate, reload: reload,
-                                       search: Binding(get: { searches[page] ?? "" }, set: { searches[page] = $0; TourProgress.searches[page] = $0 }))
+                            ClubChoicePage(
+                                page: page, locations: locations, near: here.coordinate, reload: reload,
+                                search: Binding(
+                                    get: { searches[page] ?? "" },
+                                    set: {
+                                        searches[page] = $0
+                                        TourProgress.searches[page] = $0
+                                    }))
                         } else {
                             TourPageView(page: page)
                         }
@@ -502,15 +556,15 @@ private struct TourPageView: View {
             // The app speaks the iPhone's language (Settings › Row Frog › Language);
             // its own choice is for the developer options only.
             if AppSettings.shared.developerOptions {
-            VStack(spacing: 8) {
-                Label(tr("Language"), systemImage: "globe")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Picker(tr("Language"), selection: Binding(get: { AppSettings.shared.language }, set: { AppSettings.shared.language = $0 })) {
-                    ForEach(AppLanguage.allCases) { Text($0.title).tag($0) }
+                VStack(spacing: 8) {
+                    Label(tr("Language"), systemImage: "globe")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Picker(tr("Language"), selection: Binding(get: { AppSettings.shared.language }, set: { AppSettings.shared.language = $0 })) {
+                        ForEach(AppLanguage.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
-            }
             }
         case .rowingLight:
             HStack(alignment: .top, spacing: 8) {

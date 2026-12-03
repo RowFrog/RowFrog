@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Reads testdata/rules/cold-water.json, the table the website's tests
@@ -46,11 +47,14 @@ final class ColdWaterTableTests: XCTestCase {
 
     func testBadgeAndShoreMatchTheTable() throws {
         for c in Self.table.cases {
-            let boat = c.boat.id == Boat.small.id ? Boat.small : Boat(
-                id: c.boat.id, name: "",
-                type: try XCTUnwrap(BoatType(rawValue: c.boat.type), "no boat type \(c.boat.type)"),
-                boatClass: try XCTUnwrap(BoatClass(rawValue: c.boat.boatClass), "no boat class \(c.boat.boatClass)")
-            )
+            let boat =
+                c.boat.id == Boat.small.id
+                ? Boat.small
+                : Boat(
+                    id: c.boat.id, name: "",
+                    type: try XCTUnwrap(BoatType(rawValue: c.boat.type), "no boat type \(c.boat.type)"),
+                    boatClass: try XCTUnwrap(BoatClass(rawValue: c.boat.boatClass), "no boat class \(c.boat.boatClass)")
+                )
             var limits = RowingLimits(boat: boat)
             if let own = c.ownLifeJacket { limits.custom[.lifeJacket] = own }
             let what = "\(c.boat.id) \(c.boat.type) \(c.boat.boatClass), \(String(describing: c.waterC)) °C, own \(String(describing: c.ownLifeJacket))"

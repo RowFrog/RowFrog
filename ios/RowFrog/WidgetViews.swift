@@ -163,7 +163,7 @@ extension RowingSnapshot {
     /// forecast says how old it is instead.
     func detailLine(_ hour: ForecastHour) -> String {
         if isStale, let forecast {
-            return tr("As of %@", Format.dayTime(forecast.generatedAt))
+            return tr("As of %@", Format.dayTime(forecast.dataTime))
         }
         if let reason = hour.reasons.filter({ $0.light == hour.light }).first, hour.light != .green {
             return reason.label
@@ -340,8 +340,9 @@ struct WidgetSky: View {
         }
         // Within 45 minutes of sunrise or sunset: dawn and dusk colours.
         if case let .up(sunrise, sunset)? = snapshot.forecast?.sunState(at: snapshot.date),
-           min(abs(snapshot.date.timeIntervalSince(sunrise)), abs(snapshot.date.timeIntervalSince(sunset))) < 45 * 60,
-           [.clear, .mostlyClear, .partlyCloudy].contains(sky) {
+            min(abs(snapshot.date.timeIntervalSince(sunrise)), abs(snapshot.date.timeIntervalSince(sunset))) < 45 * 60,
+            [.clear, .mostlyClear, .partlyCloudy].contains(sky)
+        {
             return [rgb(0.29, 0.36, 0.62), rgb(0.93, 0.6, 0.45)]
         }
         switch sky {
@@ -375,11 +376,13 @@ struct WidgetBackdrop: View {
             WidgetSky(snapshot: snapshot)
         case .light:
             let tint = snapshot.current?.light.color(stale: snapshot.isStale) ?? .gray
-            LinearGradient(colors: [Color(red: 0.11, green: 0.12, blue: 0.14), Color(red: 0.16, green: 0.16, blue: 0.2)],
-                           startPoint: .top, endPoint: .bottom)
-                .overlay {
-                    RadialGradient(colors: [tint.opacity(0.6), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 320)
-                }
+            LinearGradient(
+                colors: [Color(red: 0.11, green: 0.12, blue: 0.14), Color(red: 0.16, green: 0.16, blue: 0.2)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .overlay {
+                RadialGradient(colors: [tint.opacity(0.6), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 320)
+            }
         case .appPicture, .picture, .satellite:
             if let picture {
                 let middle = focus ?? BackgroundLibrary.focus(of: picture)

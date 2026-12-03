@@ -262,27 +262,32 @@ test("missing files and the key-protected pages are not tagged", async () => {
 });
 
 // Forecasts from the Pi (scripts/local/pi/run-publish.sh): with an R2 bucket bound as FILES the files come from the bucket.
-// Like R2: every object has an etag (the MD5 of its bytes), and get() with onlyIf.etagDoesNotMatch
-// gives the object without a body when the etag matches.
+// Like R2: every object has an etag (the MD5 of its bytes) and a body stream. The Worker compares
+// tags itself and never asks with onlyIf, which R2's metrics log as "412 Precondition Failed".
 class FakeBucket {
   constructor(files) {
     this.files = files;
     this.bodiesRead = 0;
+    this.bodiesDropped = 0;
+    this.conditional = 0;
   }
   async get(key, options) {
+    if (options?.onlyIf) this.conditional++;
     const text = this.files[key];
     if (text === undefined) return null;
     const etag = createHash("md5").update(text).digest("hex");
-    if (options?.onlyIf?.etagDoesNotMatch === etag) return { key, etag };
     const bucket = this;
-    return {
-      key,
-      etag,
-      get body() {
+    const body = new ReadableStream({
+      pull(controller) {
         bucket.bodiesRead++;
-        return new Blob([text]).stream();
+        controller.enqueue(new TextEncoder().encode(text));
+        controller.close();
       },
-    };
+      cancel() {
+        bucket.bodiesDropped++;
+      },
+    }, { highWaterMark: 0 });
+    return { key, etag, body };
   }
 }
 
@@ -306,6 +311,8 @@ test("with a FILES bucket the files come from it, open to the website, and are s
   await ctx.done();
   assert.equal(again.status, 304);
   assert.equal(env.FILES.bodiesRead, 1, "an unchanged file is not read again");
+  assert.equal(env.FILES.bodiesDropped, 1, "its body is dropped unread");
+  assert.equal(env.FILES.conditional, 0, "R2 is never asked with onlyIf, so it logs no 412");
   assert.equal(again.headers.get("etag"), response.headers.get("etag"));
 
   // A changed file, or a tag from before R2's tags (rf-), gets the whole file again.

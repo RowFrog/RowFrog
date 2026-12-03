@@ -12,17 +12,18 @@ final class TapTests: XCTestCase {
     /// frosted cards, with the published forecasts (the Debug build otherwise asks the backend on the Mac).
     private func launchClubPage(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication.quiet()
-        app.launchArguments = [
-            // MRC 1880 alone: with the demo's three clubs the pages beside it
-            // made the page's accessibility tree too big to read in time on CI.
-            "-RWSavedClubs", "(mrc-1880)", "-RWHomeClub", "mrc-1880",
-            "-RWTutorialSeen", "YES", "-RWNoTips", "YES",
-            "-RWSafetyAccepted", "YES", "-RWWhatsNewSeen", "1000",
-            "-RWOpenClub", "mrc-1880",
-            "-RWBackground", "sample:alpine-lake", "-RWTileStyle", "frosted",
-            "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
-            "-RWLanguage", "en",
-        ] + extra
+        app.launchArguments =
+            [
+                // MRC 1880 alone: with the demo's three clubs the pages beside it
+                // made the page's accessibility tree too big to read in time on CI.
+                "-RWSavedClubs", "(mrc-1880)", "-RWHomeClub", "mrc-1880",
+                "-RWTutorialSeen", "YES", "-RWNoTips", "YES",
+                "-RWSafetyAccepted", "YES", "-RWWhatsNewSeen", "1000",
+                "-RWOpenClub", "mrc-1880",
+                "-RWBackground", "sample:alpine-lake", "-RWTileStyle", "frosted",
+                "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
+                "-RWLanguage", "en",
+            ] + extra
         app.launch()
         return app
     }
@@ -66,8 +67,9 @@ final class TapTests: XCTestCase {
         let tile = app.buttons["condition-wind"]
         XCTAssertTrue(tile.waitForExistence(timeout: 30), "The grip did not open the tiles; the page shows:\n\(app.debugDescription)")
         tile.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["condition-detail"].waitForExistence(timeout: 30),
-                      "Tapping the wind tile opened nothing; the page shows:\n\(app.debugDescription)")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["condition-detail"].waitForExistence(timeout: 30),
+            "Tapping the wind tile opened nothing; the page shows:\n\(app.debugDescription)")
     }
 
     /// The first start of a new install: the safety notice, the tour with the
@@ -120,12 +122,14 @@ final class TapTests: XCTestCase {
         }
         // More clubs is optional; the page after it can be skipped.
         let skip = app.buttons["tour-skip"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 30) && skip.isEnabled, "No Skip after the club pages (pages seen: \(seen)); the app shows:\n\(app.debugDescription)")
+        XCTAssertTrue(
+            skip.waitForExistence(timeout: 30) && skip.isEnabled, "No Skip after the club pages (pages seen: \(seen)); the app shows:\n\(app.debugDescription)")
         skip.tap()
 
         // The home base's page, with its forecast (see the wait in the test above).
-        XCTAssertTrue(waitForForecast(app.buttons["top-tile-handle"], in: app),
-                      "The home base's page did not show; the app shows:\n\(app.debugDescription)")
+        XCTAssertTrue(
+            waitForForecast(app.buttons["top-tile-handle"], in: app),
+            "The home base's page did not show; the app shows:\n\(app.debugDescription)")
     }
 
     /// The tour fits the screen both ways (owner's pick A + C, 17 Nov 2026): Next stays in sight, and
@@ -157,7 +161,8 @@ final class TapTests: XCTestCase {
                 inside = next.waitForExistence(timeout: 2) && window.frame.contains(next.frame)
                 if !inside { _ = XCTWaiter.wait(for: [XCTestExpectation(description: "turning")], timeout: 0.5) }
             }
-            XCTAssertTrue(inside, "Next not in sight after turning to \(orientation.rawValue): \(next.frame) in \(window.frame); the app shows:\n\(app.debugDescription)")
+            XCTAssertTrue(
+                inside, "Next not in sight after turning to \(orientation.rawValue): \(next.frame) in \(window.frame); the app shows:\n\(app.debugDescription)")
             XCTAssertTrue(next.isEnabled, "The home base picked was lost on turning")
             XCTAssertEqual(search.value as? String, "MRC 1880", "The search was lost on turning")
         }
@@ -176,8 +181,9 @@ final class TapTests: XCTestCase {
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 30), "No settings button; the page shows:\n\(app.debugDescription)")
         settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 30),
-                      "Settings did not open; the app shows:\n\(app.debugDescription)")
+        XCTAssertTrue(
+            app.navigationBars["Settings"].waitForExistence(timeout: 30),
+            "Settings did not open; the app shows:\n\(app.debugDescription)")
         app.navigationBars["Settings"].buttons["close"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 30), "Done did not close the settings")
 
@@ -199,8 +205,9 @@ final class TapTests: XCTestCase {
     func testClubPagePassesTheAccessibilityAudit() throws {
         // Opened, so the audit sees the grip and every tile.
         let app = launchClubPage(["-RWTopTileOpen", "YES"])
-        XCTAssertTrue(waitForForecast(app.buttons["condition-wind"], in: app),
-                      "No wind tile; the page shows:\n\(app.debugDescription)")
+        XCTAssertTrue(
+            waitForForecast(app.buttons["condition-wind"], in: app),
+            "No wind tile; the page shows:\n\(app.debugDescription)")
         // Small text links inside a card, known and kept on purpose: the
         // warnings line, the daylight line and Feels like are one text line
         // each, and a taller target would push the card apart. A new small
@@ -212,15 +219,18 @@ final class TapTests: XCTestCase {
         // to point at once the background picture was hidden from VoiceOver).
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .trait]) { issue in
             if issue.auditType == .hitRegion, let label = issue.element?.label,
-               smallOnPurpose.contains(where: { label.hasPrefix($0) }) {
+                smallOnPurpose.contains(where: { label.hasPrefix($0) })
+            {
                 return true
             }
             let element = issue.element.map { "\($0.elementType.rawValue) id='\($0.identifier)' label='\($0.label)' at \($0.frame)" } ?? "no element"
             issues.append("\(issue.auditType): \(issue.compactDescription) [\(element)]")
             return true  // collected, reported together below
         }
-        XCTAssertTrue(issues.isEmpty, "Accessibility audit of the club page:\n" + issues.joined(separator: "\n")
-                      + "\n\nThe page shows:\n\(app.debugDescription)")
+        XCTAssertTrue(
+            issues.isEmpty,
+            "Accessibility audit of the club page:\n" + issues.joined(separator: "\n")
+                + "\n\nThe page shows:\n\(app.debugDescription)")
     }
 
     /// The tour page the dots show, or "no tour" once it is gone.
@@ -238,8 +248,9 @@ final class TapTests: XCTestCase {
             answerLocationQuestion()
             field.tap()
         }
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10),
-                      "No keyboard after tapping \(field.identifier); the app shows:\n\(app.debugDescription)")
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: 10),
+            "No keyboard after tapping \(field.identifier); the app shows:\n\(app.debugDescription)")
         field.typeText(text)
     }
 

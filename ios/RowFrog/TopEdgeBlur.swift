@@ -22,11 +22,12 @@ struct TopEdgeBlur: View {
         let height = edge + Self.runOut
         ZStack {
             BlurLayers()
-            LinearGradient(stops: [
-                .init(color: Color(.systemBackground).opacity(0.45), location: 0),
-                .init(color: Color(.systemBackground).opacity(0.2), location: 0.4),
-                .init(color: .clear, location: 1),
-            ], startPoint: .top, endPoint: .bottom)
+            LinearGradient(
+                stops: [
+                    .init(color: Color(.systemBackground).opacity(0.45), location: 0),
+                    .init(color: Color(.systemBackground).opacity(0.2), location: 0.4),
+                    .init(color: .clear, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)

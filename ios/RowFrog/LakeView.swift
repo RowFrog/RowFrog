@@ -10,6 +10,8 @@ struct LakeView: Decodable, Hashable {
     let lakeId: String
     let name: String
     let generatedAt: Date
+    /// When the lake's weather came from Open-Meteo; missing from older backends.
+    var weatherAt: Date? = nil
     /// The wind was replaced by a made-up sample, for the screenshots.
     let sample: Bool
     let attribution: [String]
@@ -59,8 +61,12 @@ struct LakeView: Decodable, Hashable {
             for (a, b) in zip(ring, ring.dropFirst() + [ring[0]]) where a.count > 1 && b.count > 1 {
                 let ax = a[0] * squeeze, ay = a[1], bx = b[0] * squeeze, by = b[1]
                 let w = hypot(bx - ax, by - ay), x = (ax + bx) / 2, y = (ay + by) / 2
-                sum += w; sx += w * x; sy += w * y
-                sxx += w * x * x; syy += w * y * y; sxy += w * x * y
+                sum += w
+                sx += w * x
+                sy += w * y
+                sxx += w * x * x
+                syy += w * y * y
+                sxy += w * x * y
             }
         }
         guard sum > 0 else { return false }
@@ -77,10 +83,15 @@ struct LakeView: Decodable, Hashable {
     /// What to bring in cold water, for the boat in use.
     var coldWaterKit: ColdWaterKit? { ColdWaterKit(waterC: shoreWaterC, limits: limits) }
 
-    /// Older than a club forecast may be: the lights then turn grey instead of green.
+    /// Older than a club forecast may be, or weather older than a lake nobody opened lately
+    /// keeps (ClubForecast.slowWeatherStaleAfter): the lights then turn grey instead of green.
     var isStale: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || Date.now.timeIntervalSince(generatedAt) > ClubForecast.staleAfter
+            || weatherAt.map { Date.now.timeIntervalSince($0) > ClubForecast.slowWeatherStaleAfter } ?? false
     }
+
+    /// When the shown data is from: the weather's time when it is older than the file.
+    var dataTime: Date { min(generatedAt, weatherAt ?? generatedAt) }
 
     /// The hour that is running at `date`, else the first one.
     func hourIndex(at date: Date = .now) -> Int {
@@ -293,7 +304,9 @@ struct LakeWind: Decodable, Hashable {
     /// strongest only: hail, a thunderstorm or heavy rain (owner's G, 6 Nov 2026).
     var extra: LakeProbeItem? {
         if hail == true { return LakeProbeItem(symbol: "cloud.hail", name: tr("Hail"), text: tr("Hail"), light: .red) }
-        if let storm, storm > .green { return LakeProbeItem(symbol: Condition.thunderstorm.symbol, name: tr("Thunderstorm"), text: tr("Thunderstorm"), light: storm) }
+        if let storm, storm > .green {
+            return LakeProbeItem(symbol: Condition.thunderstorm.symbol, name: tr("Thunderstorm"), text: tr("Thunderstorm"), light: storm)
+        }
         if let rainMm, rainMm >= 4 { return LakeProbeItem(symbol: "cloud.heavyrain", name: tr("Heavy rain"), text: Format.rain(rainMm), light: .amber) }
         // Older backends send only the combined light: fog explains it, or else a thunderstorm did.
         if storm == nil, let other, other > fogLight {
@@ -319,18 +332,21 @@ extension LakeView {
     /// `at`: where the water was tapped; wind and visibility are blended for that spot.
     func probe(cell i: Int, at spot: CLLocationCoordinate2D? = nil, hour: LakeHour, limits: RowingLimits) -> (values: [LakeProbeItem], extra: LakeProbeItem?) {
         let wind = spot.map { self.wind(at: $0, cell: i, in: hour) } ?? cellWind(i, in: hour)
-        let cold = waterC.map { $0 < RowingLimits.coldWaterC }
+        let cold =
+            waterC.map { $0 < RowingLimits.coldWaterC }
             ?? hour.lakeWide.reasons.contains { $0.condition == "cold_water" }
         let l = limits.forWater(cold ? 0 : nil)
         let wave = i < hour.wavesMm.count ? hour.wave(ofCell: i) : nil
         // Wind, waves, visibility, as everywhere in the app (owner, 13 Nov 2026).
         var values = [
-            LakeProbeItem(symbol: Condition.wind.symbol, name: tr("Wind"), text: Format.windRange(wind?.speedMs, wind?.gustMs),
-                          light: max(l.light(wind?.speedMs, .windAmber, .windRed), l.light(wind?.gustMs, .gustAmber, .gustRed))),
+            LakeProbeItem(
+                symbol: Condition.wind.symbol, name: tr("Wind"), text: Format.windRange(wind?.speedMs, wind?.gustMs),
+                light: max(l.light(wind?.speedMs, .windAmber, .windRed), l.light(wind?.gustMs, .gustAmber, .gustRed))),
             LakeProbeItem(symbol: Condition.waves.symbol, name: tr("Waves"), text: Format.waves(wave), light: l.light(wave, .waveAmber, .waveRed)),
         ]
         if let vis = wind?.visM {
-            values.append(LakeProbeItem(symbol: Condition.visibility.symbol, name: tr("Visibility"), text: Format.distance(vis), light: wind?.fogLight ?? .green))
+            values.append(
+                LakeProbeItem(symbol: Condition.visibility.symbol, name: tr("Visibility"), text: Format.distance(vis), light: wind?.fogLight ?? .green))
         }
         return (values, wind?.extra)
     }
@@ -341,12 +357,14 @@ extension LakeView {
     /// with the app's own, or when the backend does not send fog per point.
     func applying(_ limits: RowingLimits) -> LakeView {
         guard !limits.matchesStandard,
-              hours.allSatisfy({ $0.wind.allSatisfy { $0.other != nil } }) else { return self }
+            hours.allSatisfy({ $0.wind.allSatisfy { $0.other != nil } })
+        else { return self }
         var copy = self
         copy.hours = hours.map { original in
             var hour = original
             // In cold water the app's wind limits drop, as on the backend.
-            let cold = waterC.map { $0 < RowingLimits.coldWaterC }
+            let cold =
+                waterC.map { $0 < RowingLimits.coldWaterC }
                 ?? original.lakeWide.reasons.contains { $0.condition == "cold_water" }  // older backends
             let forBoat = limits.forWater(cold ? 0 : nil)
             hour.lakeWide.reasons = forBoat.boatReasons(original.lakeWide.reasons).ordered()
@@ -354,10 +372,11 @@ extension LakeView {
             var zoneLights = [Light](repeating: .green, count: hour.zones.count)
             hour.lights = hour.lights.indices.map { i in
                 let wind = cellWind(i, in: original)
-                let light = max(wind?.other ?? .green,
-                                forBoat.light(wind?.speedMs, .windAmber, .windRed),
-                                forBoat.light(wind?.gustMs, .gustAmber, .gustRed),
-                                forBoat.light(i < hour.wavesMm.count ? hour.wave(ofCell: i) : nil, .waveAmber, .waveRed))
+                let light = max(
+                    wind?.other ?? .green,
+                    forBoat.light(wind?.speedMs, .windAmber, .windRed),
+                    forBoat.light(wind?.gustMs, .gustAmber, .gustRed),
+                    forBoat.light(i < hour.wavesMm.count ? hour.wave(ofCell: i) : nil, .waveAmber, .waveRed))
                 let z = i < grid.cellZone.count ? grid.cellZone[i] : 0
                 if z < zoneLights.count { zoneLights[z] = max(zoneLights[z], light) }
                 return light
@@ -448,7 +467,8 @@ extension LakeView {
             // Every part as bad, but only near the shore or only out on open
             // water: say so, as the map shows the rest better (owner, 12 Nov 2026).
             if worst.1.light > .green, let whole = zoneNotes(for: hour).last, whole.light == worst.1.light,
-               let cause = whole.cause, let place = whole.place, place != .parts {
+                let cause = whole.cause, let place = whole.place, place != .parts
+            {
                 let red = worst.1.light == .red
                 switch place {
                 case .shore: return red ? tr("%@ near the shore: stay ashore", cause) : tr("%@ near the shore: row with care", cause)
@@ -467,7 +487,8 @@ extension LakeView {
     /// "4–5 m/s from S, gusts up to 8 m/s".
     func windSummary(for hour: LakeHour) -> String? {
         guard let range = hour.windRange else { return nil }
-        let speed = Format.windNumber(range.min) == Format.windNumber(range.max)
+        let speed =
+            Format.windNumber(range.min) == Format.windNumber(range.max)
             ? Format.wind(range.max) : Format.windRange(range.min, range.max)
         let from = hour.windFromDeg.map { " " + tr("from %@", Format.compass($0)) } ?? ""
         return speed + from + ", " + tr("gusts up to %@", Format.wind(range.gust))
@@ -508,8 +529,9 @@ final class LakeViewStore {
     /// the kept one is half an hour old. One older than a day is left out.
     func primeKept(_ lakeID: String) {
         guard states[lakeID] == nil, UserDefaults.standard.string(forKey: DefaultsKey.lakeWide) == nil,
-              let view: LakeView = api.keptNow("lakes/\(lakeID)/view"),
-              view.generatedAt > .now.addingTimeInterval(-24 * 3600) else { return }
+            let view: LakeView = api.keptNow("lakes/\(lakeID)/view"),
+            view.generatedAt > .now.addingTimeInterval(-24 * 3600)
+        else { return }
         states[lakeID] = .loaded(view)
     }
 
@@ -544,11 +566,12 @@ final class LakeViewStore {
             var view = try await api.lakeView(lakeID: lakeID)
             // Screenshots: -RWLakeWide twilight|cold|dark sets the whole-lake light of every hour.
             if let wide = UserDefaults.standard.string(forKey: DefaultsKey.lakeWide) {
-                let reasons: [Reason] = switch wide {
-                case "dark": [Reason(condition: "daylight", light: .red)]
-                case "cold": [Reason(condition: "cold_water", light: .amber)]
-                default: [Reason(condition: "twilight", light: .amber), Reason(condition: "cold_water", light: .amber)]
-                }
+                let reasons: [Reason] =
+                    switch wide {
+                    case "dark": [Reason(condition: "daylight", light: .red)]
+                    case "cold": [Reason(condition: "cold_water", light: .amber)]
+                    default: [Reason(condition: "twilight", light: .amber), Reason(condition: "cold_water", light: .amber)]
+                    }
                 for i in view.hours.indices {
                     view.hours[i].lakeWide = LakeWide(light: reasons.map(\.light).max() ?? .green, reasons: reasons)
                 }
@@ -724,12 +747,16 @@ enum LakeRaster {
                         let nx = x + dx, ny = y + dy
                         guard (0..<w).contains(nx), (0..<h).contains(ny), filled[ny * w + nx] else { continue }
                         let j = (ny * w + nx) * 4
-                        sum.0 += Double(pixels[j]); sum.1 += Double(pixels[j + 1]); sum.2 += Double(pixels[j + 2])
+                        sum.0 += Double(pixels[j])
+                        sum.1 += Double(pixels[j + 1])
+                        sum.2 += Double(pixels[j + 2])
                         n += 1
                     }
                     guard n > 0 else { continue }
                     let j = (y * w + x) * 4
-                    pixels[j] = UInt8(sum.0 / n); pixels[j + 1] = UInt8(sum.1 / n); pixels[j + 2] = UInt8(sum.2 / n)
+                    pixels[j] = UInt8(sum.0 / n)
+                    pixels[j + 1] = UInt8(sum.1 / n)
+                    pixels[j + 2] = UInt8(sum.2 / n)
                     pixels[j + 3] = 255
                     water[y * w + x] = true
                 }
@@ -764,7 +791,8 @@ extension LakeRaster {
         let w = grid.cols, h = grid.rows
         guard w > 0, h > 0, !grid.cells.isEmpty, hour.wind.allSatisfy({ $0.other != nil }) else { return nil }
         let k = max(2, min(maxFine, maxFineSide / max(w, h)))
-        let cold = view.waterC.map { $0 < RowingLimits.coldWaterC }
+        let cold =
+            view.waterC.map { $0 < RowingLimits.coldWaterC }
             ?? hour.lakeWide.reasons.contains { $0.condition == "cold_water" }
         let limits = view.limits.forWater(cold ? 0 : nil)
         // The values blended between cells: wind, gusts, waves (m), visibility (log of m,
@@ -772,11 +800,15 @@ extension LakeRaster {
         let fields = 5
         func value(_ v: Double) -> Double? { v.isNaN ? nil : v }
         func judged(_ f: [Double]) -> Light {
-            var light = max(limits.light(value(f[0]), .windAmber, .windRed),
-                            limits.light(value(f[1]), .gustAmber, .gustRed),
-                            limits.light(value(f[2]), .waveAmber, .waveRed))
+            var light = max(
+                limits.light(value(f[0]), .windAmber, .windRed),
+                limits.light(value(f[1]), .gustAmber, .gustRed),
+                limits.light(value(f[2]), .waveAmber, .waveRed))
             // As LakeWind.fogLight and .extra: fog red under 500 m, amber to 1 km; heavy rain amber from 4 mm.
-            if !f[3].isNaN { let vis = exp(f[3]); light = max(light, vis < 500 ? .red : vis <= 1000 ? .amber : .green) }
+            if !f[3].isNaN {
+                let vis = exp(f[3])
+                light = max(light, vis < 500 ? .red : vis <= 1000 ? .amber : .green)
+            }
             if !f[4].isNaN, f[4] >= 4 { light = max(light, .amber) }
             return light
         }
@@ -825,7 +857,10 @@ extension LakeRaster {
                         let j = ny * w + nx
                         any = true
                         stays = max(stays, least[j])
-                        for f in 0..<fields where !values[j][f].isNaN { sum[f] += values[j][f]; count[f] += 1 }
+                        for f in 0..<fields where !values[j][f].isNaN {
+                            sum[f] += values[j][f]
+                            count[f] += 1
+                        }
                     }
                     guard any else { continue }
                     let j = y * w + x
@@ -850,14 +885,20 @@ extension LakeRaster {
                 let u = (Double(fx) + 0.5) / Double(k) - 0.5
                 let x0 = Int(u.rounded(.down)), tx = u - Double(x0)
                 // Bilinear between the four cell centres around the pixel, over the known ones.
-                for f in 0..<fields { sum[f] = 0; weights[f] = 0 }
+                for f in 0..<fields {
+                    sum[f] = 0
+                    weights[f] = 0
+                }
                 for corner in 0..<4 {
                     let dx = corner & 1, dy = corner >> 1
                     let weight = (dx == 0 ? 1 - tx : tx) * (dy == 0 ? 1 - ty : ty)
                     let x = x0 + dx, y = y0 + dy
                     guard weight > 0, x >= 0, x < w, y >= 0, y < h, known[y * w + x] else { continue }
                     let cell = values[y * w + x]
-                    for f in 0..<fields where !cell[f].isNaN { sum[f] += cell[f] * weight; weights[f] += weight }
+                    for f in 0..<fields where !cell[f].isNaN {
+                        sum[f] += cell[f] * weight
+                        weights[f] += weight
+                    }
                 }
                 // Rounded to a billionth: four cells of exactly 15 cm blend to 0.15 m, but the sums
                 // came out as 0.1499999… at one pixel per cell, a green dot under a 0.15 m limit
@@ -866,7 +907,10 @@ extension LakeRaster {
                 let light = max(least[cy * w + cx], judged(blended))
                 let c = wholeRed ? greyed(color(light)) : color(light)
                 let j = (fy * fw + fx) * 4
-                pixels[j] = UInt8(c.r); pixels[j + 1] = UInt8(c.g); pixels[j + 2] = UInt8(c.b); pixels[j + 3] = 255
+                pixels[j] = UInt8(c.r)
+                pixels[j + 1] = UInt8(c.g)
+                pixels[j + 2] = UInt8(c.b)
+                pixels[j + 3] = 255
             }
         }
         guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
@@ -925,7 +969,10 @@ enum WindArrows {
                 let t = length > 0 ? min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / length, 0), 1) : 0
                 let ex = a.x + t * dx - p.x, ey = a.y + t * dy - p.y
                 let d = ex * ex + ey * ey
-                if d <= best { best = d; found = true }
+                if d <= best {
+                    best = d
+                    found = true
+                }
             }
             return found ? best.squareRoot() : nil
         }
@@ -940,9 +987,11 @@ enum WindArrows {
     /// wind comes from the lake's forecast points, on land from `land` (the wind
     /// map's forecast); without it, land gets no arrows. Within `blend` of the
     /// `shore` the land's wind fades in from the lake's.
-    static func arrows(in area: CGRect, spacing: CGFloat, water: CGPath, from samples: [Sample],
-                       land: ((CGPoint) -> (towardDeg: Double, speedMs: Double)?)? = nil,
-                       shore: Shore? = nil, blend: CGFloat = 0) -> [Arrow] {
+    static func arrows(
+        in area: CGRect, spacing: CGFloat, water: CGPath, from samples: [Sample],
+        land: ((CGPoint) -> (towardDeg: Double, speedMs: Double)?)? = nil,
+        shore: Shore? = nil, blend: CGFloat = 0
+    ) -> [Arrow] {
         guard !samples.isEmpty, !area.isNull, !area.isEmpty, spacing > 0 else { return [] }
         var out: [Arrow] = []
         var y = (area.minY / spacing).rounded(.down) * spacing + spacing / 2
@@ -963,16 +1012,21 @@ enum WindArrows {
     }
 
     /// The land's wind at `p`, faded in from the lake's over `blend` from the shore.
-    private static func landWind(at p: CGPoint, _ land: ((CGPoint) -> (towardDeg: Double, speedMs: Double)?)?,
-                                 _ shore: Shore?, _ blend: CGFloat, _ samples: [Sample]) -> (towardDeg: Double, speedMs: Double)? {
+    private static func landWind(
+        at p: CGPoint, _ land: ((CGPoint) -> (towardDeg: Double, speedMs: Double)?)?,
+        _ shore: Shore?, _ blend: CGFloat, _ samples: [Sample]
+    ) -> (towardDeg: Double, speedMs: Double)? {
         guard let far = land?(p) else { return nil }
         guard blend > 0, let d = shore?.distance(to: p, within: blend), let lake = wind(at: p, from: samples) else { return far }
         return mix(lake, far, Double(d / blend))
     }
 
     /// `a` and `b` mixed, `t` of the way to `b`: directions as east and north parts, speeds in between.
-    static func mix(_ a: (towardDeg: Double, speedMs: Double), _ b: (towardDeg: Double, speedMs: Double), _ t: Double)
-        -> (towardDeg: Double, speedMs: Double) {
+    static func mix(
+        _ a: (towardDeg: Double, speedMs: Double), _ b: (towardDeg: Double, speedMs: Double), _ t: Double
+    )
+        -> (towardDeg: Double, speedMs: Double)
+    {
         let ra = a.towardDeg * .pi / 180, rb = b.towardDeg * .pi / 180
         let east = sin(ra) * (1 - t) + sin(rb) * t, north = cos(ra) * (1 - t) + cos(rb) * t
         let toward = east == 0 && north == 0 ? b.towardDeg : atan2(east, north) * 180 / .pi

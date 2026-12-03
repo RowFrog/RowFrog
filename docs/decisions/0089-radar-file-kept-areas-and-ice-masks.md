@@ -1,4 +1,4 @@
-# 0086. Radar from DWD's open-data file; lake warning areas and ice masks kept between runs
+# 0089. Radar from DWD's open-data file; lake warning areas and ice masks kept between runs
 
 - Date: 2026-11-30
 - Status: decided (owner, Pi forecast run thread, 29 Nov 2026 22:01 CET (21:01 UTC): "Let's try it" for the radar file, the kept lake warning areas and the kept ice masks)

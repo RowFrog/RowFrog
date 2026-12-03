@@ -147,21 +147,22 @@ enum BackgroundLibrary {
     }
 
     private static func satellite(clubID: String?) -> UIImage? {
-#if WIDGET_EXTENSION
-        return nil
-#else
-        guard let club = clubID ?? homeClubID, let lake = lakeByClub[club] else { return nil }
-        return MainActor.assumeIsolated {
-            let store = SatellitePictureStore.shared
-            guard let image = store.backgroundImage(lake) else { return nil }
-            // The picture covers its box north up, so the club's place in it follows from its launch point.
-            if focuses.object(forKey: image) == nil, let point = pointByClub[club],
-               let spot = place(of: point, in: store.pictures[lake]?.bbox) {
-                focuses.setObject(NSValue(cgPoint: spot), forKey: image)
+        #if WIDGET_EXTENSION
+            return nil
+        #else
+            guard let club = clubID ?? homeClubID, let lake = lakeByClub[club] else { return nil }
+            return MainActor.assumeIsolated {
+                let store = SatellitePictureStore.shared
+                guard let image = store.backgroundImage(lake) else { return nil }
+                // The picture covers its box north up, so the club's place in it follows from its launch point.
+                if focuses.object(forKey: image) == nil, let point = pointByClub[club],
+                    let spot = place(of: point, in: store.pictures[lake]?.bbox)
+                {
+                    focuses.setObject(NSValue(cgPoint: spot), forKey: image)
+                }
+                return image
             }
-            return image
-        }
-#endif
+        #endif
     }
 
     static var userDirectory: URL {
@@ -244,7 +245,8 @@ final class BackgroundPictures {
         _ = arrived
         if let image = BackgroundLibrary.cachedImage(for: choice, clubID: clubID, thumbnail: thumbnail) { return image }
         guard let key = BackgroundLibrary.cacheKey(for: choice, thumbnail: thumbnail),
-              !missing.contains(key), loading.insert(key).inserted else { return nil }
+            !missing.contains(key), loading.insert(key).inserted
+        else { return nil }
         Task {
             let image = await Task.detached(priority: .userInitiated) {
                 BackgroundLibrary.image(for: choice, thumbnail: thumbnail)
@@ -463,15 +465,15 @@ extension View {
     /// tint on top before iOS 26 or when built with an older Xcode.
     @ViewBuilder
     func glass(tint: Color? = nil, in shape: some Shape) -> some View {
-#if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular.tint(tint), in: shape)
-        } else {
+        #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                glassEffect(.regular.tint(tint), in: shape)
+            } else {
+                frostedGlass(tint: tint, in: shape)
+            }
+        #else
             frostedGlass(tint: tint, in: shape)
-        }
-#else
-        frostedGlass(tint: tint, in: shape)
-#endif
+        #endif
     }
 
     private func frostedGlass(tint: Color?, in shape: some Shape) -> some View {
@@ -498,9 +500,12 @@ struct PageBackground: ViewModifier {
         let frame = drawsPicture ? ownFrame : outerFrame
         content
             .environment(\.surface, image == nil ? .plain : settings.tileSurface)
-            .environment(\.frostPicture, image.flatMap {
-                frame.isEmpty ? nil : FrostPicture(image: BackgroundLibrary.blurred($0), frame: frame, focus: BackgroundLibrary.focus(of: $0))
-            })
+            .environment(
+                \.frostPicture,
+                image.flatMap {
+                    frame.isEmpty ? nil : FrostPicture(image: BackgroundLibrary.blurred($0), frame: frame, focus: BackgroundLibrary.focus(of: $0))
+                }
+            )
             .background {
                 if drawsPicture {
                     PagePicture(image: image, blurred: settings.blurBackground) { ownFrame = $0 }

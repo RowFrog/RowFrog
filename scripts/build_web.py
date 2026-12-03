@@ -26,7 +26,8 @@ def unescape(text: str) -> str:
 
 def german_table() -> dict[str, str]:
     source = Path("ios/RowFrog/Localization.swift").read_text(encoding="utf-8")
-    table = {unescape(k): unescape(v) for k, v in re.findall(STRING + r": " + STRING + ",", source)}
+    # \s*: swift-format may put a long German text on the next line.
+    table = {unescape(k): unescape(v) for k, v in re.findall(STRING + r":\s*" + STRING + ",", source)}
     extras = json.loads((WEB / "strings-de.json").read_text(encoding="utf-8"))
     return table | extras
 

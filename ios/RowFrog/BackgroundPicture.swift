@@ -59,7 +59,9 @@ struct BackgroundPicture: View {
                     .frame(height: 180)
             }
             .ignoresSafeArea()
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .global)
+            } action: { frame in
                 onFrame?(frame)
             }
             .accessibilityHidden(true)

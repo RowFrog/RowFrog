@@ -30,7 +30,8 @@ def app_texts() -> dict[str, str]:
         if path.name == "Localization.swift":
             continue
         source = path.read_text()
-        for pattern in (r"\btr\(" + STRING, r"englishTitle: " + STRING, r"\bSettingsSearch\(" + STRING):
+        # \s*: swift-format may move a long first argument to the next line.
+        for pattern in (r"\btr\(\s*" + STRING, r"englishTitle:\s*" + STRING, r"\bSettingsSearch\(\s*" + STRING):
             for text in re.findall(pattern, source):
                 texts.setdefault(unescape(text), path.name)
     return texts

@@ -28,13 +28,16 @@ struct RowingWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        RowingWidgetView(snapshot: entry.snapshot, family: family, focus: entry.focus, plain: entry.background == .system,
-                         layout: entry.layout, marks: entry.marks)
-            .containerBackground(for: .widget) {
-                WidgetBackdrop(background: entry.background, snapshot: entry.snapshot, picture: entry.picture,
-                               focus: entry.pictureFocus)
-            }
-            .widgetURL(URL(string: "rowfrog://club/\(entry.clubID)"))
+        RowingWidgetView(
+            snapshot: entry.snapshot, family: family, focus: entry.focus, plain: entry.background == .system,
+            layout: entry.layout, marks: entry.marks
+        )
+        .containerBackground(for: .widget) {
+            WidgetBackdrop(
+                background: entry.background, snapshot: entry.snapshot, picture: entry.picture,
+                focus: entry.pictureFocus)
+        }
+        .widgetURL(URL(string: "rowfrog://club/\(entry.clubID)"))
     }
 }
 
@@ -239,8 +242,9 @@ struct RowingProvider: AppIntentTimelineProvider {
             // An own place: the widget asks Open-Meteo itself, as the app does.
             let places = WidgetShared.defaults.dictionary(forKey: WidgetShared.ownPlacesKey) as? [String: [Double]] ?? [:]
             if let point = places[clubID], point.count == 2 {
-                let club = Club(id: clubID, name: "", shortName: nil, address: "", website: nil,
-                                launchPoint: Coordinate(lat: point[0], lon: point[1]), launchPointVerified: true, source: "own")
+                let club = Club(
+                    id: clubID, name: "", shortName: nil, address: "", website: nil,
+                    launchPoint: Coordinate(lat: point[0], lon: point[1]), launchPointVerified: true, source: "own")
                 if let forecast = try? await PlaceForecaster.load(club) {
                     WidgetForecasts.keep(forecast, for: clubID)
                     return forecast

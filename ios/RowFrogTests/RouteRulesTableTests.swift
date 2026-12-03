@@ -1,5 +1,6 @@
 import CoreLocation
 import XCTest
+
 @testable import RowFrog
 
 /// Reads testdata/rules/routes.json, the table the website's tests
@@ -7,12 +8,36 @@ import XCTest
 /// and timed alike in the app and on rowfrog.com.
 final class RouteRulesTableTests: XCTestCase {
     private struct Table: Decodable {
-        struct Between: Decodable { let from, to: String; let m, deg: Double? }
-        struct Relation: Decodable { let heading, windFrom: Double; let relation: String }
-        struct Pace: Decodable { let seconds: Double; let text: String }
-        struct Step: Decodable { let op: String; let point: String?; let index: Int? }
-        struct Edit: Decodable { let `case`: String; let start: [String]; let ops: [Step]; let points: [String]; let loop: Bool }
-        struct Current: Decodable { let at: String; let heading: Double; let flow: [[String]]; let cosine: Double }
+        struct Between: Decodable {
+            let from, to: String
+            let m, deg: Double?
+        }
+        struct Relation: Decodable {
+            let heading, windFrom: Double
+            let relation: String
+        }
+        struct Pace: Decodable {
+            let seconds: Double
+            let text: String
+        }
+        struct Step: Decodable {
+            let op: String
+            let point: String?
+            let index: Int?
+        }
+        struct Edit: Decodable {
+            let `case`: String
+            let start: [String]
+            let ops: [Step]
+            let points: [String]
+            let loop: Bool
+        }
+        struct Current: Decodable {
+            let at: String
+            let heading: Double
+            let flow: [[String]]
+            let cosine: Double
+        }
         let points: [String: [Double]]
         let distance, heading: [Between]
         let windRelation: [Relation]

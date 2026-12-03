@@ -49,8 +49,9 @@ struct ConditionTile: View {
     private var light: Light? { condition.cause(in: hour) }
     /// Amber or red while this value sets the light; its value then takes that colour.
     private var cause: Color? {
-        light?.causeTint ?? (condition == .waterTemperature
-            ? ColdWaterKit.valueTint(waterC: data.water?.celsius ?? data.estimatedWater, limits: data.limits) : nil)
+        light?.causeTint
+            ?? (condition == .waterTemperature
+                ? ColdWaterKit.valueTint(waterC: data.water?.celsius ?? data.estimatedWater, limits: data.limits) : nil)
     }
 
     private func header(_ title: String) -> some View {
@@ -81,7 +82,11 @@ struct ConditionTile: View {
         case .wind: Format.wind(hour.windSpeedMs)
         case .waves: Format.waves(hour.waveHeightM)
         case .waterTemperature:
-            if data.water == nil, let estimate = data.estimatedWater { "≈ " + Format.degrees(estimate, digits: 0) } else { Format.degrees(data.water?.celsius, digits: 1) }
+            if data.water == nil, let estimate = data.estimatedWater {
+                "≈ " + Format.degrees(estimate, digits: 0)
+            } else {
+                Format.degrees(data.water?.celsius, digits: 1)
+            }
         case .precipitation:
             data.rainLines.value
         case .visibility: Format.distance(hour.visibilityM)
@@ -184,8 +189,9 @@ struct ConditionTile: View {
                 // In the last hour before sunset the minutes left take the sunrise's place, in the
                 // light's colour; the sun line of the closed tile counts too (owner's pick E, 20 Nov 2026).
                 if DaylightRule.light(at: data.moment, days: data.forecast.daylight ?? []) == .amber {
-                    sunLine(Format.time(sunset), tr("%@ left", Format.timeLeft(from: data.moment, to: sunset)), detailTint: cause,
-                            sunrise: sunrise, sunset: sunset, at: data.moment)
+                    sunLine(
+                        Format.time(sunset), tr("%@ left", Format.timeLeft(from: data.moment, to: sunset)), detailTint: cause,
+                        sunrise: sunrise, sunset: sunset, at: data.moment)
                 } else {
                     sunLine(Format.time(sunset), tr("Sunrise %@", Format.time(sunrise)), sunrise: sunrise, sunset: sunset, at: data.moment)
                 }
@@ -201,14 +207,17 @@ struct ConditionTile: View {
 
     /// Laid out like the other tiles: value and detail on the left, the sun path on the right.
     /// The value takes the light's colour while daylight sets it, as the other tiles' values do.
-    private func sunLine(_ value: String, _ detail: String, detailTint: Color? = nil,
-                         sunrise: Date, sunset: Date, at: Date) -> some View {
+    private func sunLine(
+        _ value: String, _ detail: String, detailTint: Color? = nil,
+        sunrise: Date, sunset: Date, at: Date
+    ) -> some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(value).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(cause ?? .primary)
                     .accessibilityLabel(light == nil ? value : value + ", " + tr("Sets the light: %@", light?.title ?? ""))
-                Text(detail).font(.caption2).foregroundStyle(detailTint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(detail).font(.caption2).foregroundStyle(detailTint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)).lineLimit(1).minimumScaleFactor(
+                    0.8)
             }
             Spacer(minLength: 0)
             SunPath(sunrise: sunrise, sunset: sunset, at: at, lineWidth: 2).frame(width: 64, height: Self.graphicHeight)
@@ -244,25 +253,32 @@ struct ConditionGraphic: View {
         case .waves:
             let userLimits = data.limits
             let top = userLimits.value(.waveRed) * 4 / 3
-            ScaleBar(fraction: (hour.waveHeightM ?? 0) / top,
-                     zones: [(0, .green), (userLimits.value(.waveAmber) / top, .orange), (userLimits.value(.waveRed) / top, .red)])
+            ScaleBar(
+                fraction: (hour.waveHeightM ?? 0) / top,
+                zones: [(0, .green), (userLimits.value(.waveAmber) / top, .orange), (userLimits.value(.waveRed) / top, .red)])
         case .waterTemperature:
             if let c = data.water?.celsius {
                 // Blues for cold water: it calls for a life jacket, not a warning colour.
-                ScaleBar(fraction: c / 25, zones: [(0, ColdWaterKit.deep), (0.16, ColdWaterKit.color),
-                                                   (0.4, ColdWaterKit.color.opacity(0.45)), (0.6, .green)])
+                ScaleBar(
+                    fraction: c / 25,
+                    zones: [
+                        (0, ColdWaterKit.deep), (0.16, ColdWaterKit.color),
+                        (0.4, ColdWaterKit.color.opacity(0.45)), (0.6, .green),
+                    ])
             }
         case .precipitation:
             if let radar = data.radarAhead {
-                RadarSparkBars(radar: radar.steps.map(\.mmPerHour),
-                               forecast: data.future.filter { $0.time >= radar.end }.prefix(4).map { $0.precipitationMm ?? 0 })
+                RadarSparkBars(
+                    radar: radar.steps.map(\.mmPerHour),
+                    forecast: data.future.filter { $0.time >= radar.end }.prefix(4).map { $0.precipitationMm ?? 0 })
             } else {
                 SparkBars(values: data.future.prefix(8).map { $0.precipitationMm ?? 0 })
             }
         case .visibility:
             // 100 m at the left to 40 km at the right, stretched at the bottom.
-            ScaleBar(fraction: log10(max(hour.visibilityM ?? 40_000, 100) / 100) / log10(400),
-                     zones: [(0, .red), (0.27, .orange), (0.384, .green)])
+            ScaleBar(
+                fraction: log10(max(hour.visibilityM ?? 40_000, 100) / 100) / log10(400),
+                zones: [(0, .red), (0.27, .orange), (0.384, .green)])
         case .cloudCover:
             HStack(spacing: 0) {
                 SymbolFill(outline: "cloud", filled: "cloud.fill", fraction: (hour.cloudCoverPct ?? 0) / 100, color: .gray, size: 18)
@@ -310,8 +326,9 @@ struct SunPath: View {
 
     var body: some View {
         let rise = clock(sunrise), down = clock(sunset)
-        SunPathGraph(firstLight: rise, sunrise: rise, noon: (rise + down) / 2, sunset: down, lastLight: down,
-                     now: clock(at), lineWidth: lineWidth)
+        SunPathGraph(
+            firstLight: rise, sunrise: rise, noon: (rise + down) / 2, sunset: down, lastLight: down,
+            now: clock(at), lineWidth: lineWidth)
     }
 
     private func clock(_ date: Date) -> Double {
@@ -356,13 +373,17 @@ struct ConditionTileGrid: Layout {
 
     // The grid lines up with nothing outside it, so the stacks around it don't make
     // SwiftUI place every tile again to find an alignment guide (as TopTileGrid).
-    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout Cache) -> CGFloat? {
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? {
         nil
     }
 
-    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout Cache) -> CGFloat? {
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? {
         nil
     }
 

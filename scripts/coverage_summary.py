@@ -7,9 +7,10 @@
 
 pytest: the JSON from pytest-cov (--cov-report=json). node: the output of
 `node --test --experimental-test-coverage`. xccov: `xcrun xccov view --report
---only-targets --json`. For pytest an optional fourth argument keeps only the
-files inside that folder, seen from where the script runs (one JSON for the
-package and the scripts folder, each with its own total). Prints the total and the files tested least, so a gap
+--json` (with --only-targets the targets only; without, also the files tested
+least). For pytest an optional fourth argument keeps only the files inside that
+folder, seen from where the script runs (one JSON for the package and the
+scripts folder, each with its own total). Prints the total and the files tested least, so a gap
 shows without opening the logs. Information only: it never fails the job.
 """
 import json
@@ -67,10 +68,15 @@ def node_report(path):
 def xccov_report(path):
     targets = json.load(open(path))
     targets = targets.get("targets", targets) if isinstance(targets, dict) else targets
-    rows = [(t["name"], 100 * t["lineCoverage"]) for t in targets if "Tests" not in t["name"]]
-    lines = sum(t.get("executableLines", 0) for t in targets if "Tests" not in t["name"])
-    covered = sum(t.get("coveredLines", 0) for t in targets if "Tests" not in t["name"])
-    return (100 * covered / lines if lines else None), rows
+    targets = [t for t in targets if "Tests" not in t["name"]]
+    rows = [(t["name"], 100 * t["lineCoverage"]) for t in targets]
+    lines = sum(t.get("executableLines", 0) for t in targets)
+    covered = sum(t.get("coveredLines", 0) for t in targets)
+    # A report made without --only-targets lists each target's files too: the
+    # ones tested least follow the targets (files of 20 lines or more).
+    files = sorted(((f"{t['name']}: {f['name']}", 100 * f["lineCoverage"]) for t in targets
+                    for f in t.get("files", []) if f.get("executableLines", 0) >= 20), key=lambda r: r[1])
+    return (100 * covered / lines if lines else None), rows + files[:LOWEST]
 
 
 def main():
@@ -84,7 +90,7 @@ def main():
     print(f"### Test coverage: {title}\n")
     print(f"**{total:.0f} %** of lines run by the tests.\n" if total is not None else "No total.\n")
     if rows:
-        print(("Targets:" if kind == "xccov" else "Tested least:") + "\n")
+        print(("Targets, then the files tested least:" if kind == "xccov" else "Tested least:") + "\n")
         print(table(rows) + "\n")
 
 

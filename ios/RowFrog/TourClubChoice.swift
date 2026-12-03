@@ -70,7 +70,9 @@ struct ClubChoicePage: View {
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("tour-search-\(page.rawValue)")
             if !search.isEmpty {
-                Button { search = "" } label: {
+                Button {
+                    search = ""
+                } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .accessibilityLabel(tr("Cancel"))
@@ -181,4 +183,3 @@ struct ClubChoicePage: View {
         .accessibilityIdentifier("tour-club-\(page.rawValue)-\(club.id)")
     }
 }
-

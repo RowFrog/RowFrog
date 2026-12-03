@@ -225,21 +225,22 @@ enum TimeFormat: String, CaseIterable, Identifiable {
         Self.formatters[self]!.dateFormat.contains("a")
     }
 
-    private static let formatters: [TimeFormat: DateFormatter] = Dictionary(uniqueKeysWithValues: allCases.map { format in
-        let f = DateFormatter()
-        switch format {
-        case .device:
-            f.locale = .current
-            f.dateFormat = DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: .current) ?? "HH:mm"
-        case .hours24:
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "HH:mm"
-        case .hours12:
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "h:mm a"
-        }
-        return (format, f)
-    })
+    private static let formatters: [TimeFormat: DateFormatter] = Dictionary(
+        uniqueKeysWithValues: allCases.map { format in
+            let f = DateFormatter()
+            switch format {
+            case .device:
+                f.locale = .current
+                f.dateFormat = DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: .current) ?? "HH:mm"
+            case .hours24:
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.dateFormat = "HH:mm"
+            case .hours12:
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.dateFormat = "h:mm a"
+            }
+            return (format, f)
+        })
 
     /// The hour alone, "17", "8" or "5 PM", as the night line of the hourly table shows it.
     func hour(from date: Date) -> String {
@@ -292,13 +293,14 @@ enum DateFormat: String, CaseIterable, Identifiable {
 
     /// Made once per pattern instead of for every date (review of 29 Nov 2026). The time zone
     /// follows the device's, as a formatter made at the moment of the call did.
-    private static let fixedFormatters: [String: DateFormatter] = Dictionary(uniqueKeysWithValues: ["dd.MM.yyyy", "MM/dd/yyyy", "yyyy-MM-dd"].map { pattern in
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .autoupdatingCurrent
-        f.dateFormat = pattern
-        return (pattern, f)
-    })
+    private static let fixedFormatters: [String: DateFormatter] = Dictionary(
+        uniqueKeysWithValues: ["dd.MM.yyyy", "MM/dd/yyyy", "yyyy-MM-dd"].map { pattern in
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = .autoupdatingCurrent
+            f.dateFormat = pattern
+            return (pattern, f)
+        })
 }
 
 /// Values in the user's units. Without a unit the number alone, for the

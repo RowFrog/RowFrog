@@ -26,8 +26,10 @@ struct LocationListView: View {
     /// Screenshot hook `-RWBrowse YES` (the country list) or `-RWBrowse <code>` (one country).
     @State private var browseHook: String?
 
-    init(locations: LocationStore, forecasts: ForecastStore, initialSearch: String = "", selectedID: String? = nil,
-         hideList: (() -> Void)? = nil, sharedPicture: Bool = false, select: @escaping (Club) -> Void) {
+    init(
+        locations: LocationStore, forecasts: ForecastStore, initialSearch: String = "", selectedID: String? = nil,
+        hideList: (() -> Void)? = nil, sharedPicture: Bool = false, select: @escaping (Club) -> Void
+    ) {
         self.locations = locations
         self.forecasts = forecasts
         self.selectedID = selectedID
@@ -40,190 +42,200 @@ struct LocationListView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-            List {
-                if search.isEmpty {
-                    ForEach(locations.saved) { club in
-                        Button { select(club) } label: {
-                            LocationSummaryRow(
-                                club: club,
-                                lake: locations.lake(of: club),
-                                isHome: club.id == locations.homeID,
-                                forecast: forecasts.forecasts[club.id]
+                List {
+                    if search.isEmpty {
+                        ForEach(locations.saved) { club in
+                            Button {
+                                select(club)
+                            } label: {
+                                LocationSummaryRow(
+                                    club: club,
+                                    lake: locations.lake(of: club),
+                                    isHome: club.id == locations.homeID,
+                                    forecast: forecasts.forecasts[club.id]
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("list-club-\(club.id)")
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                            .listRowBackground(
+                                RoundedRectangle(cornerRadius: 18)
+                                    .fill(club.id == selectedID ? Color.accentColor.opacity(0.18) : Color.clear)
+                                    .padding(.horizontal, 10)
                             )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("list-club-\(club.id)")
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                        .listRowBackground(
-                            RoundedRectangle(cornerRadius: 18)
-                                .fill(club.id == selectedID ? Color.accentColor.opacity(0.18) : Color.clear)
-                                .padding(.horizontal, 10)
-                        )
-                        .swipeActions(edge: .trailing) {
-                            if club.id != locations.homeID {
-                                Button(role: .destructive) { locations.remove(club) } label: {
-                                    Label(tr("Remove"), systemImage: "trash")
+                            .swipeActions(edge: .trailing) {
+                                if club.id != locations.homeID {
+                                    Button(role: .destructive) {
+                                        locations.remove(club)
+                                    } label: {
+                                        Label(tr("Remove"), systemImage: "trash")
+                                    }
                                 }
                             }
-                        }
-                        .swipeActions(edge: .leading) {
-                            if club.id != locations.homeID {
-                                Button { locations.makeHome(club) } label: {
-                                    Label(tr("Home base"), systemImage: "house.fill")
+                            .swipeActions(edge: .leading) {
+                                if club.id != locations.homeID {
+                                    Button {
+                                        locations.makeHome(club)
+                                    } label: {
+                                        Label(tr("Home base"), systemImage: "house.fill")
+                                    }
+                                    .tint(.blue)
                                 }
-                                .tint(.blue)
                             }
+                            .task { await forecasts.load(club.id) }
+                            .moveDisabled(club.id == locations.homeID)
+                            .deleteDisabled(club.id == locations.homeID)
                         }
-                        .task { await forecasts.load(club.id) }
-                        .moveDisabled(club.id == locations.homeID)
-                        .deleteDisabled(club.id == locations.homeID)
-                    }
-                    // Touch and hold a row to drag it, or use Edit, as in the Weather app.
-                    .onMove { locations.move(fromOffsets: $0, toOffset: $1) }
-                    .onDelete { offsets in
-                        let saved = locations.saved
-                        offsets.map { saved[$0] }.forEach(locations.remove)
-                    }
-                    if let updated = locations.saved.compactMap({ forecasts.forecasts[$0.id]?.generatedAt }).min() {
-                        // The oldest update: what the whole list is at least as new as. Only the
-                        // time, as the widget: clubs can come from different model runs (decision 0039).
-                        Text(LocationPageView.updatedLine(run: nil, updated: updated))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                    }
-                } else {
-                    if locations.countries.count > 1 {
-                        CountryChips(countries: locations.countries, selection: $countryFilter)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                    }
-                    let results = locations.search(search, country: countryFilter, near: KnownLocation.coordinate)
-                    let showsFlags = locations.loadedCountries.count > 1 && countryFilter == nil
-                    if results.isEmpty {
-                        if locations.loadingCountries.isEmpty {
-                            ContentUnavailableView.search(text: search)
-                                .listRowBackground(Color.clear)
-                        } else {
-                            ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                        // Touch and hold a row to drag it, or use Edit, as in the Weather app.
+                        .onMove { locations.move(fromOffsets: $0, toOffset: $1) }
+                        .onDelete { offsets in
+                            let saved = locations.saved
+                            offsets.map { saved[$0] }.forEach(locations.remove)
                         }
-                    }
-                    ForEach(results) { club in
-                        SearchResultRow(club: club, lake: locations.lake(of: club), saved: locations.isSaved(club),
-                                        flag: showsFlags ? Country.flag(club.countryCode) : nil) {
-                            locations.add(club)
-                            search = ""
-                        }
-                    }
-                    Button { addingPlace = true } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label(tr("Not in the list? Add a place"), systemImage: "mappin.and.ellipse")
-                            Text(tr("Put your club, boathouse or spot on the map yourself."))
+                        if let updated = locations.saved.compactMap({ forecasts.forecasts[$0.id]?.generatedAt }).min() {
+                            // The oldest update: what the whole list is at least as new as. Only the
+                            // time, as the widget: clubs can come from different model runs (decision 0039).
+                            Text(LocationPageView.updatedLine(run: nil, updated: updated))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                        }
+                    } else {
+                        if locations.countries.count > 1 {
+                            CountryChips(countries: locations.countries, selection: $countryFilter)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                        }
+                        let results = locations.search(search, country: countryFilter, near: KnownLocation.coordinate)
+                        let showsFlags = locations.loadedCountries.count > 1 && countryFilter == nil
+                        if results.isEmpty {
+                            if locations.loadingCountries.isEmpty {
+                                ContentUnavailableView.search(text: search)
+                                    .listRowBackground(Color.clear)
+                            } else {
+                                ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                            }
+                        }
+                        ForEach(results) { club in
+                            SearchResultRow(
+                                club: club, lake: locations.lake(of: club), saved: locations.isSaved(club),
+                                flag: showsFlags ? Country.flag(club.countryCode) : nil
+                            ) {
+                                locations.add(club)
+                                search = ""
+                            }
+                        }
+                        Button {
+                            addingPlace = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(tr("Not in the list? Add a place"), systemImage: "mappin.and.ellipse")
+                                Text(tr("Put your club, boathouse or spot on the map yourself."))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .pageBackground(sharedPicture ? .clubPages : .list, clubID: sharedPicture ? selectedID : nil, drawsPicture: !sharedPicture)
+                .modifier(ClearNavigationBackground(active: sharedPicture))
+                .navigationTitle(tr("Locations"))
+                .titleShrinksOnScroll($scrolled)
+                .clubSearch($search, prompt: Text(tr("Club, lake or town")), besidePage: hideList != nil)
+                .onChange(of: search) { if !search.isEmpty { editMode = .inactive } }
+                .environment(\.editMode, $editMode)
+                // As in the Weather app: no way back but the clubs' cards, the
+                // list's other tasks behind "…" at the top, and the cog beside
+                // the search at the bottom, where the club pages have it too.
+                // Beside the page (iPad) the sidebar button sits level with the title
+                // and the cog is on the club page.
+                .sideListHeader(hideList, search: $search, scrolled: scrolled) {
+                    Group {
+                        if editMode.isEditing {
+                            Button(tr("Done")) { withAnimation { editMode = .inactive } }
+                                .fontWeight(.semibold)
+                                .padding(.horizontal, 14)
+                                .frame(height: 44)
+                                .floatingControl(Capsule())
+                        } else {
+                            moreMenu
+                                .font(.title3)
+                                .frame(width: 44, height: 44)
+                                .floatingControl(Circle())
                         }
                     }
-                    .listRowBackground(Color.clear)
                 }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .pageBackground(sharedPicture ? .clubPages : .list, clubID: sharedPicture ? selectedID : nil, drawsPicture: !sharedPicture)
-            .modifier(ClearNavigationBackground(active: sharedPicture))
-            .navigationTitle(tr("Locations"))
-            .titleShrinksOnScroll($scrolled)
-            .clubSearch($search, prompt: Text(tr("Club, lake or town")), besidePage: hideList != nil)
-            .onChange(of: search) { if !search.isEmpty { editMode = .inactive } }
-            .environment(\.editMode, $editMode)
-            // As in the Weather app: no way back but the clubs' cards, the
-            // list's other tasks behind "…" at the top, and the cog beside
-            // the search at the bottom, where the club pages have it too.
-            // Beside the page (iPad) the sidebar button sits level with the title
-            // and the cog is on the club page.
-            .sideListHeader(hideList, search: $search, scrolled: scrolled) {
-                Group {
-                    if editMode.isEditing {
-                        Button(tr("Done")) { withAnimation { editMode = .inactive } }
-                            .fontWeight(.semibold)
-                            .padding(.horizontal, 14)
-                            .frame(height: 44)
-                            .floatingControl(Capsule())
-                    } else {
-                        moreMenu
-                            .font(.title3)
-                            .frame(width: 44, height: 44)
-                            .floatingControl(Circle())
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if editMode.isEditing {
+                            Button(tr("Done")) { withAnimation { editMode = .inactive } }
+                                .fontWeight(.semibold)
+                        } else {
+                            moreMenu
+                        }
                     }
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if editMode.isEditing {
-                        Button(tr("Done")) { withAnimation { editMode = .inactive } }
-                            .fontWeight(.semibold)
+                .settingsBesideSearch(hideList == nil) { showingSettings = true }
+                .navigationDestination(isPresented: $browsing) { CountryListView(locations: locations) }
+                // Searching all countries, or one, loads the clubs not loaded yet.
+                .task(id: "\(search.isEmpty)|\(countryFilter ?? "all")") {
+                    guard !search.isEmpty else { return }
+                    await locations.ensureLoaded(countryFilter.map { [$0] } ?? locations.unloadedCountries)
+                }
+                .navigationDestination(item: $browseHook) { code in
+                    if let country = locations.country(code) {
+                        CountryWatersView(locations: locations, country: country)
                     } else {
-                        moreMenu
+                        CountryListView(locations: locations)
                     }
                 }
-            }
-            .settingsBesideSearch(hideList == nil) { showingSettings = true }
-            .navigationDestination(isPresented: $browsing) { CountryListView(locations: locations) }
-            // Searching all countries, or one, loads the clubs not loaded yet.
-            .task(id: "\(search.isEmpty)|\(countryFilter ?? "all")") {
-                guard !search.isEmpty else { return }
-                await locations.ensureLoaded(countryFilter.map { [$0] } ?? locations.unloadedCountries)
-            }
-            .navigationDestination(item: $browseHook) { code in
-                if let country = locations.country(code) {
-                    CountryWatersView(locations: locations, country: country)
-                } else {
-                    CountryListView(locations: locations)
+                .task {
+                    // Screenshot hooks: `-RWAddPlace YES` opens "Add a place", `-RWBrowse` browses.
+                    let args = UserDefaults.standard
+                    guard args.bool(forKey: DefaultsKey.addPlace) || args.string(forKey: DefaultsKey.browse) != nil else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                    if args.bool(forKey: DefaultsKey.addPlace) { addingPlace = true }
+                    browseHook = args.string(forKey: DefaultsKey.browse)
                 }
-            }
-            .task {
-                // Screenshot hooks: `-RWAddPlace YES` opens "Add a place", `-RWBrowse` browses.
-                let args = UserDefaults.standard
-                guard args.bool(forKey: DefaultsKey.addPlace) || args.string(forKey: DefaultsKey.browse) != nil else { return }
-                try? await Task.sleep(for: .seconds(1))
-                if args.bool(forKey: DefaultsKey.addPlace) { addingPlace = true }
-                browseHook = args.string(forKey: DefaultsKey.browse)
-            }
-            .sheet(isPresented: $addingPlace) {
-                AddPlaceView(locations: locations, name: search) { place in
-                    search = ""
-                    select(place.club)
-                }
-                .environment(\.locale, AppSettings.shared.locale)
-            }
-            .sheet(isPresented: $showingSettings) {
-                SettingsView(locations: locations)
+                .sheet(isPresented: $addingPlace) {
+                    AddPlaceView(locations: locations, name: search) { place in
+                        search = ""
+                        select(place.club)
+                    }
                     .environment(\.locale, AppSettings.shared.locale)
-            }
-            // Pull down to reload every saved location at once, as in Mail.
-            .refreshable { await forecasts.refresh(locations.saved.map(\.id)) }
-            .task {
-                // Screenshot hook: `-RWEditList YES` starts with the list in edit mode.
-                guard UserDefaults.standard.bool(forKey: DefaultsKey.editList) else { return }
-                try? await Task.sleep(for: .seconds(1))
-                editMode = .active
-            }
-            .task {
-                // Screenshot hook: `-RWShowSettings YES` opens the settings once the list is up.
-                guard UserDefaults.standard.bool(forKey: DefaultsKey.showSettings) else { return }
-                try? await Task.sleep(for: .seconds(1))
-                showingSettings = true
-            }
-            .task {
-                // Screenshot hook: `-RWScrollPage n` (n > 0) scrolls to the end of the list.
-                guard UserDefaults.standard.integer(forKey: DefaultsKey.scrollPage) > 0, let last = locations.saved.last else { return }
-                try? await Task.sleep(for: .seconds(3))
-                withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-            }
+                }
+                .sheet(isPresented: $showingSettings) {
+                    SettingsView(locations: locations)
+                        .environment(\.locale, AppSettings.shared.locale)
+                }
+                // Pull down to reload every saved location at once, as in Mail.
+                .refreshable { await forecasts.refresh(locations.saved.map(\.id)) }
+                .task {
+                    // Screenshot hook: `-RWEditList YES` starts with the list in edit mode.
+                    guard UserDefaults.standard.bool(forKey: DefaultsKey.editList) else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                    editMode = .active
+                }
+                .task {
+                    // Screenshot hook: `-RWShowSettings YES` opens the settings once the list is up.
+                    guard UserDefaults.standard.bool(forKey: DefaultsKey.showSettings) else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                    showingSettings = true
+                }
+                .task {
+                    // Screenshot hook: `-RWScrollPage n` (n > 0) scrolls to the end of the list.
+                    guard UserDefaults.standard.integer(forKey: DefaultsKey.scrollPage) > 0, let last = locations.saved.last else { return }
+                    try? await Task.sleep(for: .seconds(3))
+                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
             }
         }
     }
@@ -231,17 +243,23 @@ struct LocationListView: View {
     /// Edit list, browsing by country and adding an own place, in one menu.
     private var moreMenu: some View {
         Menu {
-            Button { withAnimation { editMode = .active } } label: {
+            Button {
+                withAnimation { editMode = .active }
+            } label: {
                 Label(tr("Edit list"), systemImage: "pencil")
             }
             .disabled(!search.isEmpty || locations.saved.count < 2)
             Divider()
             if locations.countries.count > 1 {
-                Button { browsing = true } label: {
+                Button {
+                    browsing = true
+                } label: {
                     Label(tr("Browse clubs by country"), systemImage: "globe.europe.africa")
                 }
             }
-            Button { addingPlace = true } label: {
+            Button {
+                addingPlace = true
+            } label: {
                 Label(tr("Add a place yourself"), systemImage: "mappin.and.ellipse")
             }
         } label: {
@@ -304,7 +322,7 @@ private struct LocationSummaryRow: View {
                     if let now {
                         Text(now.light.title(stale: stale)).font(.subheadline.weight(.semibold))
                         if let forecast, stale {
-                            Label(tr("As of %@", Format.dayTime(forecast.generatedAt)), systemImage: "clock.badge.exclamationmark")
+                            Label(tr("As of %@", Format.dayTime(forecast.dataTime)), systemImage: "clock.badge.exclamationmark")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.orange)
                         }
@@ -319,8 +337,10 @@ private struct LocationSummaryRow: View {
                                 .font(.caption)
                                 .lineLimit(2)
                         }
-                        if let kit = ColdWaterKit(waterC: forecast?.waterTemperature?.celsius ?? forecast?.estimatedWaterC,
-                                                limits: AppSettings.shared.limits(at: forecast?.clubId)) {
+                        if let kit = ColdWaterKit(
+                            waterC: forecast?.waterTemperature?.celsius ?? forecast?.estimatedWaterC,
+                            limits: AppSettings.shared.limits(at: forecast?.clubId))
+                        {
                             Label(kit.title, systemImage: ColdWaterKit.symbol)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(ColdWaterKit.color)
@@ -333,20 +353,25 @@ private struct LocationSummaryRow: View {
                         // Amber only for a warning that changes the light now or soon; later or frost-like ones grey.
                         let warning = headline.warning, info = headline.urgency == .info
                         // Grey ones as short as "Frost from 23:00": the column is narrow and the sign says it is a warning.
-                        Label(info ? warning.compactLabel(at: .now) : warning.shortLabel(at: .now), systemImage: info ? "info.circle" : "exclamationmark.triangle.fill")
-                            .font(.caption.weight(info ? .regular : .semibold))
-                            .foregroundStyle(info ? Color.secondary : warning.severity == "minor" ? Color.orange : warning.color)
-                            .lineLimit(1)
-                            .labelStyle(ListLineLabelStyle())
+                        Label(
+                            info ? warning.compactLabel(at: .now) : warning.shortLabel(at: .now),
+                            systemImage: info ? "info.circle" : "exclamationmark.triangle.fill"
+                        )
+                        .font(.caption.weight(info ? .regular : .semibold))
+                        .foregroundStyle(info ? Color.secondary : warning.severity == "minor" ? Color.orange : warning.color)
+                        .lineLimit(1)
+                        .labelStyle(ListLineLabelStyle())
                     }
                     if let forecast, let sun = forecast.sunState(at: .now) {
                         Group {
                             switch sun {
                             // Symbol and time only, like the numbers beside it; VoiceOver still says the word.
-                            case let .up(_, sunset): Label(Format.time(sunset), systemImage: "sunset.fill")
-                                .accessibilityLabel(tr("Sunset %@", Format.time(sunset)))
-                            case let .down(sunrise, _): Label(Format.time(sunrise), systemImage: "sunrise.fill")
-                                .accessibilityLabel(tr("Sunrise %@", Format.time(sunrise)))
+                            case let .up(_, sunset):
+                                Label(Format.time(sunset), systemImage: "sunset.fill")
+                                    .accessibilityLabel(tr("Sunset %@", Format.time(sunset)))
+                            case let .down(sunrise, _):
+                                Label(Format.time(sunrise), systemImage: "sunrise.fill")
+                                    .accessibilityLabel(tr("Sunrise %@", Format.time(sunrise)))
                             }
                         }
                         .font(.caption)
@@ -477,7 +502,9 @@ private extension View {
     /// As in the Weather app: the big title level with "…" at the top, small
     /// and centred in the bar once the list scrolls.
     func titleShrinksOnScroll(_ scrolled: Binding<Bool>) -> some View {
-        onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 12 } action: { _, now in
+        onScrollGeometryChange(for: Bool.self) {
+            $0.contentOffset.y + $0.contentInsets.top > 12
+        } action: { _, now in
             withAnimation(.easeInOut(duration: 0.2)) { scrolled.wrappedValue = now }
         }
         .toolbarTitleDisplayMode(scrolled.wrappedValue ? .inline : .inlineLarge)
@@ -499,19 +526,33 @@ private extension View {
     private func settingsBar(_ open: @escaping () -> Void) -> some View {
         let cog = Button(action: open) { Image(systemName: "gearshape") }
             .accessibilityLabel(tr("Settings"))
-#if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            toolbar {
-                ToolbarItem(placement: .bottomBar) { cog }
-                ToolbarSpacer(.fixed, placement: .bottomBar)
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                toolbar {
+                    ToolbarItem(placement: .bottomBar) { cog }
+                    ToolbarSpacer(.fixed, placement: .bottomBar)
+                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                }
+            } else {
+                toolbar {
+                    ToolbarItem(placement: .bottomBar) {
+                        HStack {
+                            cog
+                            Spacer()
+                        }
+                    }
+                }
             }
-        } else {
-            toolbar { ToolbarItem(placement: .bottomBar) { HStack { cog; Spacer() } } }
-        }
-#else
-        toolbar { ToolbarItem(placement: .bottomBar) { HStack { cog; Spacer() } } }
-#endif
+        #else
+            toolbar {
+                ToolbarItem(placement: .bottomBar) {
+                    HStack {
+                        cog
+                        Spacer()
+                    }
+                }
+            }
+        #endif
     }
 
     /// Beside the club page (iPad) the list draws its own top: the sidebar
@@ -519,8 +560,10 @@ private extension View {
     /// list below them, as Apple's guide has it for a sidebar. In the
     /// navigation bar iPadOS put the sidebar button behind a second "…".
     @ViewBuilder
-    func sideListHeader<Trailing: View>(_ hide: (() -> Void)?, search: Binding<String>, scrolled: Bool,
-                                        @ViewBuilder trailing: () -> Trailing) -> some View {
+    func sideListHeader<Trailing: View>(
+        _ hide: (() -> Void)?, search: Binding<String>, scrolled: Bool,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
         if let hide {
             toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) {
@@ -574,7 +617,9 @@ private struct SideListHeader<Trailing: View>: View {
                 trailing
             }
             // The club page's top buttons stay level with these (PageTopButtons).
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { y in
+            .onGeometryChange(for: CGFloat.self) {
+                $0.frame(in: .global).midY
+            } action: { y in
                 PageScroll.shared.update(listButtonsMidY: y)
             }
             HStack(spacing: 6) {

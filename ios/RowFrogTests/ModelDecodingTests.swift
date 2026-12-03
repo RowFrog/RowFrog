@@ -1,21 +1,22 @@
 import UIKit
 import XCTest
+
 @testable import RowFrog
 
 final class ModelDecodingTests: XCTestCase {
     func testDecodesBackendForecast() throws {
         let json = """
-        {"clubId": "mrc-1880", "lakeId": "starnberger-see",
-         "generatedAt": "2026-10-18T11:20:00+00:00",
-         "attribution": ["Weather: Deutscher Wetterdienst (DWD) via Open-Meteo, CC BY 4.0"],
-         "hours": [{"time": "2026-10-18T07:00:00+00:00", "light": "red",
-                    "reasons": [{"condition": "waves", "light": "red"}],
-                    "windSpeedMs": 9.0, "windGustMs": 14.0, "windFromDeg": 0,
-                    "waveHeightM": 0.45, "fetchM": 9900, "visibilityM": 20000,
-                    "temperatureC": 7.0, "cloudCoverPct": 80, "sunUp": true}],
-         "daylight": [{"date": "2026-10-18", "sunrise": "2026-10-18T05:35:00+00:00",
-                       "sunset": "2026-10-18T16:21:00+00:00"}]}
-        """
+            {"clubId": "mrc-1880", "lakeId": "starnberger-see",
+             "generatedAt": "2026-10-18T11:20:00+00:00",
+             "attribution": ["Weather: Deutscher Wetterdienst (DWD) via Open-Meteo, CC BY 4.0"],
+             "hours": [{"time": "2026-10-18T07:00:00+00:00", "light": "red",
+                        "reasons": [{"condition": "waves", "light": "red"}],
+                        "windSpeedMs": 9.0, "windGustMs": 14.0, "windFromDeg": 0,
+                        "waveHeightM": 0.45, "fetchM": 9900, "visibilityM": 20000,
+                        "temperatureC": 7.0, "cloudCoverPct": 80, "sunUp": true}],
+             "daylight": [{"date": "2026-10-18", "sunrise": "2026-10-18T05:35:00+00:00",
+                           "sunset": "2026-10-18T16:21:00+00:00"}]}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         XCTAssertEqual(forecast.hours.first?.light, .red)
         XCTAssertEqual(forecast.hours.first?.reasons.first?.label, "Waves")
@@ -40,12 +41,12 @@ final class ModelDecodingTests: XCTestCase {
 
     func testCurrentHourUsesTheSunNowNotTheWholeHour() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T16:00:00+00:00", "attribution": [],
-         "daylight": [{"date": "2026-10-18", "sunrise": "2026-10-18T05:35:00+00:00", "sunset": "2026-10-18T16:21:00+00:00"},
-                      {"date": "2026-10-19", "sunrise": "2026-10-19T05:37:00+00:00", "sunset": "2026-10-19T16:19:00+00:00"}],
-         "hours": [{"time": "2026-10-18T16:00:00+00:00", "light": "red",
-                    "reasons": [{"condition": "daylight", "light": "red"}]}]}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T16:00:00+00:00", "attribution": [],
+             "daylight": [{"date": "2026-10-18", "sunrise": "2026-10-18T05:35:00+00:00", "sunset": "2026-10-18T16:21:00+00:00"},
+                          {"date": "2026-10-19", "sunrise": "2026-10-19T05:37:00+00:00", "sunset": "2026-10-19T16:19:00+00:00"}],
+             "hours": [{"time": "2026-10-18T16:00:00+00:00", "light": "red",
+                        "reasons": [{"condition": "daylight", "light": "red"}]}]}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         let before = ISO8601DateFormatter().date(from: "2026-10-18T16:10:00Z")!
         let after = ISO8601DateFormatter().date(from: "2026-10-18T16:40:00Z")!
@@ -61,10 +62,10 @@ final class ModelDecodingTests: XCTestCase {
     /// count clock minutes (owner, 17 Nov 2026); the website's twin is sunsetminutes.test.mjs.
     func testMinutesLeftCountsClockMinutes() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2026-11-16T15:00:00+00:00", "attribution": [],
-         "daylight": [{"date": "2026-11-16", "sunrise": "2026-11-16T06:23:00+00:00", "sunset": "2026-11-16T15:36:40+00:00"}],
-         "hours": [{"time": "2026-11-16T15:00:00+00:00", "light": "green", "reasons": []}]}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-11-16T15:00:00+00:00", "attribution": [],
+             "daylight": [{"date": "2026-11-16", "sunrise": "2026-11-16T06:23:00+00:00", "sunset": "2026-11-16T15:36:40+00:00"}],
+             "hours": [{"time": "2026-11-16T15:00:00+00:00", "light": "green", "reasons": []}]}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         let iso = ISO8601DateFormatter()
         let sunset = iso.date(from: "2026-11-16T15:36:40Z")!
@@ -85,11 +86,11 @@ final class ModelDecodingTests: XCTestCase {
 
     func testOlderForecastShowsTheHourNowAndIsOutOfDate() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T08:00:00+00:00", "attribution": [],
-         "hours": [{"time": "2026-10-18T08:00:00+00:00", "light": "green", "reasons": []},
-                   {"time": "2026-10-18T09:00:00+00:00", "light": "amber", "reasons": []},
-                   {"time": "2026-10-18T10:00:00+00:00", "light": "red", "reasons": []}]}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T08:00:00+00:00", "attribution": [],
+             "hours": [{"time": "2026-10-18T08:00:00+00:00", "light": "green", "reasons": []},
+                       {"time": "2026-10-18T09:00:00+00:00", "light": "amber", "reasons": []},
+                       {"time": "2026-10-18T10:00:00+00:00", "light": "red", "reasons": []}]}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         let ten = ISO8601DateFormatter().date(from: "2026-10-18T10:30:00Z")!
         XCTAssertEqual(forecast.current(at: ten)?.light, .red)
@@ -97,12 +98,31 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertTrue(forecast.isStale(at: ten.addingTimeInterval(3600)))
     }
 
+    /// 30 Nov to 2 Dec 2026: the file was written every 30 minutes, its weather was two days old.
+    func testNewFileWithOldWeatherIsOutOfDate() throws {
+        let json = """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-12-02T14:00:00+00:00", "weatherAt": "2026-11-30T16:30:00+00:00",
+             "attribution": [], "hours": [],
+             "weatherRun": {"model": "ICON-D2", "started": "2026-11-30T15:00:00+00:00", "available": "2026-11-30T16:26:25+00:00"}}
+            """
+        let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
+        let now = ISO8601DateFormatter().date(from: "2026-12-02T14:05:00Z")!
+        XCTAssertTrue(forecast.isStale(at: now))
+        XCTAssertEqual(forecast.dataTime, ISO8601DateFormatter().date(from: "2026-11-30T16:30:00Z")!)
+        // Weather from the last model run, 3 hours old, in a new file: current.
+        let fresh = """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-12-02T14:00:00+00:00", "weatherAt": "2026-12-02T11:00:00+00:00",
+             "attribution": [], "hours": []}
+            """
+        XCTAssertFalse(try APIClient.decoder.decode(ClubForecast.self, from: Data(fresh.utf8)).isStale(at: now))
+    }
+
     func testDecodesIceEstimate() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2027-01-20T11:20:00+00:00", "attribution": [], "hours": [],
-         "ice": {"status": "frozen", "light": "red", "thicknessCm": 12.4, "waterTemperatureC": 0.0, "basis": "model",
-                 "frostDegreeDays7": 42.0, "days": [{"date": "2027-01-20", "status": "frozen", "thicknessCm": 12.4}]}}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2027-01-20T11:20:00+00:00", "attribution": [], "hours": [],
+             "ice": {"status": "frozen", "light": "red", "thicknessCm": 12.4, "waterTemperatureC": 0.0, "basis": "model",
+                     "frostDegreeDays7": 42.0, "days": [{"date": "2027-01-20", "status": "frozen", "thicknessCm": 12.4}]}}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         XCTAssertEqual(forecast.ice?.light, .red)
         XCTAssertEqual(forecast.ice?.title, "Ice cover likely")
@@ -110,18 +130,18 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(forecast.ice?.days?.first?.date, "2027-01-20")
 
         let unavailable = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2027-01-20T11:20:00+00:00", "attribution": [], "hours": [],
-         "ice": {"status": "unavailable", "light": null, "days": []}}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2027-01-20T11:20:00+00:00", "attribution": [], "hours": [],
+             "ice": {"status": "unavailable", "light": null, "days": []}}
+            """
         let without = try APIClient.decoder.decode(ClubForecast.self, from: Data(unavailable.utf8))
         XCTAssertNil(without.ice?.light)
         XCTAssertNil(without.ice?.thicknessCm)
 
         let seen = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2027-01-20T11:20:00+00:00", "attribution": [], "hours": [],
-         "ice": {"status": "edges", "light": "amber", "basis": "satellite", "days": [],
-                 "satellite": {"date": "2027-01-18", "seenShare": 0.7, "iceShare": 0.02}}}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2027-01-20T11:20:00+00:00", "attribution": [], "hours": [],
+             "ice": {"status": "edges", "light": "amber", "basis": "satellite", "days": [],
+                     "satellite": {"date": "2027-01-18", "seenShare": 0.7, "iceShare": 0.02}}}
+            """
         let satellite = try APIClient.decoder.decode(ClubForecast.self, from: Data(seen.utf8))
         XCTAssertEqual(satellite.ice?.satellite?.seenShare, 0.7)
         XCTAssertTrue(satellite.ice?.detail.hasSuffix(": open water") ?? false)
@@ -129,13 +149,13 @@ final class ModelDecodingTests: XCTestCase {
 
     func testDecodesSatelliteWaterEstimateAndStationNetwork() throws {
         let json = """
-        {"clubId": "x", "lakeId": "simssee", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
-         "waterTemperature": null,
-         "ice": {"status": "open", "light": "green", "waterTemperatureC": 9.0, "basis": "model", "days": []},
-         "waterEstimate": {"celsius": 13.4, "basis": "satellite",
-                           "reading": {"source": "landsat", "platform": "landsat-9", "date": "2026-10-09",
-                                       "from": null, "to": null, "celsius": 15.1}}}
-        """
+            {"clubId": "x", "lakeId": "simssee", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
+             "waterTemperature": null,
+             "ice": {"status": "open", "light": "green", "waterTemperatureC": 9.0, "basis": "model", "days": []},
+             "waterEstimate": {"celsius": 13.4, "basis": "satellite",
+                               "reading": {"source": "landsat", "platform": "landsat-9", "date": "2026-10-09",
+                                           "from": null, "to": null, "celsius": 15.1}}}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         // The satellite estimate wins over the ice model's water temperature.
         XCTAssertEqual(forecast.estimatedWaterC, 13.4)
@@ -146,11 +166,11 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertTrue(lswt.when.contains(" – "))
 
         let measured = """
-        {"clubId": "x", "lakeId": "river-main", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
-         "waterTemperature": {"celsius": 12.7, "measuredAt": "2026-10-18T11:00:00+00:00",
-                              "station": {"network": "pegelonline", "name": "Frankfurt Osthafen", "distanceKm": 3.1, "distanceM": 3100}},
-         "waterEstimate": null}
-        """
+            {"clubId": "x", "lakeId": "river-main", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
+             "waterTemperature": {"celsius": 12.7, "measuredAt": "2026-10-18T11:00:00+00:00",
+                                  "station": {"network": "pegelonline", "name": "Frankfurt Osthafen", "distanceKm": 3.1, "distanceM": 3100}},
+             "waterEstimate": null}
+            """
         let river = try APIClient.decoder.decode(ClubForecast.self, from: Data(measured.utf8))
         XCTAssertNil(river.estimatedWaterC)
         XCTAssertEqual(river.waterTemperature?.station?.network, "pegelonline")
@@ -160,9 +180,9 @@ final class ModelDecodingTests: XCTestCase {
 
     func testDecodesForecastWithoutDaylight() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [],
-         "hours": [{"time": "2026-10-18T07:00:00+00:00", "light": "green", "reasons": []}]}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [],
+             "hours": [{"time": "2026-10-18T07:00:00+00:00", "light": "green", "reasons": []}]}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         XCTAssertNil(forecast.daylight)
         XCTAssertNil(forecast.hours.first?.sunUp)
@@ -170,34 +190,40 @@ final class ModelDecodingTests: XCTestCase {
 
     func testDecodesForecastSource() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
-         "forecastSource": {"region": "germany", "parts": [{"model": "ICON-D2", "provider": "Deutscher Wetterdienst (DWD)",
-                                                             "resolutionKm": 2.2, "fromHour": 0, "toHour": 48}]}}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
+             "forecastSource": {"region": "germany", "parts": [{"model": "ICON-D2", "provider": "Deutscher Wetterdienst (DWD)",
+                                                                 "resolutionKm": 2.2, "fromHour": 0, "toHour": 48}]}}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         XCTAssertEqual(forecast.forecastSource?.parts.first?.model, "ICON-D2")
         XCTAssertEqual(forecast.forecastSource?.parts.first?.providerShort, "DWD")
-        XCTAssertNil(try APIClient.decoder.decode(ClubForecast.self, from: Data(#"{"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": []}"#.utf8)).forecastSource)
+        XCTAssertNil(
+            try APIClient.decoder.decode(
+                ClubForecast.self,
+                from: Data(#"{"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": []}"#.utf8)
+            ).forecastSource)
     }
 
     func testDecodesRefreshAndFlagsClubsNobodyOpened() throws {
         let base = #"{"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": []"#
-        let slow = try APIClient.decoder.decode(ClubForecast.self, from: Data((base + #", "refresh": {"used": false, "fileEveryHours": 6, "weatherEveryHours": 12}}"#).utf8))
+        let slow = try APIClient.decoder.decode(
+            ClubForecast.self, from: Data((base + #", "refresh": {"used": false, "fileEveryHours": 6, "weatherEveryHours": 12}}"#).utf8))
         XCTAssertEqual(slow.refresh, Refresh(used: false, fileEveryHours: 6, weatherEveryHours: 12))
         XCTAssertTrue(slow.isSlowRefresh)
-        let used = try APIClient.decoder.decode(ClubForecast.self, from: Data((base + #", "refresh": {"used": true, "fileEveryHours": 0.5, "weatherEveryHours": 3}}"#).utf8))
+        let used = try APIClient.decoder.decode(
+            ClubForecast.self, from: Data((base + #", "refresh": {"used": true, "fileEveryHours": 0.5, "weatherEveryHours": 3}}"#).utf8))
         XCTAssertFalse(used.isSlowRefresh)
         XCTAssertFalse(try APIClient.decoder.decode(ClubForecast.self, from: Data((base + "}").utf8)).isSlowRefresh, "no tip without the usage counter")
     }
 
     func testDecodesPickedModelAndChoices() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
-         "forecastSource": {"region": "germany", "picked": "ecmwf_ifs025",
-                            "parts": [{"model": "IFS", "provider": "ECMWF", "resolutionKm": 25, "fromHour": 0, "toHour": 48}]},
-         "modelChoices": [{"id": "ecmwf_ifs025", "model": "IFS", "provider": "ECMWF", "resolutionKm": 25, "hours": 240,
-                           "advice": "notAdvised", "note": "Very coarse grid."}]}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
+             "forecastSource": {"region": "germany", "picked": "ecmwf_ifs025",
+                                "parts": [{"model": "IFS", "provider": "ECMWF", "resolutionKm": 25, "fromHour": 0, "toHour": 48}]},
+             "modelChoices": [{"id": "ecmwf_ifs025", "model": "IFS", "provider": "ECMWF", "resolutionKm": 25, "hours": 240,
+                               "advice": "notAdvised", "note": "Very coarse grid."}]}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         XCTAssertEqual(forecast.forecastSource?.picked, "ecmwf_ifs025")
         XCTAssertEqual(forecast.modelChoices?.first?.notAdvised, true)
@@ -205,12 +231,12 @@ final class ModelDecodingTests: XCTestCase {
 
     func testDecodesWarnings() throws {
         let json = """
-        {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
-         "warnings": {"status": "ok", "lakeArea": "Starnberger See",
-                      "items": [{"kind": "lake", "area": "Starnberger See", "event": "STURM", "severity": "severe",
-                                 "headline": "Sturmwarnung", "description": "Sturmböen um 65 km/h.", "instruction": null,
-                                 "onset": "2026-10-18T12:00:00+00:00", "expires": null, "sample": false}]}}
-        """
+            {"clubId": "x", "lakeId": "y", "generatedAt": "2026-10-18T11:20:00+00:00", "attribution": [], "hours": [],
+             "warnings": {"status": "ok", "lakeArea": "Starnberger See",
+                          "items": [{"kind": "lake", "area": "Starnberger See", "event": "STURM", "severity": "severe",
+                                     "headline": "Sturmwarnung", "description": "Sturmböen um 65 km/h.", "instruction": null,
+                                     "onset": "2026-10-18T12:00:00+00:00", "expires": null, "sample": false}]}}
+            """
         let forecast = try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
         let warning = try XCTUnwrap(forecast.warnings?.items.first)
         XCTAssertTrue(warning.isLake)
@@ -225,7 +251,8 @@ final class ModelDecodingTests: XCTestCase {
             #"{"kind": "local", "area": "Stadt Starnberg", "event": "\#(event)", "severity": "moderate", "headline": "Warnung", "#
                 + #""description": "", "instruction": null, "onset": "\#(onset)", "expires": "\#(expires)", "sample": false}"#
         }
-        let json = #"{"status": "ok", "lakeArea": null, "checkedAt": "2026-11-17T15:33:31+00:00", "items": ["#
+        let json =
+            #"{"status": "ok", "lakeArea": null, "checkedAt": "2026-11-17T15:33:31+00:00", "items": ["#
             + item("STURMBÖEN", "2026-11-17T14:18:00+00:00", "2026-11-17T16:00:00+00:00") + ", "
             + item("WINDBÖEN", "2026-11-17T11:00:00+00:00", "2026-11-17T19:00:00+00:00") + ", "
             + item("STURMBÖEN", "2026-11-17T23:00:00+00:00", "2026-11-18T09:00:00+00:00") + "]}"
@@ -241,9 +268,9 @@ final class ModelDecodingTests: XCTestCase {
 
     func testWarningsOutsideGermanyAreNotChecked() throws {
         let json = """
-        {"status": "ok", "lakeArea": null, "items": [],
-         "local": {"service": "MeteoSwiss", "url": "https://www.meteoswiss.admin.ch/weather/hazards/hazard-map.html", "checked": false}}
-        """
+            {"status": "ok", "lakeArea": null, "items": [],
+             "local": {"service": "MeteoSwiss", "url": "https://www.meteoswiss.admin.ch/weather/hazards/hazard-map.html", "checked": false}}
+            """
         let warnings = try APIClient.decoder.decode(Warnings.self, from: Data(json.utf8))
         XCTAssertFalse(warnings.localChecked)
         XCTAssertEqual(warnings.local?.service, "MeteoSwiss")
@@ -253,12 +280,12 @@ final class ModelDecodingTests: XCTestCase {
 
     func testDecodesEnglishWarningText() throws {
         let json = """
-        {"kind": "local", "area": "Starnberg", "event": "WINDBÖEN", "severity": "minor",
-         "headline": "Amtliche WARNUNG vor WINDBÖEN", "description": "Es treten Windböen auf.", "instruction": null,
-         "onset": null, "expires": null,
-         "english": {"event": "wind gusts", "headline": "Official WARNING of WIND GUSTS",
-                     "description": "There is a risk of wind gusts.", "instruction": null, "official": true}}
-        """
+            {"kind": "local", "area": "Starnberg", "event": "WINDBÖEN", "severity": "minor",
+             "headline": "Amtliche WARNUNG vor WINDBÖEN", "description": "Es treten Windböen auf.", "instruction": null,
+             "onset": null, "expires": null,
+             "english": {"event": "wind gusts", "headline": "Official WARNING of WIND GUSTS",
+                         "description": "There is a risk of wind gusts.", "instruction": null, "official": true}}
+            """
         let warning = try APIClient.decoder.decode(DWDWarning.self, from: Data(json.utf8))
         XCTAssertEqual(warning.english?.headline, "Official WARNING of WIND GUSTS")
         XCTAssertEqual(warning.english?.official, true)
@@ -281,12 +308,12 @@ final class ModelDecodingTests: XCTestCase {
 
     func testDecodesSatellitePictures() throws {
         let json = """
-        {"bbox": [11.24, 47.82, 11.37, 48.0], "width": 600, "height": 1280,
-         "latest": {"date": "2026-10-21", "lakeCloud": 0.35, "image": "satellite-latest.jpg"},
-         "clearest": {"date": "2026-10-12", "lakeCloud": 0.02, "image": "satellite-clearest.jpg"},
-         "attribution": "Contains modified Copernicus Sentinel data 2026",
-         "checkedAt": "2026-10-23T22:00:00+00:00", "searchVersion": 3}
-        """
+            {"bbox": [11.24, 47.82, 11.37, 48.0], "width": 600, "height": 1280,
+             "latest": {"date": "2026-10-21", "lakeCloud": 0.35, "image": "satellite-latest.jpg"},
+             "clearest": {"date": "2026-10-12", "lakeCloud": 0.02, "image": "satellite-clearest.jpg"},
+             "attribution": "Contains modified Copernicus Sentinel data 2026",
+             "checkedAt": "2026-10-23T22:00:00+00:00", "searchVersion": 3}
+            """
         let picture = try APIClient.decoder.decode(SatellitePicture.self, from: Data(json.utf8))
         XCTAssertTrue(picture.hasChoice)
         XCTAssertEqual(picture.kinds, [.latest, .clearest])
@@ -294,9 +321,9 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertNil(picture.ice)
 
         let one = """
-        {"latest": {"date": "2026-10-21", "lakeCloud": 0.0, "image": "satellite-latest.jpg"},
-         "clearest": {"date": "2026-10-21", "lakeCloud": 0.0, "image": "satellite-clearest.jpg"}}
-        """
+            {"latest": {"date": "2026-10-21", "lakeCloud": 0.0, "image": "satellite-latest.jpg"},
+             "clearest": {"date": "2026-10-21", "lakeCloud": 0.0, "image": "satellite-clearest.jpg"}}
+            """
         XCTAssertFalse(try APIClient.decoder.decode(SatellitePicture.self, from: Data(one.utf8)).hasChoice)
     }
 
@@ -312,7 +339,9 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(clubClear.startKind(clubID: "mrc"), .latest)
         XCTAssertEqual(try picture(#"{"date": "2026-11-08", "lakeCloud": 0.9, "image": "l.jpg"}"#).startKind(clubID: "mrc"), .clearest)
         XCTAssertEqual(try picture(#"{"date": "2026-11-08", "lakeCloud": 0.89, "image": "l.jpg"}"#).startKind(clubID: "mrc"), .latest)
-        XCTAssertEqual(try picture(#"{"date": "2026-11-08", "lakeCloud": 1, "image": "l.jpg"}"#, #"{"date": "2026-11-08", "lakeCloud": 1, "image": "c.jpg"}"#).startKind(clubID: "mrc"), .latest)
+        XCTAssertEqual(
+            try picture(#"{"date": "2026-11-08", "lakeCloud": 1, "image": "l.jpg"}"#, #"{"date": "2026-11-08", "lakeCloud": 1, "image": "c.jpg"}"#).startKind(
+                clubID: "mrc"), .latest)
         XCTAssertEqual(try picture(#"{"date": "2026-11-08", "lakeCloud": 1, "image": "l.jpg"}"#, nil).startKind(clubID: "mrc"), .latest)
     }
 
@@ -356,9 +385,9 @@ final class ModelDecodingTests: XCTestCase {
     func testFrameKeyChangesWithTheFrame() throws {
         func picture(_ bbox: String, _ width: Int) throws -> SatellitePicture {
             let json = """
-            {"bbox": [\(bbox)], "width": \(width), "height": 300,
-             "latest": {"date": "2026-10-26", "lakeCloud": 1.0, "image": "satellite-latest.jpg"}}
-            """
+                {"bbox": [\(bbox)], "width": \(width), "height": 300,
+                 "latest": {"date": "2026-10-26", "lakeCloud": 1.0, "image": "satellite-latest.jpg"}}
+                """
             return try APIClient.decoder.decode(SatellitePicture.self, from: Data(json.utf8))
         }
         let wide = try picture("11.48839, 48.22931, 11.54234, 48.25645", 400)
@@ -370,12 +399,12 @@ final class ModelDecodingTests: XCTestCase {
 
     func testDecodesSharpTilesAndPlacesThem() throws {
         let json = """
-        {"bbox": [9.0, 47.4, 9.8, 47.8], "width": 1280, "height": 716,
-         "sharp": {"width": 2500, "height": 1100, "tile": 1024, "rows": 2, "columns": 3},
-         "latest": {"date": "2026-10-21", "lakeCloud": 0.1, "image": "satellite-latest.jpg",
-                    "tiles": "satellite-latest-tiles", "overview": "satellite-latest-overview.jpg"},
-         "clearest": {"date": "2026-10-12", "lakeCloud": 0.0, "image": "satellite-clearest.jpg"}}
-        """
+            {"bbox": [9.0, 47.4, 9.8, 47.8], "width": 1280, "height": 716,
+             "sharp": {"width": 2500, "height": 1100, "tile": 1024, "rows": 2, "columns": 3},
+             "latest": {"date": "2026-10-21", "lakeCloud": 0.1, "image": "satellite-latest.jpg",
+                        "tiles": "satellite-latest-tiles", "overview": "satellite-latest-overview.jpg"},
+             "clearest": {"date": "2026-10-12", "lakeCloud": 0.0, "image": "satellite-clearest.jpg"}}
+            """
         let picture = try APIClient.decoder.decode(SatellitePicture.self, from: Data(json.utf8))
         XCTAssertEqual(picture.latest?.tiles, "satellite-latest-tiles")
         XCTAssertEqual(picture.latest?.overview, "satellite-latest-overview.jpg")
@@ -392,8 +421,9 @@ final class ModelDecodingTests: XCTestCase {
 
     func testFullTitleNamesTheShortNameInBrackets() {
         func club(_ name: String, _ short: String?) -> Club {
-            Club(id: "x", name: name, shortName: short, address: "", website: nil,
-                 launchPoint: Coordinate(lat: 48, lon: 11), launchPointVerified: true)
+            Club(
+                id: "x", name: name, shortName: short, address: "", website: nil,
+                launchPoint: Coordinate(lat: 48, lon: 11), launchPointVerified: true)
         }
         XCTAssertEqual(club("Münchener Ruder-Club von 1880 e.V.", "MRC 1880").fullTitle, "Münchener Ruder-Club von 1880 e.V. (MRC 1880)")
         XCTAssertNil(club("Seeclub", "Seeclub").fullTitle)

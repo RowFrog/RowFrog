@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Answers every forecast request with a small forecast and notes the club asked for.
@@ -18,9 +19,9 @@ private final class ForecastStub: URLProtocol {
         let club = parts[parts.firstIndex(of: "clubs")! + 1]
         Self.lock.withLock { Self._asked.append(club) }
         let json = """
-        {"clubId": "\(club)", "lakeId": "starnberger-see", "generatedAt": "2026-10-28T13:51:00+00:00",
-         "attribution": [], "hours": [], "daylight": []}
-        """
+            {"clubId": "\(club)", "lakeId": "starnberger-see", "generatedAt": "2026-10-28T13:51:00+00:00",
+             "attribution": [], "hours": [], "daylight": []}
+            """
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(json.utf8))
@@ -35,8 +36,9 @@ final class RefreshOnReturnTests: XCTestCase {
     private func store() -> ForecastStore {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ForecastStub.self]
-        let api = APIClient(baseURL: URL(string: "https://example.invalid/v1")!,
-                            session: URLSession(configuration: configuration), cache: nil)
+        let api = APIClient(
+            baseURL: URL(string: "https://example.invalid/v1")!,
+            session: URLSession(configuration: configuration), cache: nil)
         return ForecastStore(api: api)
     }
 

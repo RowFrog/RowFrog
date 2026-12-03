@@ -97,8 +97,10 @@ struct LakeMapScreen: View {
                 let coords = parts[1].split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
                     .filter { $0.count == 2 }.map { Coordinate(lat: $0[0], lon: $0[1]) }
                 let name = String(parts[0])
-                RouteStore.shared.save(Route(name: name.replacingOccurrences(of: " ↔", with: ""), lakeId: view.lakeId,
-                                             points: coords, outAndBack: name.hasSuffix("↔")))
+                RouteStore.shared.save(
+                    Route(
+                        name: name.replacingOccurrences(of: " ↔", with: ""), lakeId: view.lakeId,
+                        points: coords, outAndBack: name.hasSuffix("↔")))
             }
         }
         _showingRoutes = State(initialValue: args.string(forKey: DefaultsKey.savedRoutes) != nil)
@@ -124,8 +126,9 @@ struct LakeMapScreen: View {
         }
         let launch = view.clubs.first { $0.id == clubID }.map { CLLocationCoordinate2D(latitude: $0.launchPoint.lat, longitude: $0.launchPoint.lon) }
         let state: [String]? = route.isEmpty ? nil : ["planning", selected == nil ? "drawing" : "pointSelected"]
-        var draft = RouteDraft(lakeId: view.lakeId, launch: launch, points: waypoints, outAndBack: outAndBack,
-                               saved: imported, rowed: imported, state: state, selected: selected)
+        var draft = RouteDraft(
+            lakeId: view.lakeId, launch: launch, points: waypoints, outAndBack: outAndBack,
+            saved: imported, rowed: imported, state: state, selected: selected)
         if let opening { draft.send(.openRoute(opening)) }
         _draft = State(initialValue: draft)
     }
@@ -201,7 +204,9 @@ struct LakeMapScreen: View {
         // Over the map, just above the panel: the colours of the layer (tap for
         // the legend) at the left, the layer buttons at the right, near the thumb.
         .overlay(alignment: .bottomLeading) {
-            Button { showingLegend = true } label: {
+            Button {
+                showingLegend = true
+            } label: {
                 LakeScaleChip(layer: layer, clubID: clubID)
                     .padding(.horizontal, 12)
                     .frame(height: 32)
@@ -234,7 +239,11 @@ struct LakeMapScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !usesCard {
                 panel(plan: plan, boat: boat, shown: shown)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { panelHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height + $0.safeAreaInsets.bottom
+                    } action: {
+                        panelHeight = $0
+                    }
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -245,15 +254,20 @@ struct LakeMapScreen: View {
                     .padding(.bottom, LakePanelLayout.inset)
             }
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { screenSize = $0 }
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: {
+            screenSize = $0
+        }
         .onChange(of: usesCard) { refit() }
         .sheet(isPresented: $showingInfo) { LakeViewInfo(water: view.water) }
         .sheet(isPresented: $showingLegend) {
-            LakeMapLegend(layer: layer, stripes: layer == .light ? shown?.lakeWide.stripes : nil,
-                          routeMode: routeMode, hasRoute: (plan?.segments.isEmpty == false), boat: boat != nil,
-                          spot: spot != nil, hasWind: !(shown?.wind.isEmpty ?? true),
-                          track: routeMode && showTrack && rowed?.track != nil, clubID: clubID, coldShore: view.coldShore,
-                          stripesFall: view.stripesFall)
+            LakeMapLegend(
+                layer: layer, stripes: layer == .light ? shown?.lakeWide.stripes : nil,
+                routeMode: routeMode, hasRoute: (plan?.segments.isEmpty == false), boat: boat != nil,
+                spot: spot != nil, hasWind: !(shown?.wind.isEmpty ?? true),
+                track: routeMode && showTrack && rowed?.track != nil, clubID: clubID, coldShore: view.coldShore,
+                stripesFall: view.stripesFall)
         }
         .sheet(isPresented: $showingImport) {
             RowImportSheet(lakeName: view.name) { importRow($0) }
@@ -350,7 +364,9 @@ struct LakeMapScreen: View {
     /// the route's times and its light are for that boat (owner's pick B, 5 Nov 2026).
     private var topBar: some View {
         HStack(spacing: 10) {
-            Button { dismiss() } label: {
+            Button {
+                dismiss()
+            } label: {
                 Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
             .floatingControl(Circle())
@@ -368,7 +384,9 @@ struct LakeMapScreen: View {
                     .padding(.horizontal, 4)
                     .floatingControl(Capsule())
             }
-            Button { imagery.toggle() } label: {
+            Button {
+                imagery.toggle()
+            } label: {
                 Image(systemName: imagery ? "map" : "globe.europe.africa")
                     .font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
@@ -440,9 +458,15 @@ struct LakeMapScreen: View {
                     }
                 }
                 Button(tr("Manage routes…"), systemImage: "list.bullet") { showingRoutes = true }
-            } label: { icon }
+            } label: {
+                icon
+            }
         } else {
-            Button { toggleRouteMode() } label: { icon }
+            Button {
+                toggleRouteMode()
+            } label: {
+                icon
+            }
         }
     }
 
@@ -504,14 +528,24 @@ struct LakeMapScreen: View {
                 Button(role: .destructive) {
                     draft.send(.deletePoint)
                     pointTip.invalidate(reason: .actionPerformed)
-                } label: { Label(tr("Delete point"), systemImage: "trash") }
+                } label: {
+                    Label(tr("Delete point"), systemImage: "trash")
+                }
                 // The card's grey X at its right, as the tapped spot's (owner's pick A, 12 Nov 2026).
                 CardCloseButton { draft.send(.done) }
             } else {
                 // A real history: points, drags, deletes and the way back (owner decision 12 Nov 2026).
-                Button { draft.send(.undo) } label: { Label(tr("Undo"), systemImage: "arrow.uturn.backward") }
-                    .disabled(!draft.canUndo)
-                Button { draft.send(.clear) } label: { Label(tr("Clear", key: "Clear route"), systemImage: "trash") }
+                Button {
+                    draft.send(.undo)
+                } label: {
+                    Label(tr("Undo"), systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!draft.canUndo)
+                Button {
+                    draft.send(.clear)
+                } label: {
+                    Label(tr("Clear", key: "Clear route"), systemImage: "trash")
+                }
                 // The bin alone, so Undo and Routes keep their words in German too.
                 .labelStyle(.iconOnly)
                 .disabled(waypoints.count < 2)
@@ -617,12 +651,14 @@ struct LakeMapScreen: View {
     private var planningControls: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
-                Button { hourIndex = max(hourIndex - 1, 0) } label: {
+                Button {
+                    hourIndex = max(hourIndex - 1, 0)
+                } label: {
                     Image(systemName: "chevron.left").frame(width: 28, height: 28)
                         .tapArea(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 2))
                 }
-                    .disabled(hourIndex <= 0)
-                    .accessibilityLabel(tr("An hour earlier"))
+                .disabled(hourIndex <= 0)
+                .accessibilityLabel(tr("An hour earlier"))
                 Menu {
                     Picker(tr("Start time"), selection: $hourIndex) {
                         ForEach(Array(view.hours.enumerated()), id: \.1.id) { i, hour in
@@ -638,12 +674,14 @@ struct LakeMapScreen: View {
                 }
                 .accessibilityLabel(tr("Start time"))
                 .accessibilityValue(hour.map { Format.dayTime($0.time) } ?? "")
-                Button { hourIndex = min(hourIndex + 1, view.hours.count - 1) } label: {
+                Button {
+                    hourIndex = min(hourIndex + 1, view.hours.count - 1)
+                } label: {
                     Image(systemName: "chevron.right").frame(width: 28, height: 28)
                         .tapArea(EdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 10))
                 }
-                    .disabled(hourIndex >= view.hours.count - 1)
-                    .accessibilityLabel(tr("An hour later"))
+                .disabled(hourIndex >= view.hours.count - 1)
+                .accessibilityLabel(tr("An hour later"))
             }
             Spacer(minLength: 0)
             Stepper(value: $pace, in: 90...240, step: 5) {
@@ -771,7 +809,9 @@ struct LakeMapScreen: View {
     }
 
     private var grabber: some View {
-        Button { withAnimation(.snappy) { panelExpanded.toggle() } } label: {
+        Button {
+            withAnimation(.snappy) { panelExpanded.toggle() }
+        } label: {
             Capsule()
                 .fill(.secondary.opacity(0.5))
                 .frame(width: 38, height: 5)
@@ -804,8 +844,10 @@ struct LakeMapScreen: View {
             if routeMode, let plan {
                 HStack(spacing: 6) {
                     TrafficLightDot(light: plan.worstLight, size: 10)
-                    Text(tr("%@ · %@ · finished at %@", Format.distance(plan.distanceM), Format.duration(from: plan.start, to: plan.end), Format.time(plan.end)))
-                        .monospacedDigit()
+                    Text(
+                        tr("%@ · %@ · finished at %@", Format.distance(plan.distanceM), Format.duration(from: plan.start, to: plan.end), Format.time(plan.end))
+                    )
+                    .monospacedDigit()
                 }
             } else if routeMode {
                 Text(tr("Tap the water to add the turning points of your route."))
@@ -848,17 +890,24 @@ struct LakeMapScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let best = planner.bestStart(paceSecondsPer500: pace),
-               (best.worstLight, (best.maxWaveM * 100).rounded()) < (plan.worstLight, (plan.maxWaveM * 100).rounded()),
-               let i = view.hours.lastIndex(where: { $0.time <= best.start }) {
-                Button { hourIndex = i } label: {
+                (best.worstLight, (best.maxWaveM * 100).rounded()) < (plan.worstLight, (plan.maxWaveM * 100).rounded()),
+                let i = view.hours.lastIndex(where: { $0.time <= best.start })
+            {
+                Button {
+                    hourIndex = i
+                } label: {
                     Label(tr("Better start: %@ · %@", Format.dayTime(best.start), best.worstLight.title), systemImage: "clock.arrow.circlepath")
                         .font(.subheadline)
                 }
             }
         } else {
-            Text(tr("Tap the water to add the turning points of your route. It starts at your club and goes one way; turn on Out and back to row the same way back. Tap or pull a stretch to add a point there. Tap a point to delete it, or drag it to move it. A point within 50 m of the start closes the loop."))
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                tr(
+                    "Tap the water to add the turning points of your route. It starts at your club and goes one way; turn on Out and back to row the same way back. Tap or pull a stretch to add a point there. Tap a point to delete it, or drag it to move it. A point within 50 m of the start closes the loop."
+                )
+            )
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -907,8 +956,14 @@ struct LakeMapScreen: View {
             }
             // Visibility beside the others where it fits, else under them.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 18) { metrics; visibility }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 8) { metrics; visibility }
+                HStack(spacing: 18) {
+                    metrics
+                    visibility
+                }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) {
+                    metrics
+                    visibility
+                }
             }
             .symbolRenderingMode(.hierarchical)
             if let extra = spotProbe(i, hour).extra {
@@ -941,19 +996,24 @@ struct LakeLegend: View {
             switch layer {
             case .light:
                 ForEach([Light.green, .amber, .red], id: \.self) { light in
-                    HStack(spacing: 4) { TrafficLightDot(light: light, size: 9); Text(light.title) }
+                    HStack(spacing: 4) {
+                        TrafficLightDot(light: light, size: 9)
+                        Text(light.title)
+                    }
                 }
             case .waves:
                 let amber = limits.value(.waveAmber), red = limits.value(.waveRed)
-                ramp({ LakeRaster.waveColor($0, limits) }, stops: [0, amber, red, red * 1.6], labels: [Format.waves(0), Format.waves(amber), Format.waves(red)])
+                ramp(
+                    { LakeRaster.waveColor($0, limits) }, stops: [0, amber, red, red * 1.6], labels: [Format.waves(0), Format.waves(amber), Format.waves(red)])
             case .wind:
                 let amber = limits.value(.windAmber), red = limits.value(.windRed)
                 ramp({ LakeRaster.windColor($0, limits) }, stops: [0, amber, red, red * 1.6], labels: [Format.wind(0), Format.wind(amber), Format.wind(red)])
             case .visibility:
                 // By fogginess (LakeRaster.visibilityColor): 20 km, 1 km and 500 m at their places.
                 let amber = LakeRaster.fogginess(1000), red = LakeRaster.fogginess(500)
-                ramp({ f in LakeRaster.visibilityColor(20_000 / pow(10, f)) }, stops: [0, amber, red, red * 1.6],
-                     labels: [Format.distance(20_000), Format.distance(1000), Format.distance(500)])
+                ramp(
+                    { f in LakeRaster.visibilityColor(20_000 / pow(10, f)) }, stops: [0, amber, red, red * 1.6],
+                    labels: [Format.distance(20_000), Format.distance(1000), Format.distance(500)])
             }
         }
         .font(.caption)
@@ -993,7 +1053,9 @@ struct LakeHourStrip: View {
                 // lake view's start for about 0.4 s (iOS profile, 29 Nov 2026).
                 LazyHStack(spacing: 6) {
                     ForEach(Array(hours.enumerated()), id: \.1.id) { i, hour in
-                        Button { selection = i } label: {
+                        Button {
+                            selection = i
+                        } label: {
                             VStack(spacing: 4) {
                                 Text(Format.time(hour.time)).font(.caption.monospacedDigit())
                                 ShareBar(hour: hour, width: 34).frame(width: 34, height: 8)
@@ -1048,11 +1110,23 @@ private struct LakeViewInfo: View {
         NavigationStack {
             List {
                 if water != .lake {
-                    Text(tr("The view shows your club's stretch of the river: to the next weir or lock each way, or where a bigger river joins, else about 12 km upstream and 8 km downstream (10 km each way on canals). Markers show where it ends. It opens on the 10 km around your club."))
+                    Text(
+                        tr(
+                            "The view shows your club's stretch of the river: to the next weir or lock each way, or where a bigger river joins, else about 12 km upstream and 8 km downstream (10 km each way on canals). Markers show where it ends. It opens on the 10 km around your club."
+                        ))
                 }
-                Text(tr("The lake is divided into small squares. For each square and hour, the app takes the wind from the nearest forecast point and works out the waves from how much open water the wind has crossed to get there."))
-                Text(tr("Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares. Cold water draws the shore blue and adds the life-jacket badge to the panel."))
-                Text(tr("Waves are an estimate: there are no wave measurements on these lakes, and shelter from steep shores or currents is not taken into account."))
+                Text(
+                    tr(
+                        "The lake is divided into small squares. For each square and hour, the app takes the wind from the nearest forecast point and works out the waves from how much open water the wind has crossed to get there."
+                    ))
+                Text(
+                    tr(
+                        "Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares. Cold water draws the shore blue and adds the life-jacket badge to the panel."
+                    ))
+                Text(
+                    tr(
+                        "Waves are an estimate: there are no wave measurements on these lakes, and shelter from steep shores or currents is not taken into account."
+                    ))
                 Section(tr("Data")) {
                     Text(tr("Weather: Deutscher Wetterdienst (DWD) via Open-Meteo, CC BY 4.0"))
                     Text(tr("Lake outlines: © OpenStreetMap contributors, ODbL"))
@@ -1171,8 +1245,10 @@ struct LakeMapView: UIViewRepresentable {
     /// Room the buttons at the top take, in route mode too (the editing bar moved into the panel).
     static let routeTop: CGFloat = 130
 
-    static func fit(_ overlay: LakeOverlay, in map: MKMapView, routeMode: Bool, bottom: CGFloat = panelHeight,
-                    leading: CGFloat = 0, route: [CLLocationCoordinate2D] = [], animated: Bool) {
+    static func fit(
+        _ overlay: LakeOverlay, in map: MKMapView, routeMode: Bool, bottom: CGFloat = panelHeight,
+        leading: CGFloat = 0, route: [CLLocationCoordinate2D] = [], animated: Bool
+    ) {
         // More room at the right, where the layer buttons stand above the panel, and
         // above the panel for the legend chip; at least 150 points of map stay.
         // The card (wide screens) sits inside the safe area; the full-width panel's measured
@@ -1244,8 +1320,9 @@ struct LakeMapView: UIViewRepresentable {
         if c.fitRequest != fitRequest, let overlay = c.overlay {
             c.fitRequest = fitRequest
             c.fittedForRoute = routeMode
-            Self.fit(overlay, in: map, routeMode: routeMode, bottom: bottomInset, leading: leadingInset,
-                     route: routeMode ? waypoints + track : [], animated: true)
+            Self.fit(
+                overlay, in: map, routeMode: routeMode, bottom: bottomInset, leading: leadingInset,
+                route: routeMode ? waypoints + track : [], animated: true)
         }
         if routeMode, !c.fittedForRoute, let overlay = c.overlay, let start = waypoints.first {
             c.fittedForRoute = true
@@ -1262,9 +1339,10 @@ struct LakeMapView: UIViewRepresentable {
         c.renderer?.setColdShore(c.coldShore)
         // The pin stays where the water was tapped; its values are the square's under it
         // (owner, 6 Nov 2026). Spots set otherwise (launch arguments) sit at the square's centre.
-        c.showSpot(spot.map { cell in
-            c.tappedAt.flatMap { view.grid.cell(at: $0) == cell ? $0 : nil } ?? view.grid.coordinate(ofCell: cell)
-        }, on: map)
+        c.showSpot(
+            spot.map { cell in
+                c.tappedAt.flatMap { view.grid.cell(at: $0) == cell ? $0 : nil } ?? view.grid.coordinate(ofCell: cell)
+            }, on: map)
         c.showBoat(boat, on: map)
     }
 
@@ -1580,7 +1658,8 @@ struct LakeMapView: UIViewRepresentable {
             let location = gesture.location(in: map)
             // A tap on a pin selects it rather than adding a point under it.
             if let hit = map.hitTest(location, with: nil),
-               sequence(first: hit, next: { $0.superview }).contains(where: { $0 is MKAnnotationView }) {
+                sequence(first: hit, next: { $0.superview }).contains(where: { $0 is MKAnnotationView })
+            {
                 return
             }
             let coordinate = map.convert(location, toCoordinateFrom: map)

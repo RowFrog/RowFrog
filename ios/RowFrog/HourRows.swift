@@ -47,7 +47,10 @@ struct HourRow: View {
     }
 
     private var accessibilityText: String {
-        var parts = [isNow ? tr("Now, %@ to %@", Format.time(hour.time), Format.time(hour.time.addingTimeInterval(3600))) : Format.time(hour.time), halves.map { tr("%@, then %@", $0.start.title, $0.end.title) } ?? hour.light.title]
+        var parts = [
+            isNow ? tr("Now, %@ to %@", Format.time(hour.time), Format.time(hour.time.addingTimeInterval(3600))) : Format.time(hour.time),
+            halves.map { tr("%@, then %@", $0.start.title, $0.end.title) } ?? hour.light.title,
+        ]
         parts.append(Sky(hour: hour).title)
         parts.append(Format.degrees(hour.temperatureC))
         parts.append(tr("Feels like %@", Format.degrees(hour.apparentTemperatureC)))

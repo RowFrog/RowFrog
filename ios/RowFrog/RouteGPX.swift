@@ -12,19 +12,19 @@ enum RouteGPX {
         let rows = points.map { String(format: "      <trkpt lat=\"%.5f\" lon=\"%.5f\"/>", locale: Locale(identifier: "en_US_POSIX"), $0.lat, $0.lon) }
         let name = escape(route.name)
         return """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <gpx version="1.1" creator="Row Frog" xmlns="http://www.topografix.com/GPX/1/1">
-          <metadata><name>\(name)</name></metadata>
-          <trk>
-            <name>\(name)</name>
-            <type>rowing</type>
-            <trkseg>
-        \(rows.joined(separator: "\n"))
-            </trkseg>
-          </trk>
-        </gpx>
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1" creator="Row Frog" xmlns="http://www.topografix.com/GPX/1/1">
+              <metadata><name>\(name)</name></metadata>
+              <trk>
+                <name>\(name)</name>
+                <type>rowing</type>
+                <trkseg>
+            \(rows.joined(separator: "\n"))
+                </trkseg>
+              </trk>
+            </gpx>
 
-        """
+            """
     }
 
     /// "Rund um die Roseninsel.gpx": the route's name without characters file systems refuse.

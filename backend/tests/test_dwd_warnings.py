@@ -499,7 +499,7 @@ def _club_at(lon, lat):
 
 
 def test_kept_lake_areas_are_not_asked_again_and_serve_when_dwd_fails(monkeypatch):
-    # Decision 0086: the areas are kept in the state for a day; DWD's failure keeps the older copy.
+    # Decision 0089: the areas are kept in the state for a day; DWD's failure keeps the older copy.
     _reset()
     areas = dwd_warnings.parse_lake_areas(AREAS)
     asked = []

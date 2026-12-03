@@ -31,14 +31,18 @@ struct NaturalNeighbours {
         let own = Self.cut(box: box, by: points.map { Self.closer(to: spot, than: $0) })
         let total = Self.area(own)
         guard total > 0, let lo = own.min(by: { $0.x < $1.x }), let hi = own.max(by: { $0.x < $1.x }),
-              let bottom = own.min(by: { $0.y < $1.y }), let top = own.max(by: { $0.y < $1.y }) else {
+            let bottom = own.min(by: { $0.y < $1.y }), let top = own.max(by: { $0.y < $1.y })
+        else {
             return nearest(spot).map { [($0, 1)] } ?? []
         }
         var out: [(Int, Double)] = []
         for (i, cell) in cells.enumerated() where !cell.isEmpty {
             // Cells that cannot overlap are skipped.
             if (cell.map(\.x).max() ?? 0) < lo.x || (cell.map(\.x).min() ?? 0) > hi.x
-                || (cell.map(\.y).max() ?? 0) < bottom.y || (cell.map(\.y).min() ?? 0) > top.y { continue }
+                || (cell.map(\.y).max() ?? 0) < bottom.y || (cell.map(\.y).min() ?? 0) > top.y
+            {
+                continue
+            }
             let part = Self.cut(box: own, by: planes[i])
             let share = part.count >= 3 ? Self.area(part) : 0
             if share > 1e-9 * total { out.append((i, share)) }
@@ -119,9 +123,10 @@ final class LakeInterpolation {
         let sq = cells.map { flat($0.latitude, $0.longitude) }
         let all = pts + sq
         let m = LakeInterpolation.boxMarginM
-        let interp = NaturalNeighbours(points: pts,
-                               west: (all.map(\.x).min() ?? 0) - m, south: (all.map(\.y).min() ?? 0) - m,
-                               east: (all.map(\.x).max() ?? 0) + m, north: (all.map(\.y).max() ?? 0) + m)
+        let interp = NaturalNeighbours(
+            points: pts,
+            west: (all.map(\.x).min() ?? 0) - m, south: (all.map(\.y).min() ?? 0) - m,
+            east: (all.map(\.x).max() ?? 0) + m, north: (all.map(\.y).max() ?? 0) + m)
         nn = interp
         cellWeights = pts.count < 2 ? sq.map { _ in pts.isEmpty ? [] : [(0, 1.0)] } : sq.map { interp.weights(at: $0) }
     }
@@ -189,8 +194,9 @@ extension LakeWind {
             if let vis { light = max(light, vis < 500 ? .red : vis <= 1000 ? .amber : .green) }
             other = light
         }
-        return LakeWind(speedMs: blend(\.speedMs), gustMs: blend(\.gustMs), fromDeg: direction, other: other,
-                        visM: vis, storm: near?.storm, rainMm: rain, hail: near?.hail)
+        return LakeWind(
+            speedMs: blend(\.speedMs), gustMs: blend(\.gustMs), fromDeg: direction, other: other,
+            visM: vis, storm: near?.storm, rainMm: rain, hail: near?.hail)
     }
 }
 

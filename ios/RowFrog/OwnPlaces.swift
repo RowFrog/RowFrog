@@ -43,8 +43,9 @@ struct OwnPlace: Codable, Identifiable, Hashable {
 
     /// The place as a club, so the list, the pages and the widget treat it like any other.
     var club: Club {
-        Club(id: id, name: name, shortName: name, address: "", website: website,
-             launchPoint: coordinate, launchPointVerified: true, source: "own")
+        Club(
+            id: id, name: name, shortName: name, address: "", website: website,
+            launchPoint: coordinate, launchPointVerified: true, source: "own")
     }
 
     var lake: Lake {
@@ -56,14 +57,14 @@ struct OwnPlace: Codable, Identifiable, Hashable {
     var suggestionURL: URL? {
         var parts = URLComponents(string: "https://github.com/RowFrog/RowFrog/issues/new")
         let body = """
-        Suggested from the app for the shared club list.
+            Suggested from the app for the shared club list.
 
-        - Name: \(name)
-        - Kind: \(kind.rawValue)
-        - Position: \(String(format: "%.5f", coordinate.lat)), \(String(format: "%.5f", coordinate.lon))
-        - Water: \(waterName ?? "not known")
-        - Website: \(website?.absoluteString ?? "none")
-        """
+            - Name: \(name)
+            - Kind: \(kind.rawValue)
+            - Position: \(String(format: "%.5f", coordinate.lat)), \(String(format: "%.5f", coordinate.lon))
+            - Water: \(waterName ?? "not known")
+            - Website: \(website?.absoluteString ?? "none")
+            """
         parts?.queryItems = [
             URLQueryItem(name: "title", value: "Place suggestion: \(name)"),
             URLQueryItem(name: "labels", value: "place suggestion"),
@@ -82,10 +83,11 @@ struct OwnPlace: Codable, Identifiable, Hashable {
         var request = URLRequest(url: api.baseURL.appending(path: "suggestions"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(
-            name: name, kind: kind.rawValue, lat: coordinate.lat, lon: coordinate.lon,
-            water: waterName, website: website?.absoluteString, country: country
-        ))
+        request.httpBody = try JSONEncoder().encode(
+            Body(
+                name: name, kind: kind.rawValue, lat: coordinate.lat, lon: coordinate.lon,
+                water: waterName, website: website?.absoluteString, country: country
+            ))
         return request
     }
 

@@ -7,8 +7,10 @@ import XCTest
 /// stack per page (decision 0063) 1,032 swipes went without one.
 final class SwipeTests: XCTestCase {
     /// Four clubs as in the iPhone crash, plus one.
-    static let clubs = ["mrc-1880", "rudergesellschaft-muenchen-1972", "mrsv-bayern",
-                        "der-hamburger-und-germania-ruder-club", "berliner-ruder-club"]
+    static let clubs = [
+        "mrc-1880", "rudergesellschaft-muenchen-1972", "mrsv-bayern",
+        "der-hamburger-und-germania-ruder-club", "berliner-ruder-club",
+    ]
 
     override func setUp() {
         continueAfterFailure = false
@@ -31,9 +33,18 @@ final class SwipeTests: XCTestCase {
     }
 
     /// The selected page dot's label: which club is shown.
+    /// Read from one snapshot of the app: a query's count and its elements were read at
+    /// different moments, and a page that moved in between failed the test with "No matches
+    /// found for Element at index 3" (CI on 30 Nov 2026).
     private func shown(_ app: XCUIApplication) -> String {
-        app.descendants(matching: .any).matching(NSPredicate(format: "isSelected == true"))
-            .allElementsBoundByIndex.map(\.label).joined(separator: "|")
+        guard let root = try? app.snapshot() else { return "" }
+        var labels: [String] = []
+        var stack = [root]
+        while let node = stack.popLast() {
+            if node.isSelected { labels.append(node.label) }
+            stack.append(contentsOf: node.children.reversed())
+        }
+        return labels.joined(separator: "|")
     }
 
     private func swipe(_ app: XCUIApplication, left: Bool) {
@@ -72,7 +83,14 @@ final class SwipeTests: XCTestCase {
         let app = launch()
         let first = shown(app)
         pageSwipe(app, left: true)
-        let second = waitForShown(app, notToBe: first)
+        var second = waitForShown(app, notToBe: first)
+        if second == first {
+            // On the iOS 18 runner a swipe can be lost before it reaches the app (CI on
+            // 30 Nov 2026, page and dots both unchanged). One more swipe tells a lost
+            // gesture from a pager that does not move.
+            pageSwipe(app, left: true)
+            second = waitForShown(app, notToBe: first)
+        }
         // The page tree tells whether the page moved but the dots did not follow, or the page stayed.
         XCTAssertNotEqual(first, second, "A swipe to the left did not change the club; the app shows:\n\(app.debugDescription)")
         pageSwipe(app, left: false)

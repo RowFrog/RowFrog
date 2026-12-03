@@ -113,11 +113,12 @@ struct SatellitePicture: Decodable, Hashable {
     }
 
     func shot(_ kind: Kind, fallback: Bool = true) -> Shot? {
-        let own: Shot? = switch kind {
-        case .latest: latest
-        case .mostlyClear: mostlyClear
-        case .clearest: clearest
-        }
+        let own: Shot? =
+            switch kind {
+            case .latest: latest
+            case .mostlyClear: mostlyClear
+            case .clearest: clearest
+            }
         return fallback ? own ?? latest ?? clearest : own
     }
 
@@ -169,7 +170,8 @@ final class SatellitePictureStore {
     /// cache folder, so the card is filled in the first frame.
     func primeKept(_ lakeID: String, clubID: String?) {
         guard states[lakeID] == nil, let picture: SatellitePicture = api.keptNow("lakes/\(lakeID)/satellite"),
-              picture.latest != nil || picture.clearest != nil else { return }
+            picture.latest != nil || picture.clearest != nil
+        else { return }
         states[lakeID] = .loaded(picture)
         primed.insert(lakeID)
         // The card's picture, and the one a satellite background shows (backgroundImage), which
@@ -177,7 +179,8 @@ final class SatellitePictureStore {
         let shots = [picture.shot(picture.startKind(clubID: clubID)), picture.clearest ?? picture.mostlyClear ?? picture.latest]
         for case let shot? in shots {
             guard let url = url(lakeID, file: shot.image, date: shot.date), images[url] == nil,
-                  let data = try? Data(contentsOf: Self.cacheFile(for: url)), let image = UIImage(data: data) else { continue }
+                let data = try? Data(contentsOf: Self.cacheFile(for: url)), let image = UIImage(data: data)
+            else { continue }
             images[url] = image
         }
     }
@@ -268,7 +271,8 @@ final class SatellitePictureStore {
         let load = Task<UIImage?, Never> {
             var data = try? Data(contentsOf: file)
             if data == nil, let (fetched, response) = try? await URLSession.shared.data(from: url),
-               (response as? HTTPURLResponse)?.statusCode == 200 {
+                (response as? HTTPURLResponse)?.statusCode == 200
+            {
                 Self.store(fetched, at: file)
                 data = fetched
             }
@@ -313,8 +317,9 @@ final class SatellitePictureStore {
         }
         guard download else { return nil }
         guard let (data, response) = try? await URLSession.shared.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let image = UIImage(data: data) else { return nil }
+            (response as? HTTPURLResponse)?.statusCode == 200,
+            let image = UIImage(data: data)
+        else { return nil }
         images[url] = image
         Self.store(data, at: file)
         return image
@@ -327,7 +332,8 @@ final class SatellitePictureStore {
     func backgroundImage(_ lakeID: String) -> UIImage? {
         if let picture = pictures[lakeID] {
             guard let shot = picture.clearest ?? picture.mostlyClear ?? picture.latest,
-                  let url = url(lakeID, file: shot.image, date: shot.date) else { return nil }
+                let url = url(lakeID, file: shot.image, date: shot.date)
+            else { return nil }
             if let image = images[url] { return image }
             Task { await image(url) }
             return nil
@@ -389,8 +395,10 @@ struct PictureBrightness {
         let w = max(1, Int((Double(cg.width) * scale).rounded())), h = max(1, Int((Double(cg.height) * scale).rounded()))
         var values = [UInt8](repeating: 0, count: w * h)
         let drawn = values.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
-                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
             else { return false }
             context.interpolationQuality = .medium
             context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
@@ -566,7 +574,12 @@ struct SatellitePictureCard: View {
                         // than the card. Measured again on every turn or window resize.
                         SatelliteImage(lakeID: lakeID, picture: picture, shot: shot, clubID: clubID)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured.picture = $0; measuredChrome() }
+                            .onGeometryChange(for: CGFloat.self) {
+                                $0.size.height
+                            } action: {
+                                measured.picture = $0
+                                measuredChrome()
+                            }
                             .frame(maxHeight: pictureLimit)
                             .frame(maxWidth: .infinity)
                     }
@@ -575,7 +588,12 @@ struct SatellitePictureCard: View {
                     SatelliteCaption(picture: picture, shot: shot, overLake: overLake)
                     SatelliteLayerChips(lakeID: lakeID, picture: picture, clubID: clubID)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured.card = $0; measuredChrome() }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    measured.card = $0
+                    measuredChrome()
+                }
                 .fullScreenCover(isPresented: $showingFull) {
                     SatellitePictureScreen(lakeID: lakeID, picture: picture, kind: kind(of: picture), clubID: clubID, overLake: overLake)
                         .diagnosisNamed("satellite picture")
@@ -654,7 +672,9 @@ struct SatelliteCaption: View {
                 // On a picture with a grey area the "i" is filled and blue, and its message
                 // explains the grey area first; the line keeps its width and height
                 // (owner's pick 21 Nov 2026, option 2; docs/decisions/0056).
-                Button { explaining = true } label: {
+                Button {
+                    explaining = true
+                } label: {
                     Image(systemName: shot.hasGap ? "info.circle.fill" : "info.circle")
                         .font(.footnote)
                 }
@@ -681,10 +701,14 @@ struct SatelliteCaption: View {
     }
 
     private var explanation: String {
-        let sentinel = tr("Sentinel-2 photographs each lake from about 800 km up, every 2 to 5 days in the late morning, as its two satellites circle the Earth. It takes pictures in daylight like a camera and cannot see through clouds, so the latest picture may be cloudy and the clearest one older.")
+        let sentinel = tr(
+            "Sentinel-2 photographs each lake from about 800 km up, every 2 to 5 days in the late morning, as its two satellites circle the Earth. It takes pictures in daylight like a camera and cannot see through clouds, so the latest picture may be cloudy and the clearest one older."
+        )
         guard shot.hasGap else { return sentinel }
         let day = shot.day.map { Format.day($0) } ?? shot.date
-        return tr("On %@ the satellite photographed only part of this view: its strip of pictures ended here. The grey area is not in this picture, and the cloud share counts only the part it photographed.", day) + "\n\n" + sentinel
+        return tr(
+            "On %@ the satellite photographed only part of this view: its strip of pictures ended here. The grey area is not in this picture, and the cloud share counts only the part it photographed.",
+            day) + "\n\n" + sentinel
     }
 
     private var line: String {
@@ -713,7 +737,9 @@ struct SatelliteLayerChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Button { showingLegend = true } label: {
+                Button {
+                    showingLegend = true
+                } label: {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 10)
@@ -728,7 +754,9 @@ struct SatelliteLayerChips: View {
                 }
                 ForEach(available) { layer in
                     let on = layers.on.contains(layer)
-                    Button { layers.toggle(layer) } label: {
+                    Button {
+                        layers.toggle(layer)
+                    } label: {
                         Label(layer.title, systemImage: layer.symbol)
                             .font(.footnote.weight(.medium))
                             .padding(.horizontal, 10)
@@ -820,8 +848,9 @@ struct SatelliteImage: View {
                 }
                 // The overview is 2500 px on its longer side, the card's picture `width` wide.
                 let overviewWidth = CGFloat(sharp.width) * 2500 / CGFloat(max(sharp.width, sharp.height, 1))
-                SharpTiles(lakeID: lakeID, shot: shot, sharp: sharp, zoom: zoom,
-                           below: shot.overview == nil ? CGFloat(picture.width ?? 0) : overviewWidth)
+                SharpTiles(
+                    lakeID: lakeID, shot: shot, sharp: sharp, zoom: zoom,
+                    below: shot.overview == nil ? CGFloat(picture.width ?? 0) : overviewWidth)
             }
             .allowsHitTesting(false)
         }
@@ -830,7 +859,8 @@ struct SatelliteImage: View {
     @ViewBuilder
     private var iceOverlay: some View {
         if layers.on.contains(.ice), let ice = picture.ice, let box = picture.bbox, box.count == 4, ice.bbox.count == 4,
-           let url = store.url(lakeID, file: ice.image, date: ice.date) {
+            let url = store.url(lakeID, file: ice.image, date: ice.date)
+        {
             GeometryReader { geo in
                 let w = geo.size.width, h = geo.size.height
                 let x0 = (ice.bbox[0] - box[0]) / (box[2] - box[0]) * w
@@ -880,12 +910,14 @@ struct SatelliteOverlay: View {
             guard let box = picture.bbox, box.count == 4 else { return }
             let full = screen?.size ?? size, zoom = screen?.zoom ?? 1, offset = screen?.offset ?? .zero
             func point(_ lon: Double, _ lat: Double) -> CGPoint {
-                CGPoint(x: (lon - box[0]) / (box[2] - box[0]) * full.width * zoom - offset.x,
-                        y: (box[3] - lat) / (box[3] - box[1]) * full.height * zoom - offset.y)
+                CGPoint(
+                    x: (lon - box[0]) / (box[2] - box[0]) * full.width * zoom - offset.x,
+                    y: (box[3] - lat) / (box[3] - box[1]) * full.height * zoom - offset.y)
             }
             let shadow = GraphicsContext.Shading.color(.black.opacity(0.6))
             if let fill = layers.first(where: \.colorsWater), let view, !view.hours.isEmpty,
-               let image = LakeRaster.image(view, hour: view.hours[view.hourIndex()], layer: fill == .waves ? .waves : .light) {
+                let image = LakeRaster.image(view, hour: view.hours[view.hourIndex()], layer: fill == .waves ? .waves : .light)
+            {
                 // The lake view's cells for the selected hour, clipped to the shore.
                 var shore = Path()
                 for ring in view.outline where ring.count > 1 {
@@ -916,8 +948,9 @@ struct SatelliteOverlay: View {
             }
             // Wind under the lines and marks, so shore, routes and clubs stay on top.
             if layers.contains(.wind), let view {
-                SatelliteWind.draw(in: context, view: view, land: land, box: box, size: full, zoom: zoom, offset: offset, visible: size,
-                                   brightness: brightness)
+                SatelliteWind.draw(
+                    in: context, view: view, land: land, box: box, size: full, zoom: zoom, offset: offset, visible: size,
+                    brightness: brightness)
             }
             if layers.contains(.shore), let view {
                 var path = Path()
@@ -928,12 +961,13 @@ struct SatelliteOverlay: View {
                 // Cold water: the lake view's blue shore, with an edge that stands out from
                 // dark water (white) or from cloud (dark). Otherwise white, or dark over cloud.
                 let cold = view.coldShore
-                let (edge, core): (Color, Color) = switch (cold, cloudy) {
-                case let (cold?, false): (.white.opacity(0.9), cold.color)
-                case let (cold?, true): (.black.opacity(0.7), cold.color)
-                case (nil, true): (.white.opacity(0.85), Color(red: 0.05, green: 0.12, blue: 0.3))
-                case (nil, false): (.black.opacity(0.7), .white)
-                }
+                let (edge, core): (Color, Color) =
+                    switch (cold, cloudy) {
+                    case let (cold?, false): (.white.opacity(0.9), cold.color)
+                    case let (cold?, true): (.black.opacity(0.7), cold.color)
+                    case (nil, true): (.white.opacity(0.85), Color(red: 0.05, green: 0.12, blue: 0.3))
+                    case (nil, false): (.black.opacity(0.7), .white)
+                    }
                 let width: CGFloat = cold == .cold ? 2.2 : 1.5
                 context.stroke(path, with: .color(edge), lineWidth: width + 2)
                 context.stroke(path, with: .color(core), lineWidth: width)
@@ -980,7 +1014,8 @@ struct SatelliteOverlay: View {
                     context.fill(dot, with: .color(own ? .blue : Color(white: 0.45)))
                     context.stroke(dot, with: .color(.white), lineWidth: 1.5)
                     context.draw(
-                        Text(Image(systemName: own ? LocationStore.markSymbol(for: club.id) : "figure.rower")).font(.system(size: 10, weight: .bold)).foregroundStyle(.white),
+                        Text(Image(systemName: own ? LocationStore.markSymbol(for: club.id) : "figure.rower")).font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white),
                         at: p, anchor: .center
                     )
                 }
@@ -993,12 +1028,14 @@ struct SatelliteOverlay: View {
                         (CGRect(x: p.x - labelSize.width / 2, y: p.y - 11 - labelSize.height, width: labelSize.width, height: labelSize.height), .bottom),
                         (CGRect(x: p.x - labelSize.width / 2, y: p.y + 11, width: labelSize.width, height: labelSize.height), .top),
                     ]
-                    guard let spot = spots.first(where: { rect, _ in
-                        let padded = rect.insetBy(dx: -2, dy: -1)
-                        // The pill must stay on the picture, not run off its edge.
-                        let inside = CGRect(origin: .zero, size: size).insetBy(dx: 5, dy: 2).contains(rect)
-                        return inside && !taken.contains { $0.intersects(padded) }
-                    }) else { continue }
+                    guard
+                        let spot = spots.first(where: { rect, _ in
+                            let padded = rect.insetBy(dx: -2, dy: -1)
+                            // The pill must stay on the picture, not run off its edge.
+                            let inside = CGRect(origin: .zero, size: size).insetBy(dx: 5, dy: 2).contains(rect)
+                            return inside && !taken.contains { $0.intersects(padded) }
+                        })
+                    else { continue }
                     taken.append(spot.0)
                     let pill = Path(roundedRect: spot.0.insetBy(dx: -4, dy: -1), cornerRadius: 6)
                     context.fill(pill, with: .color(.black.opacity(0.55)))
@@ -1025,8 +1062,10 @@ enum SatelliteWind {
     /// left of the drawing's corner; `visible` is the size drawn on. Each arrow and
     /// number is white with a dark edge, or black with a white edge where the
     /// picture under it is white (cloud, snow), judged from `brightness`.
-    static func draw(in context: GraphicsContext, view: LakeView, land: LandWind?, box: [Double], size: CGSize,
-                     zoom: CGFloat, offset: CGPoint, visible: CGSize, brightness: PictureBrightness? = nil) {
+    static func draw(
+        in context: GraphicsContext, view: LakeView, land: LandWind?, box: [Double], size: CGSize,
+        zoom: CGFloat, offset: CGPoint, visible: CGSize, brightness: PictureBrightness? = nil
+    ) {
         guard !view.hours.isEmpty, box.count == 4, size.width > 0, size.height > 0, zoom > 0 else { return }
         let hour = view.hours[view.hourIndex()]
         func point(_ lon: Double, _ lat: Double) -> CGPoint {
@@ -1057,15 +1096,17 @@ enum SatelliteWind {
             }
         }
         let blend = CGFloat(WindArrows.blendM / widthM) * size.width
-        let arrows = WindArrows.arrows(in: area, spacing: spacing, water: water, from: samples,
-                                       land: onLand, shore: WindArrows.Shore(rings: rings), blend: blend)
+        let arrows = WindArrows.arrows(
+            in: area, spacing: spacing, water: water, from: samples,
+            land: onLand, shore: WindArrows.Shore(rings: rings), blend: blend)
         func screen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * zoom - offset.x, y: p.y * zoom - offset.y) }
 
         // Whether the picture is white under a point of the picture, within `reach` screen points.
         func bright(_ p: CGPoint, reach: CGFloat) -> Bool {
             guard let brightness else { return false }
-            return brightness.isBright(around: CGPoint(x: p.x / size.width, y: p.y / size.height),
-                                       radius: reach / zoom / max(size.width, size.height))
+            return brightness.isBright(
+                around: CGPoint(x: p.x / size.width, y: p.y / size.height),
+                radius: reach / zoom / max(size.width, size.height))
         }
         func colors(bright: Bool) -> (edge: Color, core: Color) {
             bright ? (.white.opacity(0.9), .black) : (.black.opacity(0.6), .white)
@@ -1092,7 +1133,10 @@ enum SatelliteWind {
             for a in arrows {
                 let dx = Double(a.at.x - s.point.x), dy = Double(a.at.y - s.point.y)
                 let d = dx * dx + dy * dy
-                if d <= bestD { best = a; bestD = d }
+                if d <= bestD {
+                    best = a
+                    bestD = d
+                }
             }
             guard let best else { continue }
             let r = best.towardDeg * .pi / 180
@@ -1164,8 +1208,9 @@ struct SatellitePictureScreen: View {
                             // On the screen rather than in the picture, so lines, club marks,
                             // names and arrows stay sharp and the same size when zoomed in,
                             // with more arrows, as on the lake map.
-                            SatelliteOverlay(lakeID: lakeID, picture: picture, layers: layers.on, clubID: clubID,
-                                             cloudy: shot.lakeCloud >= 0.5, shot: shot, screen: (size, zoom.scale, zoom.offset))
+                            SatelliteOverlay(
+                                lakeID: lakeID, picture: picture, layers: layers.on, clubID: clubID,
+                                cloudy: shot.lakeCloud >= 0.5, shot: shot, screen: (size, zoom.scale, zoom.offset))
                         }
                         .overlay { SatelliteColdBadge(lakeID: lakeID, picture: picture, clubID: clubID, screen: (size, zoom.scale, zoom.offset)) }
                     }
@@ -1223,7 +1268,8 @@ struct SatellitePictureScreen: View {
         }
         let points = RouteStore.shared.routes(on: lakeID).flatMap(\.points).map { point($0.lon, $0.lat) }
         if let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
-           let minY = points.map(\.y).min(), let maxY = points.map(\.y).max() {
+            let minY = points.map(\.y).min(), let maxY = points.map(\.y).max()
+        {
             return .whole(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).insetBy(dx: -24, dy: -24))
         }
         guard size.width > 0, view.width / size.width <= Self.maxOpeningZoom else { return nil }
@@ -1249,8 +1295,9 @@ struct SatelliteColdBadge: View {
                 let estimated = view.waterC == nil
                 let text = kit.title
                 let full = CGSize(width: Self.textWidth(text) + 50, height: 34)
-                let place = BadgePlacement.choose(shore: shore(view, in: geo.size), size: geo.size, badge: full,
-                                                  compact: CGSize(width: 34, height: 34))
+                let place = BadgePlacement.choose(
+                    shore: shore(view, in: geo.size), size: geo.size, badge: full,
+                    compact: CGSize(width: 34, height: 34))
                 Group {
                     if place.compact {
                         ColdWaterGlyph(kit: kit)
@@ -1275,8 +1322,9 @@ struct SatelliteColdBadge: View {
         let full = screen?.size ?? size, zoom = screen?.zoom ?? 1, offset = screen?.offset ?? .zero
         return view.outline.map { ring in
             ring.map { p in
-                CGPoint(x: (p[0] - box[0]) / (box[2] - box[0]) * full.width * zoom - offset.x,
-                        y: (box[3] - p[1]) / (box[3] - box[1]) * full.height * zoom - offset.y)
+                CGPoint(
+                    x: (p[0] - box[0]) / (box[2] - box[0]) * full.width * zoom - offset.x,
+                    y: (box[3] - p[1]) / (box[3] - box[1]) * full.height * zoom - offset.y)
             }
         }
     }
@@ -1461,8 +1509,9 @@ struct ZoomableView<Content: View>: UIViewRepresentable {
         if context.coordinator.size != size {
             let old = context.coordinator.size, zoom = scroll.zoomScale
             // The part of the picture in the middle of the screen, as a share of it.
-            let middle = CGPoint(x: (scroll.contentOffset.x + scroll.bounds.width / 2) / max(old.width * zoom, 1),
-                                 y: (scroll.contentOffset.y + scroll.bounds.height / 2) / max(old.height * zoom, 1))
+            let middle = CGPoint(
+                x: (scroll.contentOffset.x + scroll.bounds.width / 2) / max(old.width * zoom, 1),
+                y: (scroll.contentOffset.y + scroll.bounds.height / 2) / max(old.height * zoom, 1))
             context.coordinator.size = size
             scroll.zoomScale = 1
             context.coordinator.host.view.frame = CGRect(origin: .zero, size: size)
@@ -1471,8 +1520,9 @@ struct ZoomableView<Content: View>: UIViewRepresentable {
                 // Once the user has a view, a new fit (another caption, a turn) keeps it.
                 scroll.zoomScale = zoom
                 context.coordinator.centre(scroll)
-                scroll.contentOffset = CGPoint(x: middle.x * size.width * zoom - scroll.bounds.width / 2,
-                                               y: middle.y * size.height * zoom - scroll.bounds.height / 2)
+                scroll.contentOffset = CGPoint(
+                    x: middle.x * size.width * zoom - scroll.bounds.width / 2,
+                    y: middle.y * size.height * zoom - scroll.bounds.height / 2)
             } else {
                 context.coordinator.focused = false
             }
@@ -1580,8 +1630,10 @@ struct ZoomableView<Content: View>: UIViewRepresentable {
             } else {
                 let point = gesture.location(in: host.view)
                 let zoomed = CGSize(width: scroll.bounds.width / 3, height: scroll.bounds.height / 3)
-                scroll.zoom(to: CGRect(x: point.x - zoomed.width / 2, y: point.y - zoomed.height / 2,
-                                       width: zoomed.width, height: zoomed.height), animated: true)
+                scroll.zoom(
+                    to: CGRect(
+                        x: point.x - zoomed.width / 2, y: point.y - zoomed.height / 2,
+                        width: zoomed.width, height: zoomed.height), animated: true)
             }
         }
     }
@@ -1614,10 +1666,12 @@ struct SatelliteLegend: View {
                     Section(tr("Rowing light")) {
                         LakeLegend(layer: .light, clubID: clubID).padding(.vertical, 4)
                         if stripes == .red {
-                            row(Image(systemName: "line.diagonal").foregroundStyle(.red),
+                            row(
+                                Image(systemName: "line.diagonal").foregroundStyle(.red),
                                 tr("Grey with red stripes: the whole lake is red now (official warning or darkness)."))
                         } else if stripes == .amber {
-                            row(Image(systemName: "line.diagonal").foregroundStyle(.orange),
+                            row(
+                                Image(systemName: "line.diagonal").foregroundStyle(.orange),
                                 tr("Amber stripes: the whole lake is amber now (the last hour before sunset, official warning)."))
                         }
                         MapBoatNote(clubID: clubID)
@@ -1628,8 +1682,11 @@ struct SatelliteLegend: View {
                 }
                 if on.contains(.wind) {
                     Section(tr("Wind")) {
-                        row(Image(systemName: "arrow.up.right").fontWeight(.bold),
-                            tr("Points where the wind blows to in the current hour, estimated between the forecast points, with more arrows as you zoom in; longer arrows mean stronger wind. The number is the wind speed at a forecast point. On land the arrows show the weather map's wind forecast for each place."))
+                        row(
+                            Image(systemName: "arrow.up.right").fontWeight(.bold),
+                            tr(
+                                "Points where the wind blows to in the current hour, estimated between the forecast points, with more arrows as you zoom in; longer arrows mean stronger wind. The number is the wind speed at a forecast point. On land the arrows show the weather map's wind forecast for each place."
+                            ))
                     }
                 }
                 if on.contains(.ice), picture.ice != nil {
@@ -1643,9 +1700,12 @@ struct SatelliteLegend: View {
                     Section(tr("Lines and marks")) {
                         if on.contains(.shore) {
                             if let cold = LakeViewStore.shared.views[lakeID, club: clubID]?.coldShore {
-                                row(line(cold.color),
-                                    tr("Blue shore: the water is cold. Bring a life jacket; light blue below %@, deeper blue below %@.",
-                                       Format.temperature(AppSettings.shared.limits(at: clubID).value(.lifeJacket)), Format.temperature(RowingLimits.coldWaterC)))
+                                row(
+                                    line(cold.color),
+                                    tr(
+                                        "Blue shore: the water is cold. Bring a life jacket; light blue below %@, deeper blue below %@.",
+                                        Format.temperature(AppSettings.shared.limits(at: clubID).value(.lifeJacket)),
+                                        Format.temperature(RowingLimits.coldWaterC)))
                             } else {
                                 row(line(.white), tr("Shore line: white on a clear picture, dark blue on a cloudy one"))
                             }
@@ -1654,7 +1714,10 @@ struct SatelliteLegend: View {
                         if on.contains(.clubs) {
                             row(ClubMarkIcon(color: .blue, symbol: LocationStore.markSymbol(for: clubID)), ClubMarkIcon.pageClubText(clubID))
                             row(ClubMarkIcon(color: .gray), tr("Other clubs on the lake"))
-                            row(ClubMarkIcon(color: .blue, symbol: ClubMarks.launchSymbol), tr("Zoomed in: the club's pin moves to the club's own place in the map app, and oars mark the launch point the forecast is for"))
+                            row(
+                                ClubMarkIcon(color: .blue, symbol: ClubMarks.launchSymbol),
+                                tr("Zoomed in: the club's pin moves to the club's own place in the map app, and oars mark the launch point the forecast is for")
+                            )
                         }
                     }
                 }

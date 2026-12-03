@@ -1,11 +1,15 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Reads testdata/states/forecast-status.json, the table the website's tests
 /// read too, so the club page says the same on the iPhone and on rowfrog.com.
 final class ForecastStatusTests: XCTestCase {
     private struct Table: Decodable {
-        struct Row: Decodable { let hasForecast, outOfDate, loading, failed: Bool; let status: String }
+        struct Row: Decodable {
+            let hasForecast, outOfDate, loading, failed: Bool
+            let status: String
+        }
         let states: [String: String]
         let rows: [Row]
     }
@@ -20,8 +24,9 @@ final class ForecastStatusTests: XCTestCase {
     func testEveryCombinationGivesTheStateInTheSharedTable() {
         XCTAssertEqual(Self.table.rows.count, 16, "every combination of the four inputs")
         for row in Self.table.rows {
-            let status = ForecastStatus.of(hasForecast: row.hasForecast, outOfDate: row.outOfDate,
-                                           loading: row.loading, failure: row.failed ? .offline : nil)
+            let status = ForecastStatus.of(
+                hasForecast: row.hasForecast, outOfDate: row.outOfDate,
+                loading: row.loading, failure: row.failed ? .offline : nil)
             XCTAssertEqual(status.name, row.status, "\(row)")
             XCTAssertNotNil(Self.table.states[status.name], "\(status.name) is described in the table")
         }
@@ -37,10 +42,13 @@ final class ForecastStatusTests: XCTestCase {
 
 /// The steps of one club's load (ForecastLoad), as ForecastStore.load takes them.
 final class ForecastLoadTests: XCTestCase {
-    private let forecast = try! APIClient.decoder.decode(ClubForecast.self, from: Data("""
-    {"clubId": "a", "lakeId": "starnberger-see", "generatedAt": "2026-10-28T13:51:00+00:00",
-     "attribution": [], "hours": [], "daylight": []}
-    """.utf8))
+    private let forecast = try! APIClient.decoder.decode(
+        ClubForecast.self,
+        from: Data(
+            """
+            {"clubId": "a", "lakeId": "starnberger-see", "generatedAt": "2026-10-28T13:51:00+00:00",
+             "attribution": [], "hours": [], "daylight": []}
+            """.utf8))
     private let at = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testAFirstLoadWaitsThenShowsOrFails() {

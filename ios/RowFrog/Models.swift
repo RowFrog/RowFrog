@@ -264,8 +264,9 @@ struct Reason: Codable, Hashable {
     /// For a note: the value is within the user's own limit for `boat` but above the app's.
     func noteText(for boat: Boat) -> String {
         if condition == "cold_margin" {
-            return tr("Cold water: the app lowers its wind and gust limits by %@ below %@. Your own limits stay as you set them, so take extra care.",
-                      Format.wind(RowingLimits.coldWindMarginMs), Format.temperature(RowingLimits.coldWaterC))
+            return tr(
+                "Cold water: the app lowers its wind and gust limits by %@ below %@. Your own limits stay as you set them, so take extra care.",
+                Format.wind(RowingLimits.coldWindMarginMs), Format.temperature(RowingLimits.coldWaterC))
         }
         return tr("%@: above the app's usual limit for %@, within yours. Take extra care.", baseLabel, boat.inSentence)
     }
@@ -342,7 +343,8 @@ struct Reason: Codable, Hashable {
         case "lake_warning": tr("DWD has issued a storm warning for the lake; where the lake has storm lights, they flash 90 times a minute.")
         case "lake_strong_wind": tr("DWD has issued a strong-wind warning for the lake; where the lake has storm lights, they flash 40 times a minute.")
         case "single_cold": tr("In a single, row with a coach boat or a partner boat while the water is this cold.")
-        case "freezing_water": tr("The water is below %@. You are strongly advised not to go out, at least not in a small boat.", Format.temperature(RowingLimits.freezingWaterC))
+        case "freezing_water":
+            tr("The water is below %@. You are strongly advised not to go out, at least not in a small boat.", Format.temperature(RowingLimits.freezingWaterC))
         case "weather_warning":
             switch topic {
             case "wind": tr("An official wind warning is out for this place.")
@@ -363,7 +365,10 @@ struct Reason: Codable, Hashable {
         case "daylight": tr("Row in daylight only.")  // One line; the sun line gives the sunrise (decision 0066)
         case "twilight", "sunset_soon": tr("The last hour before sunset: back ashore by sunset.")
         case "nearby_water": nearbyExplanation
-        case "cold_water": tr("Very cold water, below %@: wear a life jacket, stay near the shore and row with a second boat nearby.", Format.temperature(RowingLimits.coldWaterC))
+        case "cold_water":
+            tr(
+                "Very cold water, below %@: wear a life jacket, stay near the shore and row with a second boat nearby.",
+                Format.temperature(RowingLimits.coldWaterC))
         case "cool_water": tr("Water is below %@: a capsize can cause cold-water shock. We advise a life jacket.", Format.temperature(15))
         case "shipping_stopped": tr("The river is above the gauge's shipping mark: even motor ships stay in.")
         case "high_water": tr("The river is at or above the shipping mark I or mean high water: strong current, flotsam and flooded banks.")
@@ -507,24 +512,40 @@ extension ForecastHour {
     /// 0.3 km within 1 km."); nil otherwise, or when a value is missing.
     func nearbyWithLaunchPoint(_ reason: Reason) -> String? {
         guard reason.condition == "nearby_water", let topic = reason.topic,
-              let own = reasons.first(where: { $0.condition == topic }) else { return nil }
+            let own = reasons.first(where: { $0.condition == topic })
+        else { return nil }
         let text: String?
         switch topic {
         case "fog":
-            text = visibilityM.flatMap { at in reason.value.map {
-                tr("Fog: visibility %@ at the launch point, only %@ within 1 km.", Format.distance(at), Format.distance($0)) } }
+            text = visibilityM.flatMap { at in
+                reason.value.map {
+                    tr("Fog: visibility %@ at the launch point, only %@ within 1 km.", Format.distance(at), Format.distance($0))
+                }
+            }
         case "wind":
-            text = windSpeedMs.flatMap { at in reason.value.map {
-                tr("Wind %@ at the launch point, up to %@ within 1 km.", Format.wind(at), Format.wind($0)) } }
+            text = windSpeedMs.flatMap { at in
+                reason.value.map {
+                    tr("Wind %@ at the launch point, up to %@ within 1 km.", Format.wind(at), Format.wind($0))
+                }
+            }
         case "gusts":
-            text = windGustMs.flatMap { at in reason.value.map {
-                tr("Gusts %@ at the launch point, up to %@ within 1 km.", Format.wind(at), Format.wind($0)) } }
+            text = windGustMs.flatMap { at in
+                reason.value.map {
+                    tr("Gusts %@ at the launch point, up to %@ within 1 km.", Format.wind(at), Format.wind($0))
+                }
+            }
         case "waves":
-            text = waveHeightM.flatMap { at in reason.value.map {
-                tr("Waves %@ at the launch point, up to %@ within 1 km.", Format.waves(at), Format.waves($0)) } }
+            text = waveHeightM.flatMap { at in
+                reason.value.map {
+                    tr("Waves %@ at the launch point, up to %@ within 1 km.", Format.waves(at), Format.waves($0))
+                }
+            }
         case "heavy_rain":
-            text = precipitationMm.flatMap { at in reason.value.map {
-                tr("Heavy rain: %@ in the hour at the launch point, up to %@ within 1 km.", Format.rain(at), Format.rain($0)) } }
+            text = precipitationMm.flatMap { at in
+                reason.value.map {
+                    tr("Heavy rain: %@ in the hour at the launch point, up to %@ within 1 km.", Format.rain(at), Format.rain($0))
+                }
+            }
         case "thunderstorm": text = tr("Thunderstorms are possible at the launch point and within 1 km of it.")
         case "hail": text = tr("Hail is forecast at the launch point and within 1 km of it.")
         default: text = nil
@@ -831,6 +852,9 @@ struct ClubForecast: Codable, Hashable {
     /// The weather model run the forecast comes from; missing from older backends
     /// and when the server could not ask Open-Meteo.
     var weatherRun: WeatherRun? = nil
+    /// When the weather in this file came from Open-Meteo; missing from older backends.
+    /// The file is written every 30 minutes, the weather only when a new model run is due.
+    var weatherAt: Date? = nil
 
     /// Without a station, for lakes the satellites see; missing from older backends.
     var waterEstimate: WaterEstimate? = nil
@@ -861,11 +885,25 @@ struct ClubForecast: Codable, Hashable {
     /// The backend publishes every half hour; after this the forecast counts as out of date.
     static let staleAfter: TimeInterval = 3 * 3600
 
-    /// True when the forecast is older than `staleAfter` at `date`: the app
-    /// then warns and shows grey instead of green. `-RWStaleForecast YES`
-    /// makes every forecast out of date, for screenshots.
+    /// The weather of a club people use comes with each model run, every 3 hours; after this it
+    /// counts as out of date even in a newly written file. From 30 Nov to 2 Dec 2026 Open-Meteo's
+    /// run list stood still, no weather loaded, and the files still looked current.
+    static let weatherStaleAfter: TimeInterval = 6 * 3600
+    /// Clubs nobody opened lately get their weather every 12 hours.
+    static let slowWeatherStaleAfter: TimeInterval = 15 * 3600
+
+    /// When the shown data is from: the weather's time when it is older than the file.
+    var dataTime: Date { min(generatedAt, weatherAt ?? generatedAt) }
+
+    /// True when the forecast is older than `staleAfter` at `date`, or its weather older than
+    /// `weatherStaleAfter`: the app then warns and shows grey instead of green.
+    /// `-RWStaleForecast YES` makes every forecast out of date, for screenshots.
     func isStale(at date: Date = .now) -> Bool {
-        UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || date.timeIntervalSince(generatedAt) > Self.staleAfter
+        if UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || date.timeIntervalSince(generatedAt) > Self.staleAfter {
+            return true
+        }
+        guard let weatherAt else { return false }
+        return date.timeIntervalSince(weatherAt) > (isSlowRefresh ? Self.slowWeatherStaleAfter : Self.weatherStaleAfter)
     }
 
     /// True for a club nobody opened lately: its file comes every 6 hours and
@@ -878,7 +916,8 @@ struct ClubForecast: Codable, Hashable {
     /// How much the pressure changes from this hour to `hours` later, in hPa.
     func pressureChange(after hour: ForecastHour, hours: Int = 3) -> Double? {
         guard let i = self.hours.firstIndex(where: { $0.time == hour.time }), i + hours < self.hours.count,
-              let now = hour.pressureHpa, let later = self.hours[i + hours].pressureHpa else { return nil }
+            let now = hour.pressureHpa, let later = self.hours[i + hours].pressureHpa
+        else { return nil }
         return later - now
     }
 
@@ -889,7 +928,8 @@ struct ClubForecast: Codable, Hashable {
         // An older forecast still starts hours ago: take the hour `date` falls in.
         guard let first = hours.last(where: { $0.time <= date }) ?? hours.first else { return nil }
         guard let days = daylight, !days.isEmpty,
-              first.reasons.contains(where: { DaylightRule.reasonNames.contains($0.condition) }) else { return first }
+            first.reasons.contains(where: { DaylightRule.reasonNames.contains($0.condition) })
+        else { return first }
         var reasons = first.reasons.filter { !DaylightRule.reasonNames.contains($0.condition) }
         let light = DaylightRule.light(at: date, days: days)
         switch light {

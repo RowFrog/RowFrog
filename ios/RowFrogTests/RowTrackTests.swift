@@ -1,5 +1,6 @@
 import CoreLocation
 import XCTest
+
 @testable import RowFrog
 
 final class RowTrackTests: XCTestCase {
@@ -7,16 +8,16 @@ final class RowTrackTests: XCTestCase {
 
     func testReadsGPXTrackPoints() throws {
         let gpx = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <gpx:gpx xmlns:gpx="http://www.topografix.com/GPX/1/1" version="1.1" creator="CrewNerd">
-          <gpx:metadata><gpx:time>2026-10-12T07:00:00Z</gpx:time></gpx:metadata>
-          <gpx:trk><gpx:trkseg>
-            <gpx:trkpt lat="47.9967" lon="11.3475"><gpx:ele>584</gpx:ele><gpx:time>2026-10-12T07:30:00Z</gpx:time></gpx:trkpt>
-            <gpx:trkpt lat="47.9900" lon="11.3440"><gpx:time>2026-10-12T07:33:10.500Z</gpx:time></gpx:trkpt>
-            <gpx:trkpt lat="47.9800" lon="11.3400"><gpx:time>2026-10-12T07:38:00Z</gpx:time></gpx:trkpt>
-          </gpx:trkseg></gpx:trk>
-        </gpx:gpx>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx:gpx xmlns:gpx="http://www.topografix.com/GPX/1/1" version="1.1" creator="CrewNerd">
+              <gpx:metadata><gpx:time>2026-10-12T07:00:00Z</gpx:time></gpx:metadata>
+              <gpx:trk><gpx:trkseg>
+                <gpx:trkpt lat="47.9967" lon="11.3475"><gpx:ele>584</gpx:ele><gpx:time>2026-10-12T07:30:00Z</gpx:time></gpx:trkpt>
+                <gpx:trkpt lat="47.9900" lon="11.3440"><gpx:time>2026-10-12T07:33:10.500Z</gpx:time></gpx:trkpt>
+                <gpx:trkpt lat="47.9800" lon="11.3400"><gpx:time>2026-10-12T07:38:00Z</gpx:time></gpx:trkpt>
+              </gpx:trkseg></gpx:trk>
+            </gpx:gpx>
+            """
         let track = try TrackFile.read(Data(gpx.utf8))
         XCTAssertEqual(track.points.count, 3)
         XCTAssertEqual(track.points[1].lat, 47.99, accuracy: 1e-9)
@@ -26,8 +27,8 @@ final class RowTrackTests: XCTestCase {
 
     func testReadsGPXRouteWithoutTrack() throws {
         let gpx = """
-        <gpx version="1.1"><rte><rtept lat="47.99" lon="11.34"/><rtept lat="47.98" lon="11.33"/></rte></gpx>
-        """
+            <gpx version="1.1"><rte><rtept lat="47.99" lon="11.34"/><rtept lat="47.98" lon="11.33"/></rte></gpx>
+            """
         let track = try TrackFile.read(Data(gpx.utf8))
         XCTAssertEqual(track.points.count, 2)
         XCTAssertNil(track.start)
@@ -35,14 +36,14 @@ final class RowTrackTests: XCTestCase {
 
     func testReadsTCXTrackpoints() throws {
         let tcx = """
-        <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
-          <Activities><Activity Sport="Other"><Lap StartTime="2026-10-12T07:30:00Z"><Track>
-            <Trackpoint><Time>2026-10-12T07:30:00Z</Time><Position><LatitudeDegrees>47.9967</LatitudeDegrees><LongitudeDegrees>11.3475</LongitudeDegrees></Position></Trackpoint>
-            <Trackpoint><Time>2026-10-12T07:30:05Z</Time><HeartRateBpm><Value>120</Value></HeartRateBpm></Trackpoint>
-            <Trackpoint><Time>2026-10-12T07:35:00Z</Time><Position><LatitudeDegrees>47.9900</LatitudeDegrees><LongitudeDegrees>11.3440</LongitudeDegrees></Position></Trackpoint>
-          </Track></Lap></Activity></Activities>
-        </TrainingCenterDatabase>
-        """
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities><Activity Sport="Other"><Lap StartTime="2026-10-12T07:30:00Z"><Track>
+                <Trackpoint><Time>2026-10-12T07:30:00Z</Time><Position><LatitudeDegrees>47.9967</LatitudeDegrees><LongitudeDegrees>11.3475</LongitudeDegrees></Position></Trackpoint>
+                <Trackpoint><Time>2026-10-12T07:30:05Z</Time><HeartRateBpm><Value>120</Value></HeartRateBpm></Trackpoint>
+                <Trackpoint><Time>2026-10-12T07:35:00Z</Time><Position><LatitudeDegrees>47.9900</LatitudeDegrees><LongitudeDegrees>11.3440</LongitudeDegrees></Position></Trackpoint>
+              </Track></Lap></Activity></Activities>
+            </TrainingCenterDatabase>
+            """
         let track = try TrackFile.read(Data(tcx.utf8))
         // The point without a position is left out.
         XCTAssertEqual(track.points.count, 2)
@@ -93,7 +94,8 @@ final class RowTrackTests: XCTestCase {
         // The recording starts 60 m from the launch point.
         let start = CLLocationCoordinate2D(latitude: 47.9962, longitude: 11.3472)
         let track = RouteImport.sampleTrack(along: [start, CLLocationCoordinate2D(latitude: 47.983, longitude: 11.338), turn], outAndBack: true)
-        let route = try XCTUnwrap(RouteImport.route(from: track, lakeId: "starnberger-see", launchPoints: [Coordinate(lat: club.latitude, lon: club.longitude)]))
+        let route = try XCTUnwrap(
+            RouteImport.route(from: track, lakeId: "starnberger-see", launchPoints: [Coordinate(lat: club.latitude, lon: club.longitude)]))
         XCTAssertTrue(route.outAndBack)
         XCTAssertEqual(route.points.first, Coordinate(lat: club.latitude, lon: club.longitude))
         XCTAssertLessThan(RoutePlanner.distance(try XCTUnwrap(route.coordinates.last), turn), 30)
@@ -103,14 +105,17 @@ final class RowTrackTests: XCTestCase {
     }
 
     func testLoopRowEndsAtTheStart() throws {
-        let loop = [club,
-                    CLLocationCoordinate2D(latitude: 47.985, longitude: 11.340),
-                    CLLocationCoordinate2D(latitude: 47.970, longitude: 11.336),
-                    CLLocationCoordinate2D(latitude: 47.965, longitude: 11.355),
-                    CLLocationCoordinate2D(latitude: 47.985, longitude: 11.352),
-                    CLLocationCoordinate2D(latitude: 47.9968, longitude: 11.3476)]
+        let loop = [
+            club,
+            CLLocationCoordinate2D(latitude: 47.985, longitude: 11.340),
+            CLLocationCoordinate2D(latitude: 47.970, longitude: 11.336),
+            CLLocationCoordinate2D(latitude: 47.965, longitude: 11.355),
+            CLLocationCoordinate2D(latitude: 47.985, longitude: 11.352),
+            CLLocationCoordinate2D(latitude: 47.9968, longitude: 11.3476),
+        ]
         let track = RouteImport.sampleTrack(along: loop, outAndBack: false)
-        let route = try XCTUnwrap(RouteImport.route(from: track, lakeId: "starnberger-see", launchPoints: [Coordinate(lat: club.latitude, lon: club.longitude)]))
+        let route = try XCTUnwrap(
+            RouteImport.route(from: track, lakeId: "starnberger-see", launchPoints: [Coordinate(lat: club.latitude, lon: club.longitude)]))
         XCTAssertFalse(route.outAndBack)
         XCTAssertTrue(RouteEdit.isLoop(route.coordinates))
     }
@@ -126,15 +131,21 @@ final class RowTrackTests: XCTestCase {
 
     func testDropsGPSJumps() {
         let t = Date(timeIntervalSince1970: 0)
-        let track = RowTrack(points: [RowTrack.Point(lat: 47.99, lon: 11.34, time: t),
-                                      RowTrack.Point(lat: 48.10, lon: 11.34, time: t.addingTimeInterval(5)),
-                                      RowTrack.Point(lat: 47.9905, lon: 11.34, time: t.addingTimeInterval(20))], source: .file)
+        let track = RowTrack(
+            points: [
+                RowTrack.Point(lat: 47.99, lon: 11.34, time: t),
+                RowTrack.Point(lat: 48.10, lon: 11.34, time: t.addingTimeInterval(5)),
+                RowTrack.Point(lat: 47.9905, lon: 11.34, time: t.addingTimeInterval(20)),
+            ], source: .file)
         XCTAssertEqual(track.cleaned.points.count, 2)
     }
 
     func testTooShortRowMakesNoRoute() {
-        let track = RowTrack(points: [RowTrack.Point(lat: 47.99, lon: 11.34, time: nil),
-                                      RowTrack.Point(lat: 47.9905, lon: 11.34, time: nil)], source: .file)
+        let track = RowTrack(
+            points: [
+                RowTrack.Point(lat: 47.99, lon: 11.34, time: nil),
+                RowTrack.Point(lat: 47.9905, lon: 11.34, time: nil),
+            ], source: .file)
         XCTAssertNil(RouteImport.route(from: track, lakeId: "x", launchPoints: []))
     }
 

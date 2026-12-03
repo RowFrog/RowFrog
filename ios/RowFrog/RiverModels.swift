@@ -124,7 +124,6 @@ enum RiverFormat {
     }
 }
 
-
 /// A lake lowered on purpose (Forggensee every winter), from the forecast's
 /// "waterLevel" block (backend/rowfrog/lake_level.py): the level at the
 /// lake's gauge and its marks in m above sea level. While the lake is lowered

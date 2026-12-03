@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import RowFrog
 
 /// Reads testdata/rules/lake-colours.json, the table the website's tests
@@ -27,8 +28,10 @@ final class LakeColourTableTests: XCTestCase {
         return try! JSONDecoder().decode(Table.self, from: Data(contentsOf: url))
     }()
 
-    private func assertClose(_ c: LakeRaster.RGB, _ expected: [Double], _ what: String,
-                             file: StaticString = #filePath, line: UInt = #line) {
+    private func assertClose(
+        _ c: LakeRaster.RGB, _ expected: [Double], _ what: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
         XCTAssertEqual(expected.count, 3, what, file: file, line: line)
         for (actual, want) in zip([c.r, c.g, c.b], expected) {
             XCTAssertEqual(actual, want, accuracy: 0.01, "\(what): \(c) instead of \(expected)", file: file, line: line)

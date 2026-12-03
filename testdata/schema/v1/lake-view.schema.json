@@ -14,6 +14,10 @@
     "generatedAt": {
       "type": "string"
     },
+    "weatherAt": {
+      "type": "string",
+      "description": "When this lake's weather came from Open-Meteo (ISO time); the app judges 'out of date' by this. Missing from older backends."
+    },
     "sample": {
       "type": "boolean"
     },

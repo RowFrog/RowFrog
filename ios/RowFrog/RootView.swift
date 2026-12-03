@@ -143,10 +143,12 @@ struct RootView: View {
         // What's new waits for a club to show.
         .onChange(of: locations.saved.isEmpty) { sendGate("CLUBS_CHANGED") }
         // Once after an update, when the safety notice was accepted and there are clubs to show.
-        .sheet(isPresented: Binding(
-            get: { gate.page == .whatsNew },
-            set: { if !$0, gate.page == .whatsNew { sendGate("WHATS_NEW_CLOSED") } }
-        )) {
+        .sheet(
+            isPresented: Binding(
+                get: { gate.page == .whatsNew },
+                set: { if !$0, gate.page == .whatsNew { sendGate("WHATS_NEW_CLOSED") } }
+            )
+        ) {
             WhatsNewView().environment(\.locale, AppSettings.shared.locale)
         }
         .fullScreenCover(isPresented: $showingList) {
@@ -201,9 +203,11 @@ struct RootView: View {
                 case .lake(let lakeID, let clubID):
                     QuickLakeScreen(lakeID: lakeID, clubID: clubID)
                 case .radar(let club):
-                    RadarMapScreen(point: club.launchPoint, clubID: club.id,
-                                   reference: RadarStore.shared.radar(at: club.launchPoint)?.reference, step: RadarWindow.step)
-                        .diagnosisNamed("radar map")
+                    RadarMapScreen(
+                        point: club.launchPoint, clubID: club.id,
+                        reference: RadarStore.shared.radar(at: club.launchPoint)?.reference, step: RadarWindow.step
+                    )
+                    .diagnosisNamed("radar map")
                 }
             }
             .environment(\.locale, AppSettings.shared.locale)
@@ -234,7 +238,10 @@ struct RootView: View {
         if url.isFileURL { return openRowFile(url) }
         guard url.scheme == "rowfrog" else { return }
         // On a cold start the clubs load first; loadCatalog would show the home base over the link.
-        guard linksReady else { pendingLink = url; return }
+        guard linksReady else {
+            pendingLink = url
+            return
+        }
         if showingSafety || showingTour { return }
         if url.host() == "add" {
             showingSettings = false
@@ -293,8 +300,10 @@ struct RootView: View {
 
     /// The list on the left of the page (iPad), with the sidebar button that slides it away.
     private func sideList(sharedPicture: Bool = false, close: @escaping () -> Void) -> some View {
-        LocationListView(locations: locations, forecasts: forecasts, selectedID: selection, hideList: close,
-                         sharedPicture: sharedPicture) { club in
+        LocationListView(
+            locations: locations, forecasts: forecasts, selectedID: selection, hideList: close,
+            sharedPicture: sharedPicture
+        ) { club in
             PageJump.go(to: club.id, from: selection, in: locations.saved.map(\.id)) { selection = $0 }
             if showingSideOverlay { withAnimation(Self.slide) { showingSideOverlay = false } }
         }
@@ -308,10 +317,12 @@ struct RootView: View {
     private var clubPicture: some View {
         let settings = AppSettings.shared
         return ZStack {
-            PagePicture(image: BackgroundPictures.shared.image(for: settings.background(for: .clubPages, clubID: selection), clubID: selection),
-                        blurred: settings.blurBackground) { pagesPictureFrame = $0 }
-                .id(selection)
-                .transition(.opacity)
+            PagePicture(
+                image: BackgroundPictures.shared.image(for: settings.background(for: .clubPages, clubID: selection), clubID: selection),
+                blurred: settings.blurBackground
+            ) { pagesPictureFrame = $0 }
+            .id(selection)
+            .transition(.opacity)
         }
         .animation(.easeInOut(duration: 0.35), value: selection)
     }
@@ -339,15 +350,17 @@ struct RootView: View {
                 // No navigation stack per page any more (#546): its bars crashed the app on
                 // quick swipes (21 Nov 2026) and its soft edge ended in a hard cut. The
                 // blur at the top is our own, over the whole TabView (TopEdgeBlur below).
-                LocationPageView(club: club, lake: locations.lake(of: club), isHome: club.id == locations.homeID, forecasts: forecasts,
-                                 savedIDs: saved.map(\.id))
-                    .pageBackground(.clubPages, clubID: club.id, drawsPicture: false)
-                    .environment(\.isCurrentPage, club.id == selection)
-                    .environment(\.openBoatSettings, openBoatSettings)
-                    .environment(\.pageMargins, margins)
-                    .environment(\.pageBarBottom, barBottom)
-                    .environment(\.pageEdgeBlurred, true)
-                    .tag(club.id)
+                LocationPageView(
+                    club: club, lake: locations.lake(of: club), isHome: club.id == locations.homeID, forecasts: forecasts,
+                    savedIDs: saved.map(\.id)
+                )
+                .pageBackground(.clubPages, clubID: club.id, drawsPicture: false)
+                .environment(\.isCurrentPage, club.id == selection)
+                .environment(\.openBoatSettings, openBoatSettings)
+                .environment(\.pageMargins, margins)
+                .environment(\.pageBarBottom, barBottom)
+                .environment(\.pageEdgeBlurred, true)
+                .tag(club.id)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
@@ -357,35 +370,41 @@ struct RootView: View {
             let club = saved.first { $0.id == selection }
             let forecast = forecasts.forecasts[selection]
             let gone = scroll.titleGone.contains(selection)
-            TopEdgeFade(statusBar: insets.top, scrolled: scroll.scrolled.contains(selection),
-                        edge: gone ? barBottom : min(margins.top, barBottom),
-                        title: gone ? club : nil,
-                        light: forecast?.current()?.light, stale: forecast?.isStale() ?? false,
-                        sideRoom: PageTopButtons.sideRoom(chrome))
-                .frame(maxHeight: .infinity, alignment: .top)
-                .ignoresSafeArea(edges: .top)
+            TopEdgeFade(
+                statusBar: insets.top, scrolled: scroll.scrolled.contains(selection),
+                edge: gone ? barBottom : min(margins.top, barBottom),
+                title: gone ? club : nil,
+                light: forecast?.current()?.light, stale: forecast?.isStale() ?? false,
+                sideRoom: PageTopButtons.sideRoom(chrome)
+            )
+            .frame(maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea(edges: .top)
         }
         .overlay(alignment: .top) {
             let forecast = forecasts.forecasts[selection]
-            PageTopButtons(clubID: selection, chrome: chrome, statusBar: insets.top,
-                           now: forecast?.current(), waterC: forecast?.waterTemperature?.celsius,
-                           showList: {
-                               withAnimation(Self.slide) {
-                                   if chrome == .pad { showingSideOverlay = true } else { sideListHidden = false }
-                               }
-                           },
-                           showSettings: { showingSettings = true })
-                .environment(\.openBoatSettings, openBoatSettings)
+            PageTopButtons(
+                clubID: selection, chrome: chrome, statusBar: insets.top,
+                now: forecast?.current(), waterC: forecast?.waterTemperature?.celsius,
+                showList: {
+                    withAnimation(Self.slide) {
+                        if chrome == .pad { showingSideOverlay = true } else { sideListHidden = false }
+                    }
+                },
+                showSettings: { showingSettings = true }
+            )
+            .environment(\.openBoatSettings, openBoatSettings)
         }
         .overlay(alignment: .bottom) {
             let forecast = forecasts.forecasts[selection]
-            PageBar(clubs: saved, homeID: locations.homeID ?? "", selection: $selection,
-                    showList: chrome == .phone ? { showingList = true } : nil,
-                    showSettings: chrome == .phone ? { showingSettings = true } : nil,
-                    // With the list beside the page, the list already switches clubs and marks the one shown.
-                    showsDots: chrome != .wide(listShown: true),
-                    now: forecast?.current(), waterC: forecast?.waterTemperature?.celsius)
-                .environment(\.openBoatSettings, openBoatSettings)
+            PageBar(
+                clubs: saved, homeID: locations.homeID ?? "", selection: $selection,
+                showList: chrome == .phone ? { showingList = true } : nil,
+                showSettings: chrome == .phone ? { showingSettings = true } : nil,
+                // With the list beside the page, the list already switches clubs and marks the one shown.
+                showsDots: chrome != .wide(listShown: true),
+                now: forecast?.current(), waterC: forecast?.waterTemperature?.celsius
+            )
+            .environment(\.openBoatSettings, openBoatSettings)
         }
         .onAppear { if selection.isEmpty { selection = saved[0].id } }
         .onChange(of: chrome, initial: true) {
@@ -421,11 +440,12 @@ struct RootView: View {
 
     /// Light, dark or the phone's setting, for every window and sheet.
     private func applyAppearance() {
-        let style: UIUserInterfaceStyle = switch AppSettings.shared.activeAppearance {
-        case .device: .unspecified
-        case .light: .light
-        case .dark: .dark
-        }
+        let style: UIUserInterfaceStyle =
+            switch AppSettings.shared.activeAppearance {
+            case .device: .unspecified
+            case .light: .light
+            case .dark: .dark
+            }
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows { window.overrideUserInterfaceStyle = style }
         }
@@ -445,11 +465,14 @@ struct RootView: View {
         }
         // `-RWOwnPlace "Name;lat;lon"` adds that own place (once) and opens it.
         if let spec = args.string(forKey: DefaultsKey.ownPlace)?.split(separator: ";"), spec.count == 3,
-           let lat = Double(spec[1]), let lon = Double(spec[2]) {
+            let lat = Double(spec[1]), let lon = Double(spec[2])
+        {
             let point = Coordinate(lat: lat, lon: lon)
-            let place = locations.ownPlaces.first { $0.name == String(spec[0]) } ?? OwnPlace(
-                name: String(spec[0]), kind: .boathouse, website: nil, coordinate: point,
-                waterName: locations.nearestLake(to: point)?.name, shared: false)
+            let place =
+                locations.ownPlaces.first { $0.name == String(spec[0]) }
+                ?? OwnPlace(
+                    name: String(spec[0]), kind: .boathouse, website: nil, coordinate: point,
+                    waterName: locations.nearestLake(to: point)?.name, shared: false)
             if locations.ownPlace(place.id) == nil { locations.addOwnPlace(place) }
             selection = place.id
         } else if let id = args.string(forKey: DefaultsKey.openClub), let club = locations.catalog.first(where: { $0.id == id }) {
@@ -748,14 +771,16 @@ private struct PageBar: View {
                 .padding(.horizontal, single ? 0 : 8)
                 // A finger sliding along the dots moves through the clubs, as in Weather.
                 .contentShape(Capsule())
-                .gesture(DragGesture(minimumDistance: 6).onChanged { drag in
-                    guard !clubs.isEmpty else { return }
-                    let index = min(max(Int((drag.location.x - 8) / Self.dotWidth), 0), clubs.count - 1)
-                    if clubs[index].id != selection {
-                        selection = clubs[index].id
-                        dragSteps += 1
+                .gesture(
+                    DragGesture(minimumDistance: 6).onChanged { drag in
+                        guard !clubs.isEmpty else { return }
+                        let index = min(max(Int((drag.location.x - 8) / Self.dotWidth), 0), clubs.count - 1)
+                        if clubs[index].id != selection {
+                            selection = clubs[index].id
+                            dragSteps += 1
+                        }
                     }
-                })
+                )
                 .sensoryFeedback(.selection, trigger: dragSteps)
                 .floatingControl(Capsule())
             }
@@ -822,7 +847,6 @@ private struct BoatsElsewhereTipAnchor: ViewModifier {
     }
 }
 
-
 /// Switching club pages from a dot or the list. A step to the next club slides
 /// as a swipe does; a longer jump goes straight there, since sliding past the
 /// clubs in between made iOS build and drop each of those pages on the way.
@@ -845,4 +869,3 @@ enum PageJump {
         }
     }
 }
-

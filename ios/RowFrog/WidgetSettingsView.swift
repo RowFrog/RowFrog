@@ -27,7 +27,9 @@ struct WidgetSettingsView: View {
 
                 Section {
                     ForEach(WidgetBackground.simple, id: \.self) { background in
-                        Button { settings.widgetBackground = background } label: {
+                        Button {
+                            settings.widgetBackground = background
+                        } label: {
                             row(background, selected: settings.widgetBackground == background)
                         }
                         .buttonStyle(.plain)
@@ -38,7 +40,8 @@ struct WidgetSettingsView: View {
                 } header: {
                     SectionTitle(tr("All widgets"), symbol: "rectangle.3.group")
                 } footer: {
-                    SectionFooter(tr("The weather sky changes with the weather and the time of day. Pictures are darkened at the bottom so the text stays readable."))
+                    SectionFooter(
+                        tr("The weather sky changes with the weather and the time of day. Pictures are darkened at the bottom so the text stays readable."))
                 }
                 .surfaceRows()
                 .id("all")
@@ -59,7 +62,10 @@ struct WidgetSettingsView: View {
                     } header: {
                         SectionTitle(tr("Single clubs"), symbol: "figure.rower")
                     } footer: {
-                        SectionFooter(tr("A club's own background shows on all its widgets. To give one widget its own, touch and hold it on the home screen and choose Edit Widget."))
+                        SectionFooter(
+                            tr(
+                                "A club's own background shows on all its widgets. To give one widget its own, touch and hold it on the home screen and choose Edit Widget."
+                            ))
                     }
                     .surfaceRows()
                     .id("clubs")
@@ -315,8 +321,9 @@ private struct WidgetPreview: View {
                 .padding(16)
                 .frame(width: page.size.width, height: page.size.height)
                 .background {
-                    WidgetBackdrop(background: background, snapshot: snapshot,
-                                   picture: WidgetBackgroundSwatch.picture(for: background, clubID: BackgroundLibrary.homeClubID))
+                    WidgetBackdrop(
+                        background: background, snapshot: snapshot,
+                        picture: WidgetBackgroundSwatch.picture(for: background, clubID: BackgroundLibrary.homeClubID))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .shadow(color: .black.opacity(0.15), radius: 6, y: 2)

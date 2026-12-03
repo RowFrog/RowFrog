@@ -32,7 +32,9 @@ struct ClubPageHeader: View {
                 // Once the title is under the top bar, the bar shows the name instead.
                 .onGeometryChange(for: Bool.self) { [bar = pageBarBottom] proxy in
                     bar > 0 && proxy.frame(in: .global).maxY < bar
-                } action: { PageScroll.shared.update(club.id, titleGone: $0) }
+                } action: {
+                    PageScroll.shared.update(club.id, titleGone: $0)
+                }
             placeLine
             if !club.launchPointVerified {
                 notConfirmedLine
@@ -49,21 +51,26 @@ struct ClubPageHeader: View {
                 .foregroundStyle(.secondary)
             }
             if let forecast = forecasts.forecasts[club.id] {
-                let updated = forecast.generatedAt
+                let updated = forecast.dataTime
                 // One state at a time, decided in ForecastStatus (shared with the website).
                 let status = forecasts.status(club.id)
                 if status.isOutOfDate {
                     // Old data must not look current: say so plainly, with the day.
-                    Label(tr("Forecast out of date: from %@. Pull down to refresh, and check the conditions yourself.", Format.dayTime(updated)), systemImage: "clock.badge.exclamationmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                        .multilineTextAlignment(.center)
+                    Label(
+                        tr("Forecast out of date: from %@. Pull down to refresh, and check the conditions yourself.", Format.dayTime(updated)),
+                        systemImage: "clock.badge.exclamationmark"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
                 }
                 switch status {
                 case let .updateFailed(failure, outOfDate):
                     // Also under an out-of-date line, so the reason never hides
                     // behind it (owner, 11 Nov 2026). Tap for why, whose side it is on, and what helps.
-                    Button { showingFailure = failure } label: {
+                    Button {
+                        showingFailure = failure
+                    } label: {
                         Label {
                             Text(tr("Could not update: %@. Showing data from %@.", failure.short, outOfDate ? Format.dayTime(updated) : Format.time(updated)))
                                 + Text(" ") + Text(Image(systemName: "info.circle"))
@@ -92,10 +99,14 @@ struct ClubPageHeader: View {
                 }
                 if forecast.isSlowRefresh {
                     // Opening the club counts it as used; the next server run renews it every half hour.
-                    Label(tr("Nobody opened this club lately, so it updates less often. From the next server update, within about 30 minutes, it updates every half hour."), systemImage: "hourglass")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                    Label(
+                        tr(
+                            "Nobody opened this club lately, so it updates less often. From the next server update, within about 30 minutes, it updates every half hour."
+                        ), systemImage: "hourglass"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                 }
             }
         }
@@ -104,8 +115,10 @@ struct ClubPageHeader: View {
         .labelBackground(surface, in: RoundedRectangle(cornerRadius: 16))
         // On an iPad the page already starts below the line of top buttons.
         .padding(.top, PageScroll.shared.topButtons ? 0 : 24)
-        .alert(tr("Could not update"), isPresented: Binding(get: { showingFailure != nil }, set: { if !$0 { showingFailure = nil } }),
-               presenting: showingFailure) { _ in
+        .alert(
+            tr("Could not update"), isPresented: Binding(get: { showingFailure != nil }, set: { if !$0 { showingFailure = nil } }),
+            presenting: showingFailure
+        ) { _ in
             Button(tr("Try again")) { Task { await forecasts.load(club.id, force: true) } }
             Button(tr("OK"), role: .cancel) {}
         } message: { failure in
@@ -163,7 +176,7 @@ struct ClubPageHeader: View {
                 PlaceLineTip().invalidate(reason: .actionPerformed)
             } label: {
                 placeText(chevron: true)
-                .tapArea(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+                    .tapArea(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.accentColor)
@@ -185,7 +198,9 @@ struct ClubPageHeader: View {
             .font(.caption)
             .foregroundStyle(.orange)
         if inHeader {
-            Button { showingLaunchPoint = true } label: {
+            Button {
+                showingLaunchPoint = true
+            } label: {
                 label.tapArea(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
             }
             .buttonStyle(.plain)
