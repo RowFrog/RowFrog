@@ -1,9 +1,13 @@
 """Weather maps from DWD's ICON-D2 model: wind, gusts, temperature, feels
 like, humidity, air pressure, visibility and rain, hour by hour for 48 hours.
 
-DWD publishes every run of ICON-D2 (every 3 hours) as open data on a
-regular grid of about 2 km over Germany, Switzerland, Austria and their
-neighbours. The publish job reads the newest complete run once, cuts it into
+DWD publishes every run of ICON-D2 (every 3 hours) as open data on its
+native grid of about 2 km over Germany, Switzerland, Austria and their
+neighbours (since 3 Dec 2026 only in DWD's new folders, see icon_native).
+ICON-D2 has no visibility there any more; it comes from the ICON-D2-RUC run
+of the same hour, which reaches 27 hours, so later hours have none. Each map
+pixel takes the value of its nearest model cell. The publish job reads the
+newest complete run once, cuts it into
 map tiles around the clubs and writes each value as one small file the app
 colours itself, so it can show any unit, read the value at the club and draw
 the wind arrows:
@@ -25,7 +29,6 @@ Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 
 from __future__ import annotations
 
-import bz2
 import json
 import math
 import zlib
@@ -37,10 +40,16 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-BASE = "https://opendata.dwd.de/weather/nwp/icon-d2/grib/"
+from . import icon_native
+
+MODEL = "icon-d2"
+# Visibility comes from this model's run of the same hour (ICON-D2 has none in the new folders).
+VIS_MODEL = "icon-d2-ruc"
 HOURS = 48
-# The model's variables the maps need.
-SOURCES = ["u_10m", "v_10m", "vmax_10m", "t_2m", "relhum_2m", "pmsl", "vis", "tot_prec"]
+VIS_HOURS = 27
+# The model's variables the maps need, and their names in DWD's folders.
+SOURCES = {"u_10m": "U_10M", "v_10m": "V_10M", "vmax_10m": "VMAX_10M", "t_2m": "T_2M",
+           "relhum_2m": "RELHUM_2M", "pmsl": "PMSL", "vis": "VIS", "tot_prec": "TOT_PREC"}
 # Map tiles: 6° × 4° (about 450 × 450 km), centred every 3° × 2°, so a club is
 # always at least 1.5° and 1° from the edge of its tile.
 TILE_LON, TILE_LAT = 6.0, 4.0
@@ -129,63 +138,29 @@ def tiles_around(points: list[tuple[float, float]]) -> list[Tile]:
 
 
 def latest_run(client: httpx.Client, now: datetime) -> datetime | None:
-    """The newest run whose last hour is there for every value."""
+    """The newest run whose last hour is there for every value (visibility aside, see vis_ready)."""
     for back in range(0, 13, 3):
         t = now - timedelta(hours=back)
         run = t.replace(hour=t.hour - t.hour % 3, minute=0, second=0, microsecond=0)
-        if all(_head_ok(client, _url(run, var, HOURS)) for var in ("vis", "pmsl")):
+        if all(_head_ok(client, _url(run, var, HOURS)) for var in ("t_2m", "pmsl")):
             return run
     return None
 
 
+def vis_ready(client: httpx.Client, run: datetime) -> bool:
+    """Whether the ICON-D2-RUC run of the same hour is complete; without it the maps have no visibility."""
+    return _head_ok(client, _url(run, "vis", VIS_HOURS))
+
+
 def _url(run: datetime, var: str, step: int) -> str:
-    stamp = run.strftime("%Y%m%d%H")
-    return (f"{BASE}{run:%H}/{var}/icon-d2_germany_regular-lat-lon_single-level_"
-            f"{stamp}_{step:03d}_2d_{var}.grib2.bz2")
+    model = VIS_MODEL if var == "vis" else MODEL
+    return icon_native.url(model, SOURCES.get(var, var.upper()), run, step)
 
 
 def _head_ok(client: httpx.Client, url: str) -> bool:
     global requests_made
     requests_made += 1
-    try:
-        return client.head(url, timeout=30).status_code == 200
-    except httpx.HTTPError:
-        return False
-
-
-@dataclass
-class Grid:
-    lat0: float
-    lon0: float
-    dlat: float
-    dlon: float
-    values: np.ndarray  # [lat (south to north), lon]
-
-
-def _decode(data: bytes) -> Grid:
-    import eccodes  # only the publishing job needs it
-
-    gid = eccodes.codes_new_from_message(bz2.decompress(data))
-    try:
-        ni, nj = eccodes.codes_get(gid, "Ni"), eccodes.codes_get(gid, "Nj")
-        lat0 = eccodes.codes_get(gid, "latitudeOfFirstGridPointInDegrees")
-        lat1 = eccodes.codes_get(gid, "latitudeOfLastGridPointInDegrees")
-        lon0 = eccodes.codes_get(gid, "longitudeOfFirstGridPointInDegrees")
-        lon1 = eccodes.codes_get(gid, "longitudeOfLastGridPointInDegrees")
-        missing = eccodes.codes_get(gid, "missingValue")
-        values = eccodes.codes_get_values(gid).reshape(nj, ni).astype(np.float32)
-    finally:
-        eccodes.codes_release(gid)
-    values[values == missing] = np.nan
-    if lon0 > 180:
-        lon0 -= 360
-    if lon1 > 180:
-        lon1 -= 360
-    # Rows from south to north.
-    if lat0 > lat1:
-        values = values[::-1]
-        lat0, lat1 = lat1, lat0
-    return Grid(lat0, lon0, (lat1 - lat0) / (nj - 1), (lon1 - lon0) / (ni - 1), values)
+    return icon_native.head_ok(client, url)
 
 
 def _fetch(client: httpx.Client, url: str) -> bytes:
@@ -206,25 +181,24 @@ def _mercator(lat: float) -> float:
     return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
 
 
-def _sample_index(grid: Grid, tile: Tile) -> tuple[np.ndarray, np.ndarray]:
-    """Grid rows and columns for the tile's pixels (nearest point)."""
+def _pixels(tile: Tile) -> tuple[np.ndarray, np.ndarray]:
+    """Latitudes (rows, north to south, even in web-mercator) and longitudes (columns) of a tile's pixel centres."""
     top, bottom = _mercator(tile.north), _mercator(tile.south)
     ys = top + (np.arange(ROWS) + 0.5) / ROWS * (bottom - top)
     lats = np.degrees(2 * np.arctan(np.exp(ys)) - np.pi / 2)
     lons = tile.west + (np.arange(COLS) + 0.5) / COLS * TILE_LON
-    rows = np.rint((lats - grid.lat0) / grid.dlat).astype(int)
-    cols = np.rint((lons - grid.lon0) / grid.dlon).astype(int)
-    return rows, cols
+    return lats, lons
 
 
-def _cut(grid: Grid, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
-    nj, ni = grid.values.shape
-    inside_r = (rows >= 0) & (rows < nj)
-    inside_c = (cols >= 0) & (cols < ni)
-    out = grid.values[np.clip(rows, 0, nj - 1)][:, np.clip(cols, 0, ni - 1)]
-    out = out.copy()
-    out[~inside_r, :] = np.nan
-    out[:, ~inside_c] = np.nan
+def tile_cells(grid: icon_native.Grid, tile: Tile) -> np.ndarray:
+    """The model cell nearest to each of the tile's pixels [row, column]; -1 outside the model."""
+    lats, lons = _pixels(tile)
+    return grid.nearest_many(lats[:, None], lons[None, :]).astype(np.int32)
+
+
+def _cut(values: np.ndarray, cells: np.ndarray) -> np.ndarray:
+    out = values[np.maximum(cells, 0)].astype(np.float32)
+    out[cells < 0] = np.nan
     return out
 
 
@@ -260,15 +234,17 @@ def _workers() -> int:
         return min(4, os.cpu_count() or 1)
 
 
-def _step_cuts(job: tuple[dict[str, bytes], list[Tile]]) -> dict[str, dict[str, np.ndarray]]:
-    """One step's values decoded and cut out for every tile: tile id -> value name -> array."""
-    data, tiles = job
-    grids = {var: _decode(blob) for var, blob in data.items()}
-    g0 = grids["t_2m"]
+def _step_cuts(job: tuple[dict[str, bytes], dict[str, np.ndarray]]) -> dict[str, dict[str, np.ndarray]]:
+    """One step's values decoded and cut out for every tile: tile id -> value name -> array.
+    A value without a file (visibility after ICON-D2-RUC's last hour) is all nan."""
+    data, cells = job
+    fields = {var: icon_native.values(blob) for var, blob in data.items()}
     out = {}
-    for tile in tiles:
-        rows, cols = _sample_index(g0, tile)
-        out[tile.id] = {var: _cut(grid, rows, cols) for var, grid in grids.items()}
+    for tile_id, tile_cells_ in cells.items():
+        out[tile_id] = {var: _cut(field, tile_cells_) for var, field in fields.items()}
+        for var in SOURCES:
+            if var not in out[tile_id]:
+                out[tile_id][var] = np.full(tile_cells_.shape, np.nan, dtype=np.float32)
     return out
 
 
@@ -310,9 +286,17 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
         if run is None or (last_run is not None and run <= last_run):
             return None
         steps = STEPS
-        urls = [(var, step, _url(run, var, step)) for var in SOURCES for step in steps]
+        with_vis = vis_ready(client, run)
+        urls = [(var, step, _url(run, var, step)) for var in SOURCES for step in steps
+                if var != "vis" or (with_vis and step <= VIS_HOURS)]
+        urls += [(name, -1, icon_native.url(MODEL, name, run, 0)) for name in ("CLAT", "CLON")]
         with ThreadPoolExecutor(PARALLEL) as pool:
             raw = list(pool.map(lambda u: (u[0], u[1], _fetch(client, u[2])), urls))
+    centres = {var: data for var, step, data in raw if step == -1}
+    raw = [r for r in raw if r[1] != -1]
+    grid = icon_native.Grid(icon_native.values(centres["CLAT"]), icon_native.values(centres["CLON"]))
+    cells = {tile.id: tile_cells(grid, tile) for tile in tiles}
+    del grid, centres
 
     # Each step is decoded and cut into tiles in one of MAP_WORKERS processes (the decoding is
     # most of the work, about 3.5 minutes on one Raspberry Pi core); only the tiles come back.
@@ -320,7 +304,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     for var, step, data in raw:
         by_step.setdefault(step, {})[var] = data
     del raw
-    jobs = [(by_step.pop(step), tiles) for step in steps]
+    jobs = [(by_step.pop(step), cells) for step in steps]
     cut: dict[str, dict[str, list[np.ndarray]]] = {t.id: {v: [] for v in VALUES} for t in tiles}
     totals: dict[str, np.ndarray] = {}  # tile -> rain since the run began, at the step before
     last_step = 0
@@ -368,7 +352,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
         "arrowStep": ARROW_STEP,
         "tiles": [t.as_json() for t in tiles],
         "values": {name: {"offset": e.offset, "scale": e.scale, "unit": e.unit} for name, e in VALUES.items()},
-        "credit": "Deutscher Wetterdienst (DWD), ICON-D2, CC BY 4.0",
+        "credit": "Deutscher Wetterdienst (DWD), ICON-D2 and ICON-D2-RUC, CC BY 4.0",
     }
     (out / "maps").mkdir(parents=True, exist_ok=True)
     (out / "maps" / "index").write_text(json.dumps(meta, separators=(",", ":")))

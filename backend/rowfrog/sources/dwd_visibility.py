@@ -27,7 +27,6 @@ Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 
 from __future__ import annotations
 
-import math
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -36,7 +35,9 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import numpy as np
 
-BASE = "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/"
+from . import icon_native
+from .icon_native import Grid
+
 MODEL = "ICON-D2-RUC"
 HOURS = 27
 # A run is complete about 40 minutes after its start (16 UTC run: last file 16:39 UTC, 3 Dec 2026).
@@ -45,55 +46,12 @@ MAX_AGE = timedelta(hours=6)
 PARALLEL = 8
 # Stored in whole metres; more than this is clear anyway (the light's limits are 500 and 1000 m).
 CAP_M = 60000
-# Cells are found through buckets of this size (degrees); a cell is about 2 km across.
-BUCKET = 0.05
-# A point further than this from every cell centre (degrees, about 5 km) is outside the model.
-MAX_DISTANCE = 0.05
 
 requests_made = 0
 
 
 def url(var: str, run: datetime, step: int) -> str:
-    return f"{BASE}{var}/r/{run:%Y-%m-%dT%H}:00/s/PT{step:03d}H00M.grib2"
-
-
-class Grid:
-    """The model's native cell centres, and the nearest cell to a point."""
-
-    def __init__(self, lat: np.ndarray, lon: np.ndarray):
-        self.lat = lat.astype(np.float64)
-        self.lon = lon.astype(np.float64)
-        keys = self._key(np.floor(self.lat / BUCKET), np.floor(self.lon / BUCKET))
-        self._order = np.argsort(keys, kind="stable")
-        self._keys = keys[self._order]
-        self._found: dict[tuple[float, float], int | None] = {}
-
-    @staticmethod
-    def _key(row, col):
-        return (row + 10000) * 100000 + (col + 10000)
-
-    def nearest(self, lat: float, lon: float) -> int | None:
-        cached = self._found.get((lat, lon), -1)
-        if cached != -1:
-            return cached
-        row, col = math.floor(lat / BUCKET), math.floor(lon / BUCKET)
-        candidates = []
-        for dr in (-1, 0, 1):
-            for dc in (-1, 0, 1):
-                key = self._key(row + dr, col + dc)
-                lo, hi = np.searchsorted(self._keys, [key, key + 1])
-                candidates.append(self._order[lo:hi])
-        cells = np.concatenate(candidates)
-        found = None
-        if cells.size:
-            dlat = self.lat[cells] - lat
-            dlon = (self.lon[cells] - lon) * math.cos(math.radians(lat))
-            dist = dlat * dlat + dlon * dlon
-            best = int(np.argmin(dist))
-            if dist[best] <= MAX_DISTANCE**2:
-                found = int(cells[best])
-        self._found[(lat, lon)] = found
-        return found
+    return icon_native.url("icon-d2-ruc", var, run, step)
 
 
 @dataclass
@@ -137,17 +95,7 @@ def newest_run(client: httpx.Client, now: datetime) -> datetime | None:
 
 
 def _values(data: bytes) -> np.ndarray:
-    """A GRIB2 message's values; missing ones as nan."""
-    import eccodes
-
-    gid = eccodes.codes_new_from_message(data)
-    try:
-        values = np.asarray(eccodes.codes_get_values(gid), dtype=np.float64)
-        if eccodes.codes_get(gid, "bitmapPresent"):
-            values[values == eccodes.codes_get(gid, "missingValue")] = np.nan
-        return values
-    finally:
-        eccodes.codes_release(gid)
+    return icon_native.values(data)
 
 
 def _to_metres(values: np.ndarray) -> np.ndarray:
