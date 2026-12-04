@@ -48,12 +48,12 @@ final class ElementTreeTests: XCTestCase {
             byType["\(node.elementType.rawValue)", default: 0] += 1
             stack.append(contentsOf: node.children.map { ($0, here) })
         }
-        // The outline of the page: every element holding 15 or more, indented by depth.
+        // The outline of the page: every element holding 4 or more, indented by depth.
         func size(_ node: XCUIElementSnapshot) -> Int { 1 + node.children.reduce(0) { $0 + size($1) } }
         var outline: [String] = []
         func walk(_ node: XCUIElementSnapshot, _ depth: Int) {
             let count = size(node)
-            guard count >= 15 else { return }
+            guard count >= 4 else { return }
             let name = node.identifier.isEmpty ? String(node.label.prefix(40)) : node.identifier
             outline.append(String(repeating: "  ", count: depth) + "\(count) type \(node.elementType.rawValue) \(name)")
             node.children.forEach { walk($0, depth + 1) }
