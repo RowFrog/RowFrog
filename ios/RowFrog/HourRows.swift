@@ -41,9 +41,11 @@ struct HourRow: View {
         .padding(.vertical, 2)
         // One element for VoiceOver, read as a sentence instead of ten loose numbers;
         // it also keeps the page's accessibility tree small enough for the UI tests
-        // to read on the slower simulators (48 rows of ten values each).
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
+        // to read on the slower simulators (48 rows of ten values each). A replacement
+        // and not `.accessibilityElement(children: .ignore)`: inside the table's button
+        // that still left the row's ten texts and icons in XCTest's tree, about 230
+        // of the club page's 560 elements (ElementTreeTests, 4 Dec 2026).
+        .accessibilityRepresentation { Text(accessibilityText) }
     }
 
     private var accessibilityText: String {
