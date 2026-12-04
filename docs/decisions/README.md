@@ -112,3 +112,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 89 | 2026-12-03 | [DWD's new folders: visibility from ICON-D2-RUC, maps from the native grid](0089-visibility-from-icon-d2-ruc.md) |
 | 91 | 2026-12-03 | [A coverage floor per part fails CI when coverage drops](0091-coverage-floor.md) |
 | 92 | 2026-12-04 | [A new logic file comes with its tests](0092-new-file-needs-a-test.md) |
+| 93 | 2026-12-04 | [Skip on every tour page; the club pages wait until the tour ends](0093-tour-skip-and-pages-after-tour.md) |
