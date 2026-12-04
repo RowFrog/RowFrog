@@ -53,7 +53,13 @@ struct RootView: View {
     var body: some View {
         let saved = locations.saved
         Group {
-            if saved.isEmpty {
+            if showingTour && !saved.isEmpty {
+                // The tour covers the whole screen, so the club pages wait until it ends. Built behind
+                // it as soon as the home base was picked, the first page with its forecast held the
+                // main thread for 17 s on the CI simulators and Next did not move (probe in #804,
+                // 4 Dec 2026); on a phone it was work nobody saw.
+                Color.clear
+            } else if saved.isEmpty {
                 if locations.catalogFailed {
                     ContentUnavailableView {
                         Label(tr("No connection"), systemImage: "wifi.slash")
