@@ -21,15 +21,33 @@ struct LakeZoneTable: View {
         let light: Light
         let reading: LakeZoneReading
         let note: String?
+        /// A note may come once the notes are worked out (a part that is not green).
+        let notePending: Bool
+    }
+
+    /// The notes, worked out off the main thread once per lake view, hour and boat
+    /// (they held the club page for 146 ms in a Debug build, Time Profiler 4 Dec 2026).
+    /// Until they are there, a grey line holds the place of a note, so the page
+    /// never waits for them.
+    @State private var worked: (key: NSString, notes: [LakeZoneNote])?
+    @MainActor private static var kept: [NSString: [LakeZoneNote]] = [:]
+    /// The grey lines show only when the notes take longer than this, so a fast phone shows no flicker.
+    @State private var slow = false
+
+    private var notesKey: NSString {
+        "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.hashValue)|\(view.limits.hashValue)" as NSString
     }
 
     private var rows: [Row] {
-        let notes = view.zoneNotes(for: hour)
+        let key = notesKey
+        let notes = worked?.key == key ? worked?.notes : Self.kept[key]
         return view.zones.indices.compactMap { i in
             guard i < hour.zones.count, let reading = view.zoneReading(i, hour: hour) else { return nil }
             let light = hour.zones[i].light
-            let note = i < notes.count && notes[i].light == light ? notes[i].text : nil
-            return Row(id: i, name: LakeZoneName.title(view.zones[i], water: view.water), light: light, reading: reading, note: note)
+            let note = notes.flatMap { i < $0.count && $0[i].light == light ? $0[i].text : nil }
+            return Row(
+                id: i, name: LakeZoneName.title(view.zones[i], water: view.water), light: light, reading: reading, note: note,
+                notePending: slow && notes == nil && light > .green)
         }
     }
 
@@ -39,6 +57,36 @@ struct LakeZoneTable: View {
             table(rows)
             stacked(rows)
         }
+        .task(id: notesKey) { await workOutNotes() }
+    }
+
+    private func workOutNotes() async {
+        let key = notesKey
+        if let notes = Self.kept[key] {
+            worked = (key, notes)
+            return
+        }
+        let view = self.view, hour = self.hour, limits = view.limits
+        let waiting = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { slow = true }
+        }
+        let notes = await Task.detached(priority: .userInitiated) { view.zoneNotes(for: hour, limits: limits) }.value
+        waiting.cancel()
+        slow = false
+        guard !Task.isCancelled else { return }
+        if Self.kept.count > 40 { Self.kept.removeAll() }
+        Self.kept[key] = notes
+        withAnimation(.easeIn(duration: 0.2)) { worked = (key, notes) }
+    }
+
+    /// Where a note may come: a short grey line, as in the mock-ups (owner, 4 Dec 2026).
+    private var notePlaceholder: some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(.secondary.opacity(0.25))
+            .frame(width: 120, height: 7)
+            .padding(.vertical, 3)
+            .accessibilityHidden(true)
     }
 
     // MARK: Table
@@ -69,7 +117,7 @@ struct LakeZoneTable: View {
                     number(Format.wavesNumber(row.reading.waveM), row.reading.waveLight)
                     number(Format.distanceNumber(row.reading.visM), row.reading.visLight)
                 }
-                if row.reading.extra != nil || row.note != nil {
+                if row.reading.extra != nil || row.note != nil || row.notePending {
                     GridRow {
                         extraLines(row)
                             .padding(.leading, 16)
@@ -152,6 +200,8 @@ struct LakeZoneTable: View {
                 Text(note)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if row.notePending {
+                notePlaceholder
             }
         }
         .font(.caption)
@@ -180,6 +230,8 @@ struct LakeZoneTable: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.leading, 16)
+                    } else if row.notePending {
+                        notePlaceholder.padding(.leading, 16)
                     }
                 }
                 .accessibilityElement(children: .ignore)

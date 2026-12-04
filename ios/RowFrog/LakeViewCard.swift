@@ -17,6 +17,8 @@ struct LakeViewCard: View {
     var daylight: [SunDay]? = nil
     @MainActor private var store: LakeViewStore { .shared }
     @State private var showingMap = false
+    /// The small map's colours are still being drawn (only when that takes a moment).
+    @State private var coloursPending = false
 
     var body: some View {
         Group {
@@ -60,7 +62,7 @@ struct LakeViewCard: View {
                 if let hour {
                     if aspect >= 1.3 {
                         HStack(alignment: .top, spacing: 14) {
-                            LakeMiniMap(view: view, hour: hour, clubID: clubID)
+                            LakeMiniMap(view: view, hour: hour, clubID: clubID, coloursPending: $coloursPending)
                                 // Taller when the club page's columns need it filled (BalancedColumns).
                                 .frame(width: 120)
                                 .frame(minHeight: min(320, max(170, 120 * aspect)), idealHeight: min(320, max(170, 120 * aspect)), maxHeight: .infinity)
@@ -68,7 +70,7 @@ struct LakeViewCard: View {
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
-                            LakeMiniMap(view: view, hour: hour, clubID: clubID)
+                            LakeMiniMap(view: view, hour: hour, clubID: clubID, coloursPending: $coloursPending)
                                 .frame(maxWidth: .infinity)
                                 .frame(minHeight: 180, idealHeight: 180, maxHeight: .infinity)
                             summary(view, hour)
@@ -99,6 +101,16 @@ struct LakeViewCard: View {
                 )
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.orange)
+            }
+            // While the colours are drawn off the main thread (owner, 4 Dec 2026, as in the mock-ups).
+            if coloursPending {
+                Text(tr("Colours coming…"))
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.green.opacity(0.15), in: Capsule())
+                    .transition(.opacity)
             }
             if hour.lakeWide.light > .green {
                 LakeWideBanner(lakeWide: hour.lakeWide, water: water)
