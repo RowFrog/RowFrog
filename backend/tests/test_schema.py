@@ -39,42 +39,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = ROOT / "testdata" / "schema" / "v1"
 SAMPLES = ROOT / "testdata" / "api" / "v1"
-KNOWN = {"$schema", "title", "description", "type", "properties", "required", "items", "enum", "additionalProperties"}
-TYPES = {
-    "object": lambda v: isinstance(v, dict),
-    "array": lambda v: isinstance(v, list),
-    "string": lambda v: isinstance(v, str),
-    "boolean": lambda v: isinstance(v, bool),
-    "null": lambda v: v is None,
-    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-}
-
-
-def problems(schema: dict, value, path: str = "$") -> list[str]:
-    """What in `value` doesn't fit `schema`, one line each (empty: it fits)."""
-    unknown = {k for k in schema if not k.startswith("x-")} - KNOWN
-    assert not unknown, f"{path}: the checker doesn't know {sorted(unknown)}"
-    found = []
-    if "type" in schema:
-        types = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
-        if not any(TYPES[t](value) for t in types):
-            return [f"{path}: {type(value).__name__} where the schema says {'/'.join(types)}"]
-    if "enum" in schema and value not in schema["enum"]:
-        found.append(f"{path}: {value!r} is not one of {schema['enum']}")
-    if isinstance(value, dict):
-        found += [f"{path}.{k}: missing" for k in schema.get("required", []) if k not in value]
-        for k, sub in schema.get("properties", {}).items():
-            if k in value:
-                found += problems(sub, value[k], f"{path}.{k}")
-        if isinstance(schema.get("additionalProperties"), dict):  # a map: every other key's value (testdata/schema/files)
-            for k, v in value.items():
-                if k not in schema.get("properties", {}):
-                    found += problems(schema["additionalProperties"], v, f"{path}.{k}")
-    if isinstance(value, list) and "items" in schema:
-        for i, item in enumerate(value):
-            found += problems(schema["items"], item, f"{path}[{i}]")
-    return found
+# The checker lives in the app now, so the forecast run checks what it writes (decision 0094).
+from rowfrog.file_schema import UnknownKeyword, problems  # noqa: E402
 
 
 def required_fields(schema: dict, path: str = "$") -> dict[str, list[str]]:
@@ -155,5 +121,5 @@ def test_checker_finds_problems():
     assert problems(schema, {"a": 1.5}) == ["$.a: float where the schema says integer"]
     assert problems(schema, {"a": True}) == ["$.a: bool where the schema says integer"]
     assert unnamed(schema, {"a": 1, "c": 2}) == {"$.c"}
-    with pytest.raises(AssertionError):
+    with pytest.raises(UnknownKeyword):
         problems({"minimum": 3}, 1)
