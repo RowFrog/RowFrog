@@ -295,6 +295,11 @@ jobs:
             echo "The UI test runner did not start (attempt $attempt)."
           done
           exit 1
+      # Each UI test's time, slowest first, and the test that was still
+      # running if the step hit its limit (plan row 32, owner 2026-12-04).
+      - name: UI test times in the run summary
+        if: always()
+        run: python3 ../scripts/ui_test_times.py ui-tests.log "${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Coverage in the run summary
         if: always() && matrix.decides
         run: |
