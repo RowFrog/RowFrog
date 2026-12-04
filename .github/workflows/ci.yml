@@ -296,6 +296,31 @@ jobs:
           name: hang-probe-${{ matrix.name }}
           path: ${{ runner.temp }}/hang-probe.log
           if-no-files-found: ignore
+      # Probe, part 2: where the main thread spends the club page's first frame. The UI tests
+      # left a kept forecast, so this launch opens the full page at once, as in the tests.
+      - name: Sample the club page launch
+        if: always()
+        run: |
+          xcrun simctl terminate "$DEVICE" com.rowfrog.RowFrog || true
+          OUT=$(xcrun simctl launch "$DEVICE" com.rowfrog.RowFrog \
+            -RWSavedClubs "(mrc-1880)" -RWHomeClub mrc-1880 -RWTutorialSeen YES -RWNoTips YES \
+            -RWSafetyAccepted YES -RWWhatsNewSeen 1000 -RWOpenClub mrc-1880 \
+            -RWBackground sample:alpine-lake -RWTileStyle frosted \
+            -RWAPIBaseURL https://api.rowfrog.com/v1 -RWLanguage en -RWHangProbe YES) || exit 0
+          PID=${OUT##*: }
+          echo "Launched pid $PID"
+          sample "$PID" 25 1 -mayDie -file "$RUNNER_TEMP/club-launch.sample.txt" || true
+          xcrun simctl terminate "$DEVICE" com.rowfrog.RowFrog || true
+          # The heaviest frames first.
+          sed -n '/Sort by top of stack/,$p' "$RUNNER_TEMP/club-launch.sample.txt" | head -80
+          DIR=$(xcrun simctl get_app_container "$DEVICE" com.rowfrog.RowFrog data) || exit 0
+          tail -40 "$DIR/Library/Application Support/hang-probe.log"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: club-launch-sample-${{ matrix.name }}
+          path: ${{ runner.temp }}/club-launch.sample.txt
+          if-no-files-found: ignore
       - name: Coverage in the run summary
         if: always() && matrix.decides
         run: |
