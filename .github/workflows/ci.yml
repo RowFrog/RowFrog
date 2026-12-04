@@ -219,12 +219,12 @@ jobs:
         working-directory: ios
     steps:
       - uses: actions/checkout@v7
-      # The simulator boots in the background while XcodeGen and the build run,
-      # and stays booted for the unit and the UI tests (plan row 25, owner OK
-      # 2026-12-04). On 4 Dec the wait between the end of the build and the first
-      # unit test (mostly the cold boot) was 5 to 9 minutes, and the reboot before
-      # the UI tests took 2 to 3 more.
-      - name: Pick the simulator and start booting it
+      # The simulator is booted once, after the build, and stays booted for the
+      # unit and the UI tests (plan row 25, owner OK 2026-12-04). Booting it at
+      # job start, during XcodeGen and the build, was tried first (#813): on the
+      # Intel iOS 18 runner the build then took 24.5 minutes instead of 5.5 (#805),
+      # since a freshly booted simulator keeps the CPU busy for minutes.
+      - name: Pick the simulator
         timeout-minutes: 5
         run: |
           # The newest iPhone (not the Duo) on the newest iOS, or the newest iOS
@@ -242,7 +242,6 @@ jobs:
           echo "Using $(xcodebuild -version | head -1) on $OS:$LINE"
           echo "| ${{ matrix.name }} | $(xcodebuild -version | head -1) | $OS | $(echo "$LINE" | sed 's/ (.*//' | xargs) |" > "$RUNNER_TEMP/versions.md"
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          xcrun simctl boot "$DEVICE" || true
       - uses: ./.github/actions/xcodegen
       - run: xcodegen
       - name: Build and run the unit tests on a simulator
@@ -257,8 +256,9 @@ jobs:
             -destination "id=$DEVICE" \
             ${COVERAGE[@]:0:2} \
             CODE_SIGNING_ALLOWED=NO
-          # Wait for the boot started at the beginning of the job: at most 5
-          # minutes, then one fresh boot with another 5 minutes.
+          # Boot the simulator: at most 5 minutes, then one fresh boot with
+          # another 5 minutes.
+          xcrun simctl boot "$DEVICE" || true
           if ! perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$DEVICE" -b; then
             echo "The simulator did not finish booting in 5 minutes; booting it once more."
             xcrun simctl shutdown "$DEVICE" || true
