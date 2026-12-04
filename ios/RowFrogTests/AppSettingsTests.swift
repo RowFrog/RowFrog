@@ -310,7 +310,11 @@ final class AppSettingsTests: XCTestCase {
         while Date() < end {
             let arrived = expectation(description: "a picture arrived")
             arrived.assertForOverFulfill = false
-            let image = withObservationTracking { pictures.image(for: choice) } onChange: { arrived.fulfill() }
+            let image = withObservationTracking {
+                pictures.image(for: choice)
+            } onChange: {
+                arrived.fulfill()
+            }
             // Already there: the expectation is met at once, since XCTest fails on one left unwaited.
             if image != nil { arrived.fulfill() }
             await fulfillment(of: [arrived], timeout: max(1, end.timeIntervalSinceNow))
