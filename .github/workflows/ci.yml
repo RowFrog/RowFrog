@@ -117,8 +117,16 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if ! files=$(gh api --paginate "repos/${{ github.repository }}/compare/$BASE...$HEAD" --jq '.files[].filename'); then
+          if ! compare=$(gh api --paginate "repos/${{ github.repository }}/compare/$BASE...$HEAD"); then
             echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # The coverage floors (testdata/coverage-floor.json) count only when the
+          # app's own floor ("ios") changes: a Python-only PR that raises the
+          # scripts floor needs no iOS jobs (red-runs review, proposal 11).
+          files=$(echo "$compare" | jq -r '.files[] | select(.filename != "testdata/coverage-floor.json") | .filename')
+          if echo "$compare" | jq -r '.files[] | select(.filename == "testdata/coverage-floor.json") | .patch // ""' | grep -qE '^[+-][[:space:]]*"ios"'; then
+            files="$files
+          testdata/coverage-floor.json"
           fi
           if echo "$files" | grep -qE '^(ios/|testdata/|\.github/workflows/ci\.yml$|\.github/actions/xcodegen/|\.xcodegen-version$|scripts/newest_xcode_runner\.py$|scripts/swift_lint_check\.py$|\.swift-format$)'; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
@@ -181,18 +189,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # unit_minutes: the unit test step's limit, about twice its usual time
+          # and above the longest green run (40 runs to 4 Dec 2026: newest Xcode
+          # 8.3 min on average, longest 11.7; iOS 18 10.4 and 18.5; Xcode 26
+          # 12.9 and 24.5).
           - name: newest Xcode
             runner: ${{ needs.newest-xcode.outputs.runner }}
             ios: ""
             decides: true
+            unit_minutes: 20
           - name: Xcode 26
             runner: macos-26-intel
             ios: "26"
             decides: false
+            unit_minutes: 30
           - name: iOS 18
             runner: macos-15-intel
             ios: "18"
             decides: false
+            unit_minutes: 25
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ !matrix.decides }}
     # A job normally takes 12 to 20 minutes. The unit test step once hung for
@@ -207,7 +222,7 @@ jobs:
       - uses: ./.github/actions/xcodegen
       - run: xcodegen
       - name: Build and run the unit tests on a simulator
-        timeout-minutes: 30
+        timeout-minutes: ${{ matrix.unit_minutes }}
         run: |
           # The newest iPhone (not the Duo) on the newest iOS, or the newest iOS
           # of the matrix's major version.
