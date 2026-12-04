@@ -159,6 +159,7 @@ struct LocationPageView: View {
 
     var body: some View {
         let forecast = forecasts.forecasts[club.id]
+        let _ = HangProbe.drew("club page")
         GeometryReader { geometry in
             // Wide screens (an iPad, an iPhone on its side) put the cards below the
             // rowing light in two or three columns; phones upright keep one. The count

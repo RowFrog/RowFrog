@@ -280,6 +280,22 @@ jobs:
             echo "The UI test runner did not start (attempt $attempt)."
           done
           exit 1
+      # Probe (thread "Speed up the club page in UI tests", draft PR only): what the app
+      # did while XCTest waited for it to idle, written by HangProbe.swift.
+      - name: Hang probe log
+        if: always()
+        run: |
+          DIR=$(xcrun simctl get_app_container "$DEVICE" com.rowfrog.RowFrog data) || exit 0
+          LOG="$DIR/Library/Application Support/hang-probe.log"
+          [ -f "$LOG" ] || { echo "No probe log"; exit 0; }
+          cp "$LOG" "$RUNNER_TEMP/hang-probe.log"
+          cat "$LOG"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hang-probe-${{ matrix.name }}
+          path: ${{ runner.temp }}/hang-probe.log
+          if-no-files-found: ignore
       - name: Coverage in the run summary
         if: always() && matrix.decides
         run: |

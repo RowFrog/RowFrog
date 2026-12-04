@@ -22,7 +22,7 @@ final class TapTests: XCTestCase {
                 "-RWOpenClub", "mrc-1880",
                 "-RWBackground", "sample:alpine-lake", "-RWTileStyle", "frosted",
                 "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
-                "-RWLanguage", "en",
+                "-RWLanguage", "en", "-RWHangProbe", "YES",
             ] + extra
         app.launch()
         return app
@@ -79,7 +79,7 @@ final class TapTests: XCTestCase {
         app.launchArguments = [
             "-RWFreshStart", "YES", "-RWNoTips", "YES",
             "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
-            "-RWLanguage", "en",
+            "-RWLanguage", "en", "-RWHangProbe", "YES",
         ]
         app.launch()
 
@@ -139,7 +139,7 @@ final class TapTests: XCTestCase {
         app.launchArguments = [
             "-RWFreshStart", "YES", "-RWSafetyAccepted", "YES", "-RWNoTips", "YES",
             "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
-            "-RWLanguage", "en", "-RWTutorialPage", "1",
+            "-RWLanguage", "en", "-RWHangProbe", "YES", "-RWTutorialPage", "1",
         ]
         app.launch()
         defer { XCUIDevice.shared.orientation = .portrait }

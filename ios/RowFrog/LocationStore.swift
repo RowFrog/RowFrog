@@ -379,6 +379,8 @@ final class ForecastStore {
             return
         }
         defer { applyTestOutcome(clubID) }
+        HangProbe.log("forecast \(clubID) download started")
+        defer { HangProbe.log("forecast \(clubID) download ended") }
         states[clubID] = ForecastLoad.started(from: states[clubID])
         await showKept(clubID)
         if let model = AppSettings.shared.pickedModel(for: clubID) {
