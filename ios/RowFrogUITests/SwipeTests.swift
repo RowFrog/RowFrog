@@ -100,15 +100,12 @@ final class SwipeTests: XCTestCase {
     /// Bursts of three quick swipes, then half a second's pause (the iPhone aborted about
     /// half a second after such swipes), back and forth over all pages, with taps on the
     /// page dots now and then. The app must still run after each burst.
-    /// 30 swipes in at most 3 minutes (owner's pick, red-CI proposal 5, 4 Dec 2026): 90 swipes
-    /// in up to 8 minutes took 8.5 to 9 of the 15 to 17 minutes of UI tests and held 8 of the
-    /// 10 Xcode 26 hangs since 20 Nov; the Intel runners managed only 33 to 39 swipes anyway.
     func testQuickSwipesKeepTheAppRunning() {
         let app = launch()
-        let end = Date().addingTimeInterval(3 * 60)
+        let end = Date().addingTimeInterval(8 * 60)
         var swipes = 0
         var burst = 0
-        while swipes < 30, Date() < end {
+        while swipes < 90, Date() < end {
             let left = burst % 2 == 0
             for _ in 0..<3 { swipe(app, left: left) }
             swipes += 3
