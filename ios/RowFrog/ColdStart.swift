@@ -30,3 +30,34 @@ enum ColdStart {
         _ = BackgroundLibrary.image(for: choice, clubID: club.id)
     }
 }
+
+/// The stores the app runs on, made once per launch. SwiftUI builds RootView again whenever the
+/// app's scene is drawn anew. `@State` keeps only the first value, but RootView's init used to run
+/// in full each time: new stores and a new ColdStart.prime, 2 to 19 times per launch at 0.2 to
+/// 0.4 s each on the CI simulators (probe in #804, 4 Dec 2026), and in demo mode each new store
+/// cleared the demo clubs' defaults again.
+@MainActor
+enum LaunchStores {
+    struct Stores {
+        let locations: LocationStore
+        let forecasts: ForecastStore
+    }
+
+    private static var made: Stores?
+
+    /// The stores, made by the first call; later calls get the same ones. `isNew` is true only for
+    /// the first call, which then reads what the last visit showed (ColdStart.prime).
+    static func shared(api: APIClient, make: () -> LocationStore) -> (stores: Stores, isNew: Bool) {
+        if let made { return (made, false) }
+        let locations = make()
+        locations.countryLoader = { try await api.lakes(country: $0) }
+        // Own places get their forecast on the phone; the store knows where they are.
+        let forecasts = ForecastStore(api: api) { [weak locations] id in locations?.ownPlace(id) }
+        let stores = Stores(locations: locations, forecasts: forecasts)
+        made = stores
+        return (stores, true)
+    }
+
+    /// Tests only: forget the stores, as a new launch would.
+    static func forget() { made = nil }
+}

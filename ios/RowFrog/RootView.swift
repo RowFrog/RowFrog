@@ -37,17 +37,17 @@ struct RootView: View {
 
     init(api: APIClient) {
         self.api = api
-        let store = LocationStore.forLaunch()
-        store.countryLoader = { try await api.lakes(country: $0) }
+        // Made once per launch: this init runs again whenever SwiftUI rebuilds the scene (LaunchStores).
+        let (stores, isNew) = LaunchStores.shared(api: api, make: LocationStore.forLaunch)
+        let store = stores.locations
+        let forecasts = stores.forecasts
         _locations = State(initialValue: store)
-        // Own places get their forecast on the phone; the store knows where they are.
-        let forecasts = ForecastStore(api: api) { [weak store] id in store?.ownPlace(id) }
         _forecasts = State(initialValue: forecasts)
         var gate = FirstStartGate()
         gate.send("CHECK", allowed: { FirstStartGate.allows($0, hasClubs: !store.saved.isEmpty) }, perform: FirstStartGate.perform)
         _gate = State(initialValue: gate)
-        // What the last visit showed, read before the first frame (decision 0046).
-        ColdStart.prime(locations: store, forecasts: forecasts, api: api)
+        // What the last visit showed, read before the first frame (decision 0046), once.
+        if isNew { ColdStart.prime(locations: store, forecasts: forecasts, api: api) }
     }
 
     var body: some View {
