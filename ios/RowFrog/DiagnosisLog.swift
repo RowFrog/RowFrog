@@ -162,9 +162,11 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
         }
     }
 
-    /// Keeps the newer half once the file grows past the limit.
+    /// Keeps the newer half once the file grows past the limit. The size comes from the
+    /// file system each time: `URL.resourceValues` caches it on the shared `url`, so the log
+    /// never shrank once the first check had seen it small (DiagnosisLogTests, Dec 2026).
     private static func trim(_ url: URL) {
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > maxBytes,
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > maxBytes,
             let data = try? Data(contentsOf: url)
         else { return }
         var kept = data.suffix(maxBytes / 2)
