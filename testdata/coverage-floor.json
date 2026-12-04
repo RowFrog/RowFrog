@@ -1,9 +1,9 @@
 {
-  "about": "Lowest test coverage (percent of lines) each part may drop to (decision 0091). scripts/coverage_summary.py --floor <part> fails the CI job when the total is more than `tolerance` points below. Raise a floor in the PR that adds tests; lower one only with a decision record. Set 3 Dec 2026 just below that day's totals: backend 92.5, scripts 34.8, workers 83.8, website (unit and browser tests) 79.0, ios (unit and tap tests) 51.",
+  "about": "Lowest test coverage (percent of lines) each part may drop to (decision 0091). scripts/coverage_summary.py --floor <part> fails the CI job when the total is more than `tolerance` points below. Raise a floor in the PR that adds tests; lower one only with a decision record. Set 3 Dec 2026 just below that day's totals: backend 92.5, scripts 34.8, workers 83.8, website (unit and browser tests) 79.0, ios (unit and tap tests) 51. Raised 4 Dec 2026: scripts 39 (39.6, CI gate script tests, plan row 1).",
   "tolerance": 0.5,
   "parts": {
     "backend": 92,
-    "scripts": 34,
+    "scripts": 39,
     "workers": 83,
     "website": 78,
     "ios": 50
