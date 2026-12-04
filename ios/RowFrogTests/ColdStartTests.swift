@@ -72,6 +72,25 @@ final class ColdStartTests: XCTestCase {
         XCTAssertEqual(forecasts.status("mrc-1880"), .updating)
     }
 
+    /// RootView's init runs again on every rebuild of the scene; the stores and the cold start
+    /// must not (probe in #804: 2 to 19 times per launch before).
+    func testTheStoresAreMadeOncePerLaunch() {
+        LaunchStores.forget()
+        defer { LaunchStores.forget() }
+        var made = 0
+        let make = {
+            made += 1
+            return LocationStore(defaults: self.defaults)
+        }
+        let first = LaunchStores.shared(api: api(), make: make)
+        let second = LaunchStores.shared(api: api(), make: make)
+        XCTAssertTrue(first.isNew)
+        XCTAssertFalse(second.isNew, "a rebuild would read the last visit again")
+        XCTAssertTrue(first.stores.locations === second.stores.locations)
+        XCTAssertTrue(first.stores.forecasts === second.stores.forecasts)
+        XCTAssertEqual(made, 1)
+    }
+
     func testWithNothingKeptTheStandInCardsShow() {
         let locations = LocationStore(defaults: defaults)
         let forecasts = ForecastStore(api: api())
