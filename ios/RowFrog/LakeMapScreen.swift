@@ -1331,9 +1331,25 @@ struct LakeMapView: UIViewRepresentable {
             }
         }
         if let hour, c.shown != "\(hour.time.timeIntervalSince1970) \(layer.rawValue) \(land != nil)" {
-            c.shown = "\(hour.time.timeIntervalSince1970) \(layer.rawValue) \(land != nil)"
-            c.current = (LakeRaster.image(view, hour: hour, layer: layer), arrows(hour), land, layer == .light ? hour.lakeWide.stripes : nil)
+            let shown = "\(hour.time.timeIntervalSince1970) \(layer.rawValue) \(land != nil)"
+            c.shown = shown
+            // The colours are drawn off the main thread (owner, 4 Dec 2026): until the new
+            // hour's are there, the last hour's stay, so moving through time never shows a
+            // lake without colours and the slider never waits. The hours either side are drawn ahead.
+            let ready = LakeRaster.cached(view, hour: hour, layer: layer)
+            let image = ready ?? (c.currentLayer == layer ? c.current.image : nil)
+            c.current = (image, arrows(hour), land, layer == .light ? hour.lakeWide.stripes : nil)
+            c.currentLayer = layer
             c.renderer?.update(image: c.current.image, arrows: c.current.arrows, land: c.current.land, stripes: c.current.stripes)
+            if ready == nil {
+                Task { @MainActor [weak c] in
+                    let drawn = await LakeRaster.drawn(view, hour: hour, layer: layer)
+                    guard let c, c.shown == shown, let drawn else { return }
+                    c.current.image = drawn
+                    c.renderer?.update(image: c.current.image, arrows: c.current.arrows, land: c.current.land, stripes: c.current.stripes)
+                }
+            }
+            LakeRaster.drawAhead(view, around: hour, layer: layer)
         }
         c.coldShore = view.coldShore
         c.renderer?.setColdShore(c.coldShore)
@@ -1363,6 +1379,8 @@ struct LakeMapView: UIViewRepresentable {
         /// The hour and layer drawn, and their picture and arrows.
         var shown: String?
         var current: (image: CGImage?, arrows: [WindArrows.Sample], land: LandWind?, stripes: Light?) = (nil, [], nil, nil)
+        /// The layer the colours in `current` were drawn for.
+        var currentLayer: LakeLayer?
         var coldShore: ColdShore?
         var routeMode = false
         var imagery = false

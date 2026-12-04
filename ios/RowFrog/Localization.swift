@@ -844,6 +844,7 @@ enum German {
         "Against this current your boat hardly makes headway on part of the route.":
             "Gegen diese Strömung kommt dein Boot auf einem Teil der Route kaum voran.",
         "Sample wind": "Beispielwind",
+        "Colours coming…": "Farben folgen …",
         "Selected spot · %@": "Gewählte Stelle · %@",
         "Show": "Anzeigen",
         "Close": "Schließen",
