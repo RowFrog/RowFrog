@@ -5,9 +5,10 @@ import XCTest
 /// tap tests fail before any of their own waits. This test reads the tree once, prints which
 /// parts of the page hold the most elements and fails when the page grows past its limit.
 /// On 4 Dec 2026 the page with every tile open had 555 to 561 elements (read in 1.7 s on the
-/// newest Xcode, 3.6 s on Xcode 26 and 16.8 s on iOS 18), mostly texts (307) and images
-/// (116); the hour rows are one element each since earlier. The limit leaves about a fifth
-/// for growth, so a new card that adds many elements is noticed here first.
+/// newest Xcode, 3.6 s on Xcode 26 and 16.8 s on iOS 18), and the Xcode 26 job's audit of it ran
+/// out of time three times. Each of the 48-hour table's rows still held its ten texts and icons;
+/// with one sentence per row (HourRow's accessibility representation) the page has 357 to 362.
+/// The limit leaves about a fifth for growth, so a card that adds many elements shows here first.
 final class ElementTreeTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -68,6 +69,6 @@ final class ElementTreeTests: XCTestCase {
         attachment.name = "club-page-element-tree"
         attachment.lifetime = .keepAlways
         add(attachment)
-        XCTAssertLessThan(total, 700, report)
+        XCTAssertLessThan(total, 450, report)
     }
 }
