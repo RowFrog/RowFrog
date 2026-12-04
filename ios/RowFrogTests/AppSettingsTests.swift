@@ -311,8 +311,10 @@ final class AppSettingsTests: XCTestCase {
             let arrived = expectation(description: "a picture arrived")
             arrived.assertForOverFulfill = false
             let image = withObservationTracking { pictures.image(for: choice) } onChange: { arrived.fulfill() }
-            if image != nil { break }
+            // Already there: the expectation is met at once, since XCTest fails on one left unwaited.
+            if image != nil { arrived.fulfill() }
             await fulfillment(of: [arrived], timeout: max(1, end.timeIntervalSinceNow))
+            if image != nil { break }
         }
         XCTAssertNotNil(pictures.image(for: choice))
         XCTAssertNil(pictures.image(for: .custom("no-such-picture.jpg")))
