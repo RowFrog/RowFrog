@@ -182,8 +182,6 @@ final class RadarStore {
     /// One read of DWD's radar at `point`; true when it worked.
     @discardableResult
     private func read(_ point: Coordinate) async -> Bool {
-        HangProbe.log("radar read started")
-        defer { HangProbe.log("radar read ended") }
         states[point] = .started(from: states[point])
         do {
             let radar = try await RadarClient().load(lat: point.lat, lon: point.lon)

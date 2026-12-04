@@ -17,7 +17,6 @@ struct HourRow: View {
 
     var body: some View {
         let dark = hour.sunUp == false
-        let _ = HangProbe.drew("hour row")
         HStack(spacing: 6) {
             Text(isNow ? tr("Now") : (coarser ? "≈" : "") + Format.time(hour.time))
                 .frame(width: HourColumn.time, alignment: .leading)

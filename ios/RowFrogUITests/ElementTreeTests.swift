@@ -23,7 +23,7 @@ final class ElementTreeTests: XCTestCase {
             "-RWOpenClub", "mrc-1880", "-RWTopTileOpen", "YES",
             "-RWBackground", "sample:alpine-lake", "-RWTileStyle", "frosted",
             "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
-            "-RWLanguage", "en", "-RWHangProbe", "YES",
+            "-RWLanguage", "en",
         ]
         app.launch()
         XCTAssertTrue(app.buttons["condition-wind"].waitForExistence(timeout: 180), "No wind tile: the forecast did not load")

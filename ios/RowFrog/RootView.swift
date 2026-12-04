@@ -47,7 +47,7 @@ struct RootView: View {
         gate.send("CHECK", allowed: { FirstStartGate.allows($0, hasClubs: !store.saved.isEmpty) }, perform: FirstStartGate.perform)
         _gate = State(initialValue: gate)
         // What the last visit showed, read before the first frame (decision 0046).
-        HangProbe.measure("cold start prime") { ColdStart.prime(locations: store, forecasts: forecasts, api: api) }
+        ColdStart.prime(locations: store, forecasts: forecasts, api: api)
     }
 
     var body: some View {

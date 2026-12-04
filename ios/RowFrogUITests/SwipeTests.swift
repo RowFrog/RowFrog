@@ -24,7 +24,7 @@ final class SwipeTests: XCTestCase {
             "-RWSafetyAccepted", "YES", "-RWWhatsNewSeen", "1000",
             "-RWOpenClub", "mrc-1880",
             "-RWAPIBaseURL", "https://api.rowfrog.com/v1",
-            "-RWLanguage", "en", "-RWHangProbe", "YES",
+            "-RWLanguage", "en",
         ]
         app.launch()
         // The first page; no forecast is needed for swiping.
