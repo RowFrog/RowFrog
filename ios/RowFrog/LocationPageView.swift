@@ -1427,6 +1427,10 @@ private struct HourlyCard: View {
                             ).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        // The row's own sentence (HourRow) is the button's one element: inside a
+                        // button label SwiftUI still showed the row's ten texts and icons to
+                        // XCTest, about 200 of the club page's 560 elements (#790).
+                        .accessibilityElement(children: .combine)
                         // One hour in full points at the table's first hour (rule R2).
                         .bubbleAnchor(.hours, active: hour.time == firstRow)
                         .accessibilityHint(tr("Opens this hour with all its values"))
@@ -1443,6 +1447,7 @@ private struct HourlyCard: View {
                                 coarser: coarser(in: night))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
                     }
                 }
                 // The table's last line stops the pinned header (owner's pick B, 25 Nov 2026).
