@@ -34,7 +34,9 @@ older than 3 hours shows a grey light instead of green.
 
 **Locations.** On first start the list is empty: a short tour explains the
 app (11 pages, including your boats and rowing limits), then the user picks a
-home base and more clubs. With location access
+home base and more clubs. Skip stays on every tour page (greyed on the home base page
+until a club is picked), and the club pages are built only when the tour ends
+(`docs/decisions/0093`). With location access
 ("While using") it suggests the 5 nearest clubs, otherwise 3 at random. The
 search covers the clubs in Germany, Austria and Switzerland (see
 [Club catalog](#club-catalog)) in one box, with country chips to narrow it,
