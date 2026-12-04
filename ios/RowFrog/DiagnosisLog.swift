@@ -145,6 +145,11 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
 
     static var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
 
+    /// Returns once every line noted so far is in the file. For tests: the log's queue runs at
+    /// utility priority and, on a busy simulator, waited more than 10 s (DiagnosisLogTests, 4 Dec
+    /// 2026); a synchronous call lends it the caller's priority.
+    static func waitForWrites() { shared.queue.sync {} }
+
     private func write(_ text: String) {
         let line = "\(Date.now.formatted(.iso8601)) \(Self.memoryMB()) MB \(text)\n"
         queue.async {
