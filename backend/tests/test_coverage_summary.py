@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "coverage_summary.py"
@@ -86,3 +87,44 @@ def test_v8_counts_a_line_run_by_the_node_or_the_browser_tests(tmp_path):
     # x.js: all 6 code lines ran in one run or the other; never.js: its one line ran nowhere; vendor is left out.
     assert round(total) == round(100 * 6 / 7)
     assert rows == []  # both files are under 20 lines
+
+
+def floors(tmp_path):
+    path = tmp_path / "floor.json"
+    path.write_text(json.dumps({"tolerance": 0.5, "parts": {"backend": 90}}))
+    return str(path)
+
+
+def test_floor_passes_within_the_tolerance(tmp_path):
+    passed, line = coverage_summary.floor_check(89.6, "backend", floors(tmp_path))
+    assert passed and "passed" in line
+
+
+def test_floor_fails_more_than_the_tolerance_below(tmp_path):
+    passed, line = coverage_summary.floor_check(89.4, "backend", floors(tmp_path))
+    assert not passed and "Below the floor" in line and "89.4" in line
+
+
+def test_floor_without_a_total_does_not_fail(tmp_path):
+    assert coverage_summary.floor_check(None, "backend", floors(tmp_path))[0]
+
+
+def test_main_exits_1_below_the_floor_and_still_prints_the_table(tmp_path, monkeypatch, capsys):
+    report = tmp_path / "coverage.json"
+    report.write_text(json.dumps({"files": {"a.py": {"summary": {
+        "num_statements": 100, "covered_lines": 50, "percent_covered": 50.0}}}}))
+    monkeypatch.setattr(coverage_summary, "FLOORS", floors(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    assert coverage_summary.main(["pytest", str(report), "Backend", "--floor", "backend"]) == 1
+    out = capsys.readouterr().out
+    assert "**50 %**" in out and "Below the floor" in out and "a.py" in out
+    assert coverage_summary.main(["pytest", str(report), "Backend"]) == 0
+
+
+def test_the_floor_file_lists_every_part_the_workflows_check():
+    data = json.load(open(coverage_summary.FLOORS))
+    workflows = Path(SCRIPT).parent.parent / ".github" / "workflows"
+    used = set()
+    for name in ("ci.yml", "website.yml"):
+        used |= set(re.findall(r"--floor (\w+)", (workflows / name).read_text()))
+    assert used == set(data["parts"]) and 0 < data["tolerance"] < 2

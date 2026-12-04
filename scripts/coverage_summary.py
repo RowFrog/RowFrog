@@ -5,6 +5,7 @@
   python scripts/coverage_summary.py node node-test.log "Cloudflare Workers"
   python scripts/coverage_summary.py xccov xccov.json "iOS app (unit tests)"
   python scripts/coverage_summary.py v8 node-v8,browser-v8 "Website" web/public
+  python scripts/coverage_summary.py pytest coverage.json "Backend" rowfrog/ --floor backend
 
 pytest: the JSON from pytest-cov (--cov-report=json). node: the output of
 `node --test --experimental-test-coverage`. xccov: `xcrun xccov view --report
@@ -16,7 +17,11 @@ URLs point to. Its JavaScript files and the other files run from its parent fold
 count (not tests, dist or vendor), a file no run loaded with 0 %. For pytest an optional fourth argument keeps only the files inside that
 folder, seen from where the script runs (one JSON for the package and the
 scripts folder, each with its own total). Prints the total and the files tested least, so a gap
-shows without opening the logs. Information only: it never fails the job.
+shows without opening the logs.
+
+--floor <part> also checks the total against that part's floor in
+testdata/coverage-floor.json (decision 0091) and exits 1 when it is more than the
+file's tolerance below. Without --floor, or without numbers, it never fails the job.
 """
 import json
 import os
@@ -24,6 +29,7 @@ import re
 import sys
 
 LOWEST = 8
+FLOORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testdata", "coverage-floor.json")
 
 
 def table(rows):
@@ -150,20 +156,46 @@ def v8_report(folders, served):
     return (100 * ran / lines if lines else None), sorted(files, key=lambda r: r[1])[:LOWEST]
 
 
-def main():
-    kind, path, title = sys.argv[1:4]
-    extra = sys.argv[4:5]
+def floor_check(total, part, path=FLOORS):
+    """(passed, Markdown line) for the total against the part's floor."""
+    data = json.load(open(path))
+    floor, tolerance = data["parts"][part], data["tolerance"]
+    if total is None:
+        return True, f"Floor {floor} %: no total to check.\n"
+    if total < floor - tolerance:
+        return False, (f"**Below the floor:** {total:.1f} %, the floor for `{part}` is {floor} % "
+                       f"(fails below {floor - tolerance:g} %, `testdata/coverage-floor.json`). "
+                       "Add tests, or lower the floor with a decision record.\n")
+    return True, f"Floor {floor} % (fails below {floor - tolerance:g} %): {total:.1f} %, passed.\n"
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    part = None
+    if "--floor" in args:
+        at = args.index("--floor")
+        part = args[at + 1]
+        del args[at:at + 2]
+    kind, path, title = args[:3]
+    extra = args[3:4]
     try:
         total, rows = {"pytest": pytest_report, "node": node_report, "xccov": xccov_report, "v8": v8_report}[kind](path, *extra)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"### Test coverage: {title}\n\nNo coverage numbers ({error}).\n")
-        return
+        return 0
     print(f"### Test coverage: {title}\n")
     print(f"**{total:.0f} %** of lines run by the tests.\n" if total is not None else "No total.\n")
+    passed = True
+    if part:
+        passed, line = floor_check(total, part)
+        print(line)
     if rows:
         print(("Targets, then the files tested least:" if kind == "xccov" else "Tested least:") + "\n")
         print(table(rows) + "\n")
+    if not passed:
+        print(f"::error::Test coverage of {title} is below its floor (testdata/coverage-floor.json)", file=sys.stderr)
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

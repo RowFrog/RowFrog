@@ -110,3 +110,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 87 | 2026-12-03 | [Visibility comes from DWD's own ICON-D2 and ICON-EU files](0087-visibility-from-dwd.md) |
 | 88 | 2026-12-03 | [The app runs on Python 3.15.2](0088-app-python-3-15-2.md) |
 | 89 | 2026-12-03 | [DWD's new folders: visibility from ICON-D2-RUC, maps from the native grid](0089-visibility-from-icon-d2-ruc.md) |
+| 91 | 2026-12-03 | [A coverage floor per part fails CI when coverage drops](0091-coverage-floor.md) |

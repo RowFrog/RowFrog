@@ -44,11 +44,15 @@ jobs:
       # The scripts folder counts too (the publisher runs from there); research
       # probes are left out in pyproject.toml ([tool.coverage.run] omit).
       - run: pytest -q --cov=rowfrog --cov=../scripts --cov-report=json:coverage.json
-      - name: Coverage in the run summary
+      # Fails below the floors in testdata/coverage-floor.json (decision 0091); both tables are written first.
+      - name: Coverage in the run summary (fails below the floor)
         if: always()
         run: |
-          python ../scripts/coverage_summary.py pytest coverage.json "Backend" rowfrog/ | tee -a "$GITHUB_STEP_SUMMARY"
-          python ../scripts/coverage_summary.py pytest coverage.json "Scripts" ../scripts/ | tee -a "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          status=0
+          python ../scripts/coverage_summary.py pytest coverage.json "Backend" rowfrog/ --floor backend | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          python ../scripts/coverage_summary.py pytest coverage.json "Scripts" ../scripts/ --floor scripts | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          exit $status
 
   # The Cloudflare Workers (usage counter, place suggestions, forecast timer)
   # against a fake Cloudflare: D1 on Node's SQLite with the real schema, a
@@ -63,9 +67,11 @@ jobs:
       - run: |
           set -o pipefail
           node --test --experimental-test-coverage --test-reporter=spec cloudflare/tests/*.test.mjs | tee node-test.log
-      - name: Coverage in the run summary
+      - name: Coverage in the run summary (fails below the floor)
         if: always()
-        run: python3 scripts/coverage_summary.py node node-test.log "Cloudflare Workers" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          python3 scripts/coverage_summary.py node node-test.log "Cloudflare Workers" --floor workers | tee -a "$GITHUB_STEP_SUMMARY"
 
   translations:
     runs-on: ubuntu-latest
@@ -267,7 +273,9 @@ jobs:
           [ -d "$RUNNER_TEMP/ui.xcresult" ] || exit 0
           xcrun xcresulttool merge "$RUNNER_TEMP/unit.xcresult" "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/all.xcresult" || exit 0
           xcrun xccov view --report --json "$RUNNER_TEMP/all.xcresult" > "$RUNNER_TEMP/xccov-all.json" || true
-          python3 ../scripts/coverage_summary.py xccov "$RUNNER_TEMP/xccov-all.json" "iOS app (unit + tap tests)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Fails below the floor in testdata/coverage-floor.json (decision 0091).
+          set -o pipefail
+          python3 ../scripts/coverage_summary.py xccov "$RUNNER_TEMP/xccov-all.json" "iOS app (unit + tap tests)" --floor ios | tee -a "$GITHUB_STEP_SUMMARY"
       # swift-format comes with Xcode, so there is no extra tool to pin. Only the
       # rules in ios/swift-lint-enforced.json fail the job (one rule at a time,
       # decision 0082); every other rule is counted in the summary.
