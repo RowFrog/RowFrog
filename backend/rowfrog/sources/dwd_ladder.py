@@ -59,7 +59,7 @@ class Model:
 
 
 MODELS = (
-    Model("icon-d2-ruc", "ICON-D2-RUC", 1, tuple(range(24)), 1, 27, 27, tuple(COMMON + ["VIS"] + SLEET), timedelta(hours=6)),
+    Model("icon-d2-ruc", "ICON-D2-RUC", 1, tuple(range(24)), 0, 27, 27, tuple(COMMON + ["VIS"] + SLEET), timedelta(hours=6)),
     Model("icon-d2", "ICON-D2", 3, (0, 3, 6, 9, 12, 15, 18, 21), 26, 48, 48, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=9)),
     Model("icon-eu", "ICON-EU", 6, (0, 6, 12, 18), 47, 120, 78, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=15)),
     Model("icon", "ICON global", 12, (0, 12), 117, 180, 78, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=24)),
@@ -67,11 +67,6 @@ MODELS = (
 BY_NAME = {m.name: m for m in MODELS}
 # Snowfall in cm from water in mm: Open-Meteo's own ratio (7 cm of snow per 10 mm of water).
 SNOW_CM_PER_MM = 0.7
-
-
-# Sums since the run started (zero at step 0). A run whose first kept step is 1 has no step-0 files
-# (ICON-D2-RUC has no WW at step 0, 5 Dec 2026), and the sums start from zero.
-ACCUMULATED = ("TOT_PREC", "RAIN_GSP", "RAIN_CON", "SNOW_GSP", "SNOW_CON")
 
 
 def steps(model: Model) -> list[int]:
@@ -195,10 +190,6 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
 
     Hours between 3-hourly steps are filled in; the first kept step only serves the rain difference."""
     kept = sorted(values["T_2M"])
-    if kept and kept[0] == 1:
-        # Step 0 only serves the rain difference: sums are zero there, the rest is never weighed (gap 1).
-        values = {n: {0: np.zeros_like(v[1]) if n in ACCUMULATED else v[1], **v} for n, v in values.items()}
-        kept = [0] + kept
     rows: dict[datetime, dict[str, np.ndarray]] = {}
     rain_names = [n for n in ("RAIN_GSP", "RAIN_CON") if n in values]
     snow_names = [n for n in ("SNOW_GSP", "SNOW_CON") if n in values]
@@ -237,6 +228,30 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
             if rain is not None and snow is not None:
                 row["rain"], row["snowfall"] = rain, snow
             rows[run + timedelta(hours=prev + k)] = row
+    if model.first == 0 and kept and kept[0] == 0:
+        # The run's own hour: the newest RUC run is the current hour's from about :40 on. It has no
+        # rain of the hour before (parse takes the hour's rain from the next row anyway) and, at step
+        # 0, no WW file (DWD publishes none); everything else is the step-0 value.
+        speed, direction = _wind(values["U_10M"][0], values["V_10M"][0])
+        row = {
+            "temperature_2m": values["T_2M"][0] - 273.15,
+            "wind_speed_10m": speed,
+            "wind_direction_10m": direction,
+            # VMAX_10M is the maximum since the last step, 0 at step 0: the gust of the hour that starts here.
+            "wind_gusts_10m": values["VMAX_10M"][1] if 1 in values["VMAX_10M"] else values["VMAX_10M"][0],
+            "cloud_cover": values["CLCT"][0],
+            "cloud_cover_low": values["CLCL"][0],
+            "cloud_cover_mid": values["CLCM"][0],
+            "cloud_cover_high": values["CLCH"][0],
+            "relative_humidity_2m": values["RELHUM_2M"][0],
+            "pressure_msl": values["PMSL"][0] / 100.0,
+            "cape": values["CAPE_ML"][0],
+        }
+        if 0 in values.get("WW", {}):
+            row["weather_code"] = values["WW"][0]
+        if "VIS" in values:
+            row["visibility"] = values["VIS"][0]
+        rows[run] = row
     return ModelHours(model, run, rows)
 
 
@@ -246,8 +261,11 @@ def load(store: Store, model: Model, points_cells: np.ndarray) -> ModelHours | N
     if run is None:
         return None
     values: dict[str, dict[int, np.ndarray]] = {}
+    skip = getattr(store, "NOT_PUBLISHED", set())
     for var in model.variables:
         for step in steps(model):
+            if (model.name, var, step) in skip:
+                continue
             got = store.get(model.name, run, var, step, points_cells)
             if got is None:
                 return None

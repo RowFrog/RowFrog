@@ -345,9 +345,14 @@ def runs(model: str) -> list[datetime]:
     return sorted(out, reverse=True)
 
 
+# Files DWD never publishes; a run counts as complete without them (checked 5 Dec 2026).
+NOT_PUBLISHED = {("icon-d2-ruc", "WW", 0)}
+
+
 def missing(model: str, run: datetime, vars: Iterable[str], steps: Iterable[int]) -> list[tuple[str, int]]:
     """The (var, step) files of the run not kept yet (all of them if registered cells grew)."""
-    pairs = [(v, s) for v in vars for s in steps]
+    steps = list(steps)
+    pairs = [(v, s) for v in vars for s in steps if (model, v, s) not in NOT_PUBLISHED]
     stored = _run_cells(model, run)
     union = wanted(model)
     if not stored.size or not np.isin(union, stored, assume_unique=True).all():

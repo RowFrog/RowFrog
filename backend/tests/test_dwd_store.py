@@ -202,3 +202,13 @@ def test_cells_are_kept_per_point_list_so_no_grid_is_built_again(store, monkeypa
     with client(FakeDWD(T0)) as c:
         assert (ds.cells("icon-d2", [p[0] for p in POINTS], [p[1] for p in POINTS], client=c) == ids).all()
         assert ds.fill("icon-d2", T0, ["T_2M"], range(2), client=c).missing == 0
+
+
+def test_a_file_dwd_never_publishes_does_not_hold_the_run_back(store, monkeypatch):
+    monkeypatch.setattr(ds, "NOT_PUBLISHED", {("icon-d2", "PMSL", 0)})
+    fake = FakeDWD(T0)
+    with client(fake) as c:
+        register(c)
+        stats = ds.fill("icon-d2", T0, ["T_2M", "PMSL"], range(3), client=c)
+    assert ("PMSL", 0) not in fake.gets and stats.missing == 0
+    assert ds.newest_complete("icon-d2", ["T_2M", "PMSL"], range(3)) == T0
