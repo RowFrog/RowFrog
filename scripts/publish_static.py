@@ -580,8 +580,23 @@ def sleet_line() -> str:
 def club_weather(state: State, clubs: list[locations.Club], used: set[str], with_usage: bool, now: datetime) -> None:
     """Loads the forecasts that are due and hands every club's last forecast to the API."""
     other = WEATHER_HOURS["other with usage" if with_usage else "other"]
+    # The DWD ladder (RW_DWD_LADDER=on, decision 0096): every club whose launch point has all its hours
+    # from DWD takes them, in every run (no Open-Meteo call); the others go to Open-Meteo as before.
+    from_ladder = {}
+    if LADDER is not None:
+        for c in clubs:
+            hours = LADDER.full((c.launch_point.lat, c.launch_point.lon), FETCH_HOURS)
+            if hours is not None:
+                from_ladder[c.id] = hours
+        for c in clubs:
+            if c.id in from_ladder:
+                state.clubs[c.id] = (now, from_ladder[c.id])
+                if LADDER.run is not None:
+                    state.club_runs[c.id] = {"started": LADDER.run.isoformat(), "available": now.isoformat(), "model": "ICON-D2-RUC"}
+        print(f"  club weather from the DWD ladder: {len(from_ladder)} of {len(clubs)} clubs, the rest from Open-Meteo")
     stale = [
-        c for c in clubs if due(state.clubs.get(c.id, (None,))[0], now, WEATHER_HOURS["used"] if c.id in used else other)
+        c for c in clubs
+        if c.id not in from_ladder and due(state.clubs.get(c.id, (None,))[0], now, WEATHER_HOURS["used"] if c.id in used else other)
     ]
     points = 0
     if stale:
@@ -635,7 +650,8 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
                                                 "available": MODEL_RUN.available.isoformat()}
                 else:
                     state.club_runs.pop(club.id, None)
-    fresh = {c.id for c in stale if state.clubs.get(c.id, (None,))[0] == now}
+    fresh = {c.id for c in stale if state.clubs.get(c.id, (None,))[0] == now} | set(from_ladder)
+    stale = stale + [c for c in clubs if c.id in from_ladder]
     ids = [c.id for c in clubs]
     print(weather_line("club", [c.id for c in stale], fresh, points, state.clubs, ids))
     for i in ids:
@@ -706,6 +722,26 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
     """Loads the 8-day outlooks that are due for used clubs and hands them to the API;
     other clubs get none, and the app charts their next 48 hours instead."""
 
+    async def uv_only(stale: list[locations.Club]) -> None:
+        """With the DWD ladder: DWD has no UV, so one small Open-Meteo call per club (default model
+        mix), the 168 hours from the ladder, and the 24 hours before now from the last outlook."""
+        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        async with httpx.AsyncClient() as client:
+            for club in stale:
+                point = (club.launch_point.lat, club.launch_point.lon)
+                hours = LADDER.full(point, open_meteo.OUTLOOK_HOURS)
+                before = [
+                    h for h in (state.outlooks.get(club.id, (None, None))[1] or [])
+                    if start - timedelta(hours=open_meteo.OUTLOOK_PAST_HOURS) <= h.time < start
+                ]
+                try:
+                    uv = await open_meteo.fetch_uv(client, *point)
+                except (httpx.HTTPError, ValueError, KeyError) as e:
+                    print(f"  outlook UV {club.id}: {e!r}")
+                    uv = {}
+                hours = [dataclasses.replace(h, uv_index=uv.get(h.time)) for h in hours]
+                state.outlooks[club.id] = (now, before + hours)
+
     async def load(stale: list[locations.Club]) -> None:
         async with httpx.AsyncClient() as client:
             for club in stale:
@@ -722,12 +758,88 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                 state.outlooks[club.id] = (now, _dwd_visibility([point], [hours])[0])
 
     stale = [c for c in clubs if c.id in used and due(state.outlooks.get(c.id, (None,))[0], now, OUTLOOK_HOURS)]
+    ladder = [
+        c for c in stale
+        if LADDER is not None and LADDER.full((c.launch_point.lat, c.launch_point.lon), open_meteo.OUTLOOK_HOURS) is not None
+    ]
+    rest = [c for c in stale if c not in ladder]
     with call_log.part(True):
-        asyncio.run(load(stale))
-    print(f"  outlook loaded for {len(stale)} clubs")
+        if ladder:
+            asyncio.run(uv_only(ladder))
+        asyncio.run(load(rest))
+    print(f"  outlook loaded for {len(stale)} clubs ({len(ladder)} from the DWD ladder with UV from Open-Meteo)")
     for club in clubs:
         saved = state.outlooks.get(club.id) if club.id in used else None
         api.prepared.outlook[club.id] = saved[1] if saved else None
+
+
+class LadderWeather:
+    """The ladder's forecasts at the club launch points, built once per run (dwd_ladder, decision 0096).
+    A plain class: the tests load this script without registering it, which a dataclass needs."""
+
+    def __init__(self, at: dict, run: datetime | None, lines: list[str], describe: str, coverage: dict[str, int], seconds: float):
+        self.at = at  # (lat, lon) -> (hours, model of each hour)
+        self.run = run  # the run of the first (finest) model
+        self.lines = lines
+        self.describe = describe
+        self.coverage = coverage
+        self.seconds = seconds
+
+    def full(self, point: tuple[float, float], hours: int) -> list | None:
+        """The point's first `hours` hours when a model has every one of them, else None."""
+        got = self.at.get(point)
+        if got is None or "" in got[1][:hours]:
+            return None
+        return got[0][:hours]
+
+
+# The ladder of this run (RW_DWD_LADDER=on: loaded before the club weather; shadow: at the end).
+LADDER: LadderWeather | None = None
+
+
+def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | None:
+    """Downloads what is new (run store, time budget) and builds every club point's 168 hours.
+    None when the ladder is off, not installed or failed; never raises."""
+    try:
+        from rowfrog.sources import dwd_ladder, dwd_store
+    except ImportError as e:
+        print(f"  dwd ladder: not installed ({e})")
+        return None
+    if dwd_ladder.mode() == "off":
+        return None
+    t0 = time.monotonic()
+    try:
+        points = list(dict.fromkeys((c.launch_point.lat, c.launch_point.lon) for c in clubs))
+        dwd_ladder.register(dwd_store, points)
+        with httpx.Client(follow_redirects=True) as client:
+            lines = dwd_ladder.refresh(dwd_store, client, now)
+        ladder, _ = dwd_ladder.build(dwd_store, points)
+        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
+    except Exception as e:  # the ladder must never stop the forecasts; Open-Meteo takes over
+        print(f"  dwd ladder failed: {type(e).__name__}: {e}")
+        return None
+    out = LadderWeather(
+        at=dict(zip(points, built)),
+        run=ladder.parts[0].run if ladder.parts else None,
+        lines=lines,
+        describe=ladder.describe(now),
+        coverage=dwd_ladder.coverage([s for _, s in built]),
+        seconds=time.monotonic() - t0,
+    )
+    for line in lines:
+        print(f"  dwd ladder {line}")
+    print(f"  dwd ladder: {out.describe}; {len(points)} points, hours per model {out.coverage}, {out.seconds:.0f} s")
+    timing.value("dwd_ladder_s", out.seconds)
+    return out
+
+
+def ladder_on() -> bool:
+    try:
+        from rowfrog.sources import dwd_ladder
+    except ImportError:
+        return False
+    return dwd_ladder.mode() == "on"
 
 
 def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.Club], used: set[str], now: datetime) -> None:
@@ -740,25 +852,14 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
     except ImportError as e:
         print(f"  dwd ladder: not installed ({e})")
         return
-    if dwd_ladder.mode() == "off":
+    if dwd_ladder.mode() != "shadow":
+        return  # off, or on: the app already reads the ladder (club_weather)
+    built_ladder = build_ladder(clubs, now)
+    if built_ladder is None:
         return
-    try:
-        from rowfrog.sources import dwd_store
-    except ImportError as e:
-        print(f"  dwd ladder: no run store yet ({e})")
-        return
-    t0 = time.monotonic()
-    try:
-        points = list(dict.fromkeys((c.launch_point.lat, c.launch_point.lon) for c in clubs))
-        dwd_ladder.register(dwd_store, points)
-        with httpx.Client(follow_redirects=True) as client:
-            lines = dwd_ladder.refresh(dwd_store, client, now)
-        ladder, _ = dwd_ladder.build(dwd_store, points)
-        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
-        built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
-    except Exception as e:  # the trial must never stop the forecasts
-        print(f"  dwd ladder failed: {type(e).__name__}: {e}")
-        return
+    seconds = built_ladder.seconds
+    points = list(built_ladder.at)
+    built = list(built_ladder.at.values())
     at = {p: i for i, p in enumerate(points)}
     fresh = timedelta(hours=WEATHER_HOURS["used"])
     mine, om, mine_long, om_long = [], [], [], []
@@ -774,21 +875,16 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
             om_long.append(outlook[1])
     near = dwd_ladder.compare(mine, om, now)
     far = dwd_ladder.compare(mine_long, om_long, now)
-    cover = dwd_ladder.coverage([s for _, s in built])
-    seconds = time.monotonic() - t0
-    for line in lines:
-        print(f"  dwd ladder {line}")
-    print(f"  dwd ladder: {ladder.describe(now)}; {len(points)} points, hours per model {cover}, {seconds:.0f} s")
+    cover = built_ladder.coverage
     print(f"  dwd ladder vs Open-Meteo, {len(mine)} clubs 0-78 h: {near}")
     print(f"  dwd ladder vs Open-Meteo outlook, {len(mine_long)} used clubs to 168 h: {far}")
-    timing.value("dwd_ladder_s", seconds)
     if folder is None:
         return
     try:
         folder.mkdir(parents=True, exist_ok=True)
         row = {
-            "at": now.astimezone(timezone.utc).isoformat(), "seconds": round(seconds, 1), "refresh": lines,
-            "runs": {p.model.label: p.run.isoformat() for p in ladder.parts}, "coverage": cover,
+            "at": now.astimezone(timezone.utc).isoformat(), "seconds": round(seconds, 1), "refresh": built_ladder.lines,
+            "runs": built_ladder.describe, "coverage": cover,
             "clubs": len(mine), "used clubs": len(mine_long), "vs open-meteo": near, "vs outlook": far,
         }
         with open(folder / f"compare-{now:%Y-%m}.jsonl", "a") as f:
@@ -2119,7 +2215,7 @@ def main() -> int:
 
 
 def publish(args, now: datetime, state: "State") -> int:
-    global RUN
+    global RUN, LADDER
     RUN = RunCounts()
     api.reset_water_counts()
     with timing.step("start-up"):
@@ -2142,6 +2238,11 @@ def publish(args, now: datetime, state: "State") -> int:
     with timing.step("satellite ice and water"):
         satellite_ice(state, all_lakes, now)
         satellite_water(state, all_lakes, now)
+    LADDER = None
+    if ladder_on():
+        # Decision 0096, phase 2: the club weather from DWD's own runs, loaded before the club weather.
+        with timing.step("dwd ladder"):
+            LADDER = build_ladder(every, now)
     failed: list[str] = []
     model_count = models_written = views = 0
     lake_count = 0

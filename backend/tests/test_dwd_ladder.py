@@ -274,3 +274,78 @@ def test_switched_off_does_nothing(monkeypatch, tmp_path):
     monkeypatch.setenv("RW_DWD_LADDER", "off")
     publish.dwd_ladder_shadow(publish.State(None), tmp_path, [], set(), NOW)
     assert not list(tmp_path.iterdir())
+
+
+def test_no_falling_code_in_a_dry_hour():
+    model = dl.BY_NAME["icon-d2"]
+    run = RUNS["icon-d2"]
+    part = dl.model_hours(model, run, flat(model, 1, TOT_PREC=0.0, CLCT=60.0))
+    assert part.rows[run + timedelta(hours=30)]["weather_code"][0] == 2, "61 without rain becomes partly cloudy"
+    wet = dl.model_hours(model, run, flat(model, 1))
+    assert wet.rows[run + timedelta(hours=30)]["weather_code"][0] == 61
+
+
+def _ladder_weather(publish, point, hours=168, gap_at=None):
+    start = NOW.replace(minute=0)
+    built = [hour(start + timedelta(hours=i), 7.0, 0.2) for i in range(hours)]
+    sources = ["ICON-D2-RUC"] * hours
+    if gap_at is not None:
+        sources[gap_at] = ""
+    return publish.LadderWeather({point: (built, sources)}, RUNS["icon-d2-ruc"], [], "", {}, 1.0)
+
+
+def test_switched_on_the_clubs_take_the_ladder_and_ask_open_meteo_nothing(monkeypatch):
+    from types import SimpleNamespace
+
+    publish = _publish()
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish, "_batched", lambda *a, **k: pytest.fail("asked Open-Meteo"))
+    state = publish.State(None)
+    publish.club_weather(state, [club], {"mrc"}, True, NOW)
+    loaded, hours = state.clubs["mrc"]
+    assert loaded == NOW and len(hours) == publish.FETCH_HOURS and hours[0].temperature_c == 7.0
+    assert state.club_runs["mrc"]["model"] == "ICON-D2-RUC"
+    assert state.club_runs["mrc"]["started"] == RUNS["icon-d2-ruc"].isoformat()
+
+
+def test_a_gap_in_the_ladder_sends_the_club_to_open_meteo(monkeypatch):
+    from types import SimpleNamespace
+
+    publish = _publish()
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3), gap_at=5))
+    asked = []
+
+    async def batched(points, hourly):
+        asked.append(points)
+        return [[hour(NOW.replace(minute=0), 3.0)] for _ in points], []
+
+    monkeypatch.setattr(publish, "_batched", batched)
+    monkeypatch.setattr(publish.sleet, "in_cold_band", lambda *a: False)
+    state = publish.State(None)
+    publish.club_weather(state, [club], {"mrc"}, True, NOW)
+    assert asked == [[(47.9, 11.3)]]
+    assert state.clubs["mrc"][1][0].temperature_c == 3.0
+
+
+def test_switched_on_the_outlook_is_the_ladder_with_uv_and_yesterday_kept(monkeypatch):
+    from types import SimpleNamespace
+
+    publish = _publish()
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    start = NOW.replace(minute=0)
+
+    async def uv(client, lat, lon):
+        return {start: 1.5}
+
+    monkeypatch.setattr(publish.open_meteo, "fetch_uv", uv)
+    monkeypatch.setattr(publish.open_meteo, "fetch_outlook", lambda *a, **k: pytest.fail("full outlook asked"))
+    state = publish.State(None)
+    yesterday = [hour(start - timedelta(hours=i), 2.0) for i in range(30, 0, -1)]
+    state.outlooks["mrc"] = (NOW - timedelta(hours=4), yesterday)
+    publish.club_outlooks(state, [club], {"mrc"}, NOW)
+    _, hours = state.outlooks["mrc"]
+    assert len(hours) == 24 + 168, "the 24 hours before now kept from the last outlook"
+    assert hours[24].time == start and hours[24].temperature_c == 7.0 and hours[24].uv_index == 1.5

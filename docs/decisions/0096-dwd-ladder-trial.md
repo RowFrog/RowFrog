@@ -21,7 +21,7 @@ The rows are built the way Open-Meteo sends them and go through `open_meteo.pars
 
 **Phase 1 (this change): shadow only.** At the end of each publish run on the Pi the ladder is built for every club point and compared with the Open-Meteo forecasts the app shows (0–78 h) and the used clubs' outlooks (to 168 h), per lead band (0–27, 27–48, 48–78, 78–120, 120–168 h). Nothing the app reads changes. `RW_DWD_LADDER=off` switches it off (tests, GitHub backup workflow). `RW_DWD_LADDER_BUDGET_S` (default 420) caps the seconds of downloads per publish run; the rest comes in the next one.
 
-**Phase 2**, after about 7 days and the owner's look at the numbers: the app reads the ladder, Open-Meteo fills only the gaps.
+**Phase 2** (owner, 5 Dec 2026: switch after 2 days of shadow, about Mon 7 Dec): `RW_DWD_LADDER=on`. The ladder is built before the club weather; every club whose launch point has all 78 hours from a model takes them in every run, without an Open-Meteo call (`weatherRun.model` "ICON-D2-RUC"). A club with any hour missing goes to Open-Meteo as before. The used clubs' outlooks take the ladder's 168 hours, the 24 hours before now from the last outlook, and UV from one small Open-Meteo call (DWD has none). A falling weather code in an hour without rain becomes the cloud code, as Open-Meteo does. Lakes, the model picker and the ice estimate stay on Open-Meteo. The code is in from #844 on; the switch itself is a one-line change of the default (or the Pi's setting).
 
 ## What the trial measures
 

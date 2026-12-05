@@ -333,9 +333,7 @@ async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str])
     return resp.json()
 
 
-async def fetch(
-    client: httpx.AsyncClient, lat: float, lon: float, hours: int = 48, models: str = "icon_seamless"
-) -> list[ForecastHour]:
+async def fetch(client: httpx.AsyncClient, lat: float, lon: float, hours: int = 48, models: str = "icon_seamless") -> list[ForecastHour]:
     return parse(await _get(client, BASE_URL, request_params(lat, lon, hours, models=models)))
 
 
@@ -343,9 +341,7 @@ OUTLOOK_PAST_HOURS = 24
 OUTLOOK_HOURS = 168
 
 
-async def fetch_outlook(
-    client: httpx.AsyncClient, lat: float, lon: float, hourly: list[str] = HOURLY
-) -> list[ForecastHour]:
+async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourly: list[str] = HOURLY) -> list[ForecastHour]:
     """Yesterday plus the next 7 days, for the charts behind the conditions tiles.
 
     ICON has no UV index, so it comes from Open-Meteo's default model mix in a
@@ -358,14 +354,19 @@ async def fetch_outlook(
         uv_params["hourly"] = "uv_index"
         try:
             payload = (await _get(client, BASE_URL, uv_params))["hourly"]
-            uv = {
-                datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v
-                for t, v in zip(payload["time"], payload.get("uv_index") or [])
-            }
+            uv = {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [])}
             hours = [replace(h, uv_index=uv.get(h.time)) for h in hours]
         except (httpx.HTTPError, KeyError, ValueError):
             pass
     return hours
+
+
+async def fetch_uv(client: httpx.AsyncClient, lat: float, lon: float) -> dict[datetime, float | None]:
+    """The UV index for the outlook's hours from Open-Meteo's default model mix (DWD has none)."""
+    params = request_params(lat, lon, OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=["uv_index"])
+    del params["models"]
+    payload = (await _get(client, BASE_URL, params))["hourly"]
+    return {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [])}
 
 
 async def fetch_many(
@@ -406,9 +407,7 @@ async def fetch_daily_mean(client: httpx.AsyncClient, lat: float, lon: float) ->
     return parse_daily(await _get(client, BASE_URL, daily_params(lat, lon)))
 
 
-async def fetch_archive_daily_mean(
-    client: httpx.AsyncClient, lat: float, lon: float, start: date, end: date
-) -> list[tuple[date, float]]:
+async def fetch_archive_daily_mean(client: httpx.AsyncClient, lat: float, lon: float, start: date, end: date) -> list[tuple[date, float]]:
     """Past daily means from Open-Meteo's archive (ERA5), for testing the ice model on past winters."""
     params = {
         "latitude": f"{lat:.4f}",
