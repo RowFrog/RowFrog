@@ -221,3 +221,30 @@ def test_a_file_dwd_never_publishes_does_not_hold_the_run_back(store, monkeypatc
         stats = ds.fill("icon-d2", T0, ["T_2M", "PMSL"], range(3), client=c)
     assert ("PMSL", 0) not in fake.gets and stats.missing == 0
     assert ds.newest_complete("icon-d2", ["T_2M", "PMSL"], range(3)) == T0
+
+
+def test_decoding_runs_on_several_threads_at_once(store, monkeypatch):
+    """Files are decoded on up to DECODE_THREADS threads at once, never more."""
+    import threading
+    import time as t
+
+    monkeypatch.setattr(ds, "_decode_lock", threading.BoundedSemaphore(2))
+    plain = icon_native.values
+    busy, most = [0], [0]
+    guard = threading.Lock()
+
+    def slow(data):
+        with guard:
+            busy[0] += 1
+            most[0] = max(most[0], busy[0])
+        t.sleep(0.02)
+        with guard:
+            busy[0] -= 1
+        return plain(data)
+
+    with client(FakeDWD(T0)) as c:
+        register(c)
+        monkeypatch.setattr(icon_native, "values", slow)
+        stats = ds.fill("icon-d2", T0, ["T_2M", "PMSL"], range(4), client=c)
+    assert stats.missing == 0
+    assert most[0] == 2
