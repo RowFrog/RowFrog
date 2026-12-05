@@ -1,0 +1,73 @@
+name: Source watch
+
+# Once a week, looks for changes at Open-Meteo and DWD that come without a feed
+# (scripts/source_watch.py): meta.json of each model we use (redirects, late
+# runs; free calls), empty variables in a 48-hour forecast at MRC 1880 for
+# icon_seamless and the three ICON models (about 6 Open-Meteo calls), the text
+# of Open-Meteo's DWD docs page and DWD's open-data news, and Open-Meteo's
+# GitHub releases. Set up after the ICON native-grid switch of 30 Nov 2026,
+# which stopped fresh forecasts until 2 Dec. The state is kept in the
+# "Source changes" issue; a run comments there when something is new, so
+# GitHub e-mails the owner, and the thread "Run recurring background tasks"
+# reads it in the Monday health check. On a pull request it only prints.
+
+on:
+  schedule:
+    - cron: "50 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/source_watch.py
+      - .github/workflows/source-watch.yml
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - uses: ./.github/actions/backend-pins
+      - run: pip install -c backend/requirements-publish.txt -e backend
+      - name: Read the issue
+        id: issue
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh issue list --state all --search "Source changes in:title" --json number,title \
+            --jq '[.[] | select(.title == "Source changes")][0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          if [ -n "$number" ]; then gh issue view "$number" --json body --jq .body > state.md; fi
+      - name: Watch
+        id: watch
+        env:
+          RW_USAGE_KEY: ${{ secrets.USAGE_KEY }}
+        run: |
+          set +e
+          python3 scripts/source_watch.py state.md report.md issue.md
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Write to the issue
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.issue.outputs.number }}
+        run: |
+          if [ -z "$NUMBER" ]; then
+            # A new issue takes a while to show up in the search, so take its number from the address.
+            url=$(gh issue create --title "Source changes" --body-file issue.md)
+            gh issue comment "${url##*/}" --body-file report.md
+            exit 0
+          fi
+          gh issue edit "$NUMBER" --body-file issue.md
+          if [ "${{ steps.watch.outputs.status }}" = "2" ]; then
+            gh issue reopen "$NUMBER" 2>/dev/null || true
+            gh issue comment "$NUMBER" --body-file report.md
+          fi
