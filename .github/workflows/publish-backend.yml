@@ -133,7 +133,8 @@ jobs:
               CLUBS=confirmed
             fi
           fi
-          python3 scripts/publish_static.py site/v1 --clubs "$CLUBS" --state state/publish.pickle
+          # The DWD ladder trial (decision 0096) runs on the Pi only: its run store lives on the Pi's card.
+          RW_DWD_LADDER=off python3 scripts/publish_static.py site/v1 --clubs "$CLUBS" --state state/publish.pickle
           touch site/.nojekyll
       - name: Keep the forecasts for the next run
         if: always() && hashFiles('state/publish.pickle') != ''

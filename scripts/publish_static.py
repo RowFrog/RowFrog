@@ -730,6 +730,73 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
         api.prepared.outlook[club.id] = saved[1] if saved else None
 
 
+def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.Club], used: set[str], now: datetime) -> None:
+    """Trial of the DWD ladder (dwd_ladder, decision 0096), phase 1: builds every club point's forecast
+    from DWD's own runs and compares it with the Open-Meteo forecasts the app shows; changes nothing
+    the app reads. One line per model (run, downloads), one with the comparison, a JSON line per run
+    in <state folder>/dwd-ladder/compare-YYYY-MM.jsonl. Must never stop the run."""
+    try:
+        from rowfrog.sources import dwd_ladder
+    except ImportError as e:
+        print(f"  dwd ladder: not installed ({e})")
+        return
+    if dwd_ladder.mode() == "off":
+        return
+    try:
+        from rowfrog.sources import dwd_store
+    except ImportError as e:
+        print(f"  dwd ladder: no run store yet ({e})")
+        return
+    t0 = time.monotonic()
+    try:
+        points = list(dict.fromkeys((c.launch_point.lat, c.launch_point.lon) for c in clubs))
+        dwd_ladder.register(dwd_store, points)
+        with httpx.Client(follow_redirects=True) as client:
+            lines = dwd_ladder.refresh(dwd_store, client, now)
+        ladder, _ = dwd_ladder.build(dwd_store, points)
+        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
+    except Exception as e:  # the trial must never stop the forecasts
+        print(f"  dwd ladder failed: {type(e).__name__}: {e}")
+        return
+    at = {p: i for i, p in enumerate(points)}
+    fresh = timedelta(hours=WEATHER_HOURS["used"])
+    mine, om, mine_long, om_long = [], [], [], []
+    for club in clubs:
+        i = at[(club.launch_point.lat, club.launch_point.lon)]
+        loaded, hours = state.clubs.get(club.id, (None, None))
+        if loaded and hours and now - loaded <= fresh:
+            mine.append(built[i][0])
+            om.append(hours)
+        outlook = state.outlooks.get(club.id) if club.id in used else None
+        if outlook and outlook[1] and now - outlook[0] <= timedelta(hours=OUTLOOK_HOURS):
+            mine_long.append(built[i][0])
+            om_long.append(outlook[1])
+    near = dwd_ladder.compare(mine, om, now)
+    far = dwd_ladder.compare(mine_long, om_long, now)
+    cover = dwd_ladder.coverage([s for _, s in built])
+    seconds = time.monotonic() - t0
+    for line in lines:
+        print(f"  dwd ladder {line}")
+    print(f"  dwd ladder: {ladder.describe(now)}; {len(points)} points, hours per model {cover}, {seconds:.0f} s")
+    print(f"  dwd ladder vs Open-Meteo, {len(mine)} clubs 0-78 h: {near}")
+    print(f"  dwd ladder vs Open-Meteo outlook, {len(mine_long)} used clubs to 168 h: {far}")
+    timing.value("dwd_ladder_s", seconds)
+    if folder is None:
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        row = {
+            "at": now.astimezone(timezone.utc).isoformat(), "seconds": round(seconds, 1), "refresh": lines,
+            "runs": {p.model.label: p.run.isoformat() for p in ladder.parts}, "coverage": cover,
+            "clubs": len(mine), "used clubs": len(mine_long), "vs open-meteo": near, "vs outlook": far,
+        }
+        with open(folder / f"compare-{now:%Y-%m}.jsonl", "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as e:
+        print(f"  dwd ladder: comparison not saved ({e})")
+
+
 def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> list[tuple[locations.Club, str]]:
     """The other weather models the confirmed clubs offer (the app's hidden model
     picker), loaded every 3 hours with one request per model. Returns the
@@ -2178,6 +2245,9 @@ def publish(args, now: datetime, state: "State") -> int:
         lakes_only = [i for i in all_lakes if i not in sections]
         areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
         publish_pictures(args.out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
+    # Last, so the trial never holds back what the app reads (its downloads take minutes on the Pi).
+    with timing.step("dwd ladder"):
+        dwd_ladder_shadow(state, args.state.parent / "dwd-ladder" if args.state else None, every, used_clubs, now)
     # The Schneeregen values are reported as their own job, so their cost can be read apart (decision 0042).
     sleet_calls = round(RUN.sleet_calls, 1)
     calls = round(open_meteo.calls_counted - RUN.sleet_calls, 1)

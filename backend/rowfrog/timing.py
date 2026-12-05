@@ -54,7 +54,7 @@ SLOWEST = 5  # items of each kind named in the journal at level 2
 PUBLISH_STEPS = (
     "start-up", "lists and model run", "satellite ice and water", "club weather", "outlooks", "other models",
     "local warnings", "lake weather", "radar wait", "club builds", "club writes and early upload",
-    "other-model builds", "lake views", "water logs and state save", "weather maps", "pictures",
+    "other-model builds", "lake views", "water logs and state save", "weather maps", "pictures", "dwd ladder",
 )
 # Named waits the code reports with wait(); others still show in the wait: line.
 WAITS = ("open-meteo pacing", "copernicus pacing", "copernicus 429", "retry", "dwd retry", "radar retry",
