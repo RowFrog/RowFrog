@@ -1,0 +1,451 @@
+"""DWD model files kept between publish runs, cut to our points.
+
+The publish job runs every 30 minutes, but ICON-D2 has a new run every 3 hours,
+ICON-EU every 6 and ICON global every 12. Without this store each DWD file
+would be downloaded again in every publish run. Here each file is downloaded
+once per model run, cut to the cells we need straight after decoding (a whole
+native grid is never kept), and written to disk:
+
+    <root>/<model>/grid.npz                    cell centres (CLAT, CLON), once per model
+    <root>/<model>/want.npy                    every cell any caller registered (sorted)
+    <root>/<model>/<run>/cells.npy             the cells this run's files hold, in order
+    <root>/<model>/<run>/<VAR>/<step>.npy      float32, one value per cell in cells.npy
+
+The run to serve is `newest_complete`: the newest run where every file asked
+for is kept. It stays until a newer run is complete, so a slow or failing DWD
+never empties the forecast. A file that failed is not written and is fetched
+again in the next publish run. Runs older than the newest complete one are
+deleted, and so are incomplete runs older than MAX_AGE.
+
+Every write goes to a temporary file that is then renamed, so the helper
+processes can read while another process writes.
+
+RW_DWD_STORE_DIR sets the root (default ~/data/rowfrog/state/dwd).
+RW_DWD_STORE=off keeps nothing: every `get` downloads (tests and benches).
+
+Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import os
+import shutil
+import threading
+import time
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+import numpy as np
+
+from . import icon_native
+from .icon_native import Grid
+
+# An incomplete run older than this is deleted; a newer run never replaces a complete one before it is complete.
+MAX_AGE = timedelta(hours=30)
+# Downloads at once, per fill.
+PARALLEL = 8
+RUN_FORMAT = "%Y%m%dT%H"
+
+
+def root() -> Path:
+    return Path(os.environ.get("RW_DWD_STORE_DIR") or Path.home() / "data/rowfrog/state/dwd")
+
+
+def keeping() -> bool:
+    return os.environ.get("RW_DWD_STORE") != "off"
+
+
+def _model_dir(model: str) -> Path:
+    return root() / model
+
+
+def _run_dir(model: str, run: datetime) -> Path:
+    return _model_dir(model) / run.strftime(RUN_FORMAT)
+
+
+def _file(model: str, run: datetime, var: str, step: int) -> Path:
+    return _run_dir(model, run) / var / f"{step:03d}.npy"
+
+
+def _save(path: Path, array: np.ndarray) -> None:
+    """Write via a temporary file and a rename, so a reader never sees half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as f:
+        np.save(f, array)
+    os.replace(tmp, path)
+
+
+@contextmanager
+def _locked(model: str):
+    """One process at a time changes a model's want.npy or a run's cells.npy."""
+    folder = _model_dir(model)
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+# ---- statistics -------------------------------------------------------------
+
+
+@dataclass
+class Stats:
+    """What one fill (or the gets of one process) cost, per model."""
+
+    requests: int = 0
+    bytes: int = 0
+    failed: int = 0
+    seconds: float = 0.0
+    kept: int = 0  # files already in the store
+    missing: int = 0  # files still missing when fill stopped (budget or failures)
+    by_model: dict[str, dict[str, float]] = field(default_factory=dict)
+
+    def add(self, model: str, requests: int = 0, nbytes: int = 0, failed: int = 0) -> None:
+        self.requests += requests
+        self.bytes += nbytes
+        self.failed += failed
+        m = self.by_model.setdefault(model, {"requests": 0, "bytes": 0, "failed": 0})
+        m["requests"] += requests
+        m["bytes"] += nbytes
+        m["failed"] += failed
+
+    def line(self) -> str:
+        parts = [f"{m} {int(v['requests'])} req {v['bytes'] / 1e6:.1f} MB {int(v['failed'])} failed" for m, v in self.by_model.items()]
+        return f"dwd store: {'; '.join(parts) or 'nothing fetched'}; kept {self.kept}, missing {self.missing}, {self.seconds:.1f} s"
+
+
+# Everything this process fetched through the store (for the run's log line).
+totals = Stats()
+
+
+def _download(client: httpx.Client, model: str, address: str, stats: Stats) -> bytes | None:
+    try:
+        data = icon_native.fetch(client, address, tries=2)
+    except httpx.HTTPError:
+        stats.add(model, requests=1, failed=1)
+        totals.add(model, requests=1, failed=1)
+        return None
+    stats.add(model, requests=1, nbytes=len(data))
+    totals.add(model, requests=1, nbytes=len(data))
+    return data
+
+
+# ---- grid and cells ---------------------------------------------------------
+
+_grids: dict[str, Grid] = {}
+
+
+def _candidate_runs(model: str, now: datetime, every_h: int, run_hours: Iterable[int] | None) -> list[datetime]:
+    """Run starts from now back to MAX_AGE, newest first."""
+    start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    hours = set(run_hours) if run_hours is not None else None
+    out = []
+    for back in range(int(MAX_AGE.total_seconds() // 3600) + 1):
+        run = start - timedelta(hours=back)
+        if run.hour % every_h == 0 and (hours is None or run.hour in hours):
+            out.append(run)
+    return out
+
+
+def grid(model: str, client: httpx.Client | None = None, now: datetime | None = None) -> Grid:
+    """The model's cell centres: from memory, from the store, or from DWD (then kept).
+    The centres never change between runs, so any recent run's CLAT and CLON will do."""
+    if model in _grids:
+        return _grids[model]
+    path = _model_dir(model) / "grid.npz"
+    if keeping() and path.exists():
+        with np.load(path) as z:
+            g = Grid(z["lat"], z["lon"])
+    else:
+        own = client is None
+        client = client or httpx.Client(follow_redirects=True)
+        try:
+            g = None
+            for run in _candidate_runs(model, now or datetime.now(timezone.utc), 1, None):
+                if not icon_native.head_ok(client, icon_native.url(model, "CLAT", run, 0)):
+                    continue
+                stats = Stats()
+                lat = _download(client, model, icon_native.url(model, "CLAT", run, 0), stats)
+                lon = _download(client, model, icon_native.url(model, "CLON", run, 0), stats)
+                if lat is None or lon is None:
+                    continue
+                g = Grid(icon_native.values(lat), icon_native.values(lon))
+                break
+            if g is None:
+                raise RuntimeError(f"{model}: no CLAT/CLON within {MAX_AGE}")
+        finally:
+            if own:
+                client.close()
+        if keeping():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f".grid.{os.getpid()}.tmp.npz")
+            np.savez(tmp, lat=g.lat.astype(np.float32), lon=g.lon.astype(np.float32))
+            os.replace(tmp, path)
+    _grids[model] = g
+    return g
+
+
+_sizes: dict[str, int] = {}
+
+
+def _size(model: str, client: httpx.Client | None = None) -> int:
+    """Number of cells in the model's grid, without building the Grid if it is kept."""
+    if model not in _sizes:
+        path = _model_dir(model) / "grid.npz"
+        if model not in _grids and keeping() and path.exists():
+            with np.load(path) as z:
+                _sizes[model] = int(z["lat"].size)
+        else:
+            _sizes[model] = grid(model, client).size
+    return _sizes[model]
+
+
+def cells(model: str, lats, lons, client: httpx.Client | None = None) -> np.ndarray:
+    """Each point's nearest native cell (-1 outside the model's area).
+    Kept per point list, so a later process needs no Grid at all (ICON global's
+    Grid takes about 250 MB while it is built); the Grid is dropped afterwards."""
+    lats = np.asarray(lats, dtype=np.float64)
+    lons = np.asarray(lons, dtype=np.float64)
+    key = hashlib.sha1(lats.tobytes() + b"|" + lons.tobytes()).hexdigest()[:16]
+    # v2: cells found with the grid's own reach (icon_native.Grid.max_distance), not 0.05° for every model
+    path = _model_dir(model) / f"cells-v2-{key}.npy"
+    if keeping() and path.exists():
+        return np.load(path)
+    g = grid(model, client)
+    _sizes[model] = g.size
+    out = g.nearest_many(lats, lons)
+    _grids.pop(model, None)
+    if keeping():
+        _save(path, out)
+    return out
+
+
+def _read_cells(path: Path) -> np.ndarray:
+    return np.load(path) if path.exists() else np.zeros(0, dtype=np.int64)
+
+
+def wanted(model: str) -> np.ndarray:
+    """Every cell registered for the model so far, sorted."""
+    return _read_cells(_model_dir(model) / "want.npy")
+
+
+def want(model: str, cell_ids) -> np.ndarray:
+    """Register cells; downloads are cut to all registered cells. Returns the union."""
+    new = np.asarray(cell_ids, dtype=np.int64).ravel()
+    new = new[new >= 0]
+    if not keeping():
+        return np.unique(new)
+    with _locked(model):
+        have = wanted(model)
+        union = np.union1d(have, new)
+        if union.size != have.size:
+            _save(_model_dir(model) / "want.npy", union)
+    return union
+
+
+def _run_cells(model: str, run: datetime) -> np.ndarray:
+    return _read_cells(_run_dir(model, run) / "cells.npy")
+
+
+def _prepare_run(model: str, run: datetime) -> np.ndarray:
+    """The cells this run's files are cut to. If cells were registered since the run's
+    first file, its files are dropped and fetched again for the larger set (once)."""
+    union = wanted(model)
+    with _locked(model):
+        have = _run_cells(model, run)
+        if have.size and np.isin(union, have, assume_unique=True).all():
+            return have
+        folder = _run_dir(model, run)
+        if folder.exists():
+            shutil.rmtree(folder)
+        _save(folder / "cells.npy", union)
+        return union
+
+
+def _pick(stored_cells: np.ndarray, values: np.ndarray, cell_ids: np.ndarray) -> np.ndarray:
+    """Values for cell_ids out of a file cut to stored_cells; nan for -1."""
+    cell_ids = np.asarray(cell_ids, dtype=np.int64)
+    out = np.full(cell_ids.shape, np.nan, dtype=np.float32)
+    ok = cell_ids >= 0
+    idx = np.searchsorted(stored_cells, cell_ids[ok])
+    out[ok] = values[idx]
+    return out
+
+
+# ---- reading ----------------------------------------------------------------
+
+
+# eccodes is not known to be safe in threads: downloads run in parallel, decoding one at a time.
+_decode_lock = threading.Lock()
+
+
+def _cut(data: bytes, stored_cells: np.ndarray, size: int, label: str) -> np.ndarray:
+    with _decode_lock:
+        full = icon_native.values(data)
+    if full.size != size:
+        raise ValueError(f"{label}: {full.size} values for {size} cells")
+    return full[stored_cells]
+
+
+def get(model: str, run: datetime, var: str, step: int, cell_ids, client: httpx.Client | None = None) -> np.ndarray | None:
+    """Values (float32, nan where missing or cell -1) of one variable at one step, for cell_ids.
+    From the store if kept; else downloaded, cut and kept. None if DWD failed."""
+    cell_ids = np.asarray(cell_ids, dtype=np.int64)
+    if keeping():
+        stored = _run_cells(model, run)
+        path = _file(model, run, var, step)
+        if stored.size and path.exists() and np.isin(cell_ids[cell_ids >= 0], stored).all():
+            return _pick(stored, np.load(path), cell_ids)
+    own = client is None
+    client = client or httpx.Client(follow_redirects=True)
+    try:
+        data = _download(client, model, icon_native.url(model, var, run, step), Stats())
+        if data is None:
+            return None
+        size = _size(model, client)
+        if keeping():
+            want(model, cell_ids)
+            stored = _prepare_run(model, run)
+            values = _cut(data, stored, size, f"{model} {var} {step}")
+            _save(_file(model, run, var, step), values)
+            return _pick(stored, values, cell_ids)
+        with _decode_lock:
+            full = icon_native.values(data)
+        out = np.full(cell_ids.shape, np.nan, dtype=np.float32)
+        ok = cell_ids >= 0
+        out[ok] = full[cell_ids[ok]]
+        return out
+    finally:
+        if own:
+            client.close()
+
+
+def runs(model: str) -> list[datetime]:
+    """Runs with a folder in the store, newest first."""
+    folder = _model_dir(model)
+    if not folder.exists():
+        return []
+    out = []
+    for p in folder.iterdir():
+        try:
+            out.append(datetime.strptime(p.name, RUN_FORMAT).replace(tzinfo=timezone.utc))
+        except ValueError:
+            continue
+    return sorted(out, reverse=True)
+
+
+def missing(model: str, run: datetime, vars: Iterable[str], steps: Iterable[int]) -> list[tuple[str, int]]:
+    """The (var, step) files of the run not kept yet (all of them if registered cells grew)."""
+    pairs = [(v, s) for v in vars for s in steps]
+    stored = _run_cells(model, run)
+    union = wanted(model)
+    if not stored.size or not np.isin(union, stored, assume_unique=True).all():
+        return pairs
+    return [(v, s) for v, s in pairs if not _file(model, run, v, s).exists()]
+
+
+def newest_complete(model: str, vars: Iterable[str], steps: Iterable[int]) -> datetime | None:
+    """The newest kept run with every (var, step); serve this one."""
+    vars, steps = list(vars), list(steps)
+    for run in runs(model):
+        if not missing(model, run, vars, steps):
+            return run
+    return None
+
+
+def prune(model: str, vars: Iterable[str], steps: Iterable[int], now: datetime | None = None) -> list[datetime]:
+    """Delete runs older than the newest complete one, and incomplete runs older than MAX_AGE."""
+    now = now or datetime.now(timezone.utc)
+    complete = newest_complete(model, vars, steps)
+    gone = []
+    for run in runs(model):
+        if run == complete:
+            continue
+        if (complete is not None and run < complete) or (run < now - MAX_AGE):
+            shutil.rmtree(_run_dir(model, run), ignore_errors=True)
+            gone.append(run)
+    return gone
+
+
+# ---- filling ----------------------------------------------------------------
+
+
+def newest_available(
+    client: httpx.Client,
+    model: str,
+    var: str,
+    last_step: int,
+    now: datetime | None = None,
+    every_h: int = 1,
+    run_hours: Iterable[int] | None = None,
+) -> datetime | None:
+    """The newest run whose last file (var at last_step) is on DWD's server (HEAD requests only)."""
+    for run in _candidate_runs(model, now or datetime.now(timezone.utc), every_h, run_hours):
+        if icon_native.head_ok(client, icon_native.url(model, var, run, last_step)):
+            return run
+    return None
+
+
+def fill(
+    model: str,
+    run: datetime,
+    vars: Iterable[str],
+    steps: Iterable[int],
+    client: httpx.Client | None = None,
+    budget_s: float | None = None,
+) -> Stats:
+    """Download what the run is missing, cut to the registered cells, and keep it.
+    Stops starting new downloads once budget_s seconds have passed; the rest is
+    fetched by the next publish run. When the run is complete, older runs are deleted."""
+    stats = Stats()
+    started = time.monotonic()
+    vars, steps = list(vars), list(steps)
+    if not keeping():
+        return stats
+    own = client is None
+    client = client or httpx.Client(follow_redirects=True)
+    try:
+        todo = missing(model, run, vars, steps)
+        stats.kept = len(vars) * len(steps) - len(todo)
+        if todo:
+            size = _size(model, client)
+            stored = _prepare_run(model, run)
+
+            def one(var: str, step: int) -> bool:
+                if budget_s is not None and time.monotonic() - started > budget_s:
+                    return False
+                data = _download(client, model, icon_native.url(model, var, run, step), stats)
+                if data is None:
+                    return False
+                try:
+                    values = _cut(data, stored, size, f"{model} {var} {step}")
+                except ValueError:
+                    stats.add(model, failed=1)
+                    return False
+                del data
+                _save(_file(model, run, var, step), values)
+                return True
+
+            with ThreadPoolExecutor(PARALLEL) as pool:
+                futures = [pool.submit(one, v, s) for v, s in todo]
+                done = sum(f.result() for f in as_completed(futures))
+            stats.missing = len(todo) - done
+            stats.kept += done
+        if stats.missing == 0:
+            prune(model, vars, steps)
+    finally:
+        if own:
+            client.close()
+        stats.seconds = time.monotonic() - started
+    return stats

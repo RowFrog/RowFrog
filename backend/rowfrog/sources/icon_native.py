@@ -22,10 +22,13 @@ import httpx
 import numpy as np
 
 BASE = "https://opendata.dwd.de/weather/nwp/v1/m/"
-# Cells are found through buckets of this size (degrees); a cell is about 2 km across.
-BUCKET = 0.05
-# A point further than this from every cell centre (degrees, about 5 km) is outside the model.
+# A point further than this from every cell centre (degrees, about 5 km) is outside the model,
+# for ICON-D2 and ICON-D2-RUC (cells about 2 km across). Coarser grids get more (Grid.max_distance):
+# measured 5 Dec 2026 over Upper Bavaria, the nearest centre is up to 0.052° away in ICON-EU
+# (about 7 km cells) and 0.105° in ICON global (about 13 km).
 MAX_DISTANCE = 0.05
+# Room above the grid's typical cell spacing before a point counts as outside.
+SPACING_FACTOR = 1.2
 
 
 def url(model: str, var: str, run: datetime, step: int) -> str:
@@ -57,26 +60,37 @@ class Grid:
     def __init__(self, lat: np.ndarray, lon: np.ndarray):
         self.lat = np.asarray(lat, dtype=np.float64)
         self.lon = np.asarray(lon, dtype=np.float64)
-        keys = _key(np.floor(self.lat / BUCKET), np.floor(self.lon / BUCKET)).astype(np.int64)
+        self.max_distance = max(MAX_DISTANCE, SPACING_FACTOR * self._spacing())
+        # Cells are found through buckets this size, so the 3 x 3 buckets around a point hold every cell in reach.
+        self.bucket = self.max_distance
+        keys = _key(np.floor(self.lat / self.bucket), np.floor(self.lon / self.bucket)).astype(np.int64)
         self._order = np.argsort(keys, kind="stable")
         self._keys = keys[self._order]
         _, counts = np.unique(self._keys, return_counts=True)
         self._most = int(counts.max()) if counts.size else 0
         self._found: dict[tuple[float, float], int | None] = {}
 
+    def _spacing(self) -> float:
+        """Typical distance between cell centres (degrees): the grid's area over its cells."""
+        if self.lat.size < 2:
+            return 0.0
+        mid = np.radians((self.lat.max() + self.lat.min()) / 2)
+        area = (self.lat.max() - self.lat.min()) * (self.lon.max() - self.lon.min()) * np.cos(mid)
+        return float(np.sqrt(max(area, 0.0) / self.lat.size))
+
     @property
     def size(self) -> int:
         return self.lat.size
 
     def nearest_many(self, lats: np.ndarray, lons: np.ndarray) -> np.ndarray:
-        """Each point's nearest cell, -1 where none is within MAX_DISTANCE. Any shape."""
+        """Each point's nearest cell, -1 where none is within max_distance. Any shape."""
         lats = np.asarray(lats, dtype=np.float64)
         lons = np.asarray(lons, dtype=np.float64)
         shape = np.broadcast(lats, lons).shape
         lats, lons = np.broadcast_to(lats, shape).ravel(), np.broadcast_to(lons, shape).ravel()
         best = np.full(lats.size, -1, dtype=np.int64)
-        best_d = np.full(lats.size, MAX_DISTANCE**2)
-        row, col = np.floor(lats / BUCKET), np.floor(lons / BUCKET)
+        best_d = np.full(lats.size, self.max_distance**2)
+        row, col = np.floor(lats / self.bucket), np.floor(lons / self.bucket)
         coslat = np.cos(np.radians(lats))
         for dr in (-1, 0, 1):
             for dc in (-1, 0, 1):
