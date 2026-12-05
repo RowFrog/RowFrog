@@ -1,0 +1,27 @@
+# 0094. The forecast run checks each file it writes against its schema
+
+- Date: 2026-12-04
+- Status: accepted (plan row 12; owner's pick on 4 Dec 2026, 21:25 CET)
+- Where: `backend/rowfrog/file_schema.py`, `scripts/publish_static.py` (`write`, `check_schema`, `schema_info`).
+
+## Decision
+
+- `publish_static.py` checks every /v1 file it writes (only files that changed, as only those are written) against its schema in `testdata/schema/v1`. A file's schema is found by the schema's title, such as `/v1/clubs/{id}/forecast`. Files no schema names are not checked.
+- Report only for now: a file that doesn't fit is still published. The first three problems are printed in the run's log as `schema: <file> <problem>`.
+- The run's info (Costs page, job runs) gets `schema` ("ok", "no-schemas" or "DIFF <file> <first problem>"), `schema_checked`, `schema_bad`, `schema_skipped` and `schema_s`. An alert can use `schema` the way it uses `model_run`.
+- The check stops after 10 s in a run (`SCHEMA_BUDGET_S`); the files after that are counted as skipped, so the check never slows the run noticeably.
+- The checker moved from the tests into the app (`rowfrog.file_schema`), so CI, the website tests' twin and the run all agree on what "fits" means.
+
+## Next step (not yet)
+
+After one to two weeks of runs, the owner sees the results (runs with "ok" vs "DIFF", seconds per run). Only then: a file that doesn't fit is not uploaded, and the last good one stays online, as with kept forecasts.
+
+## Why
+
+The file contract (`testdata/schema/files/README.md`) says the side that writes a file checks what it writes. The forecast files are written by this app's code running on the Pi, so the check belongs here, tested in CI, and reaches the Pi through follow. The result sits next to `model_run` in the run info instead of only in a Pi log.
+
+## Turned down
+
+- A `SCHEMA:` line in the Pi's run script (the Pi project's first proposal): the check would live in another repository, check files this app writes, and need changes in both when a schema changes.
+- A cloud job reading the published files: reads live data from outside the run (no live checks).
+- jsonschema: not in the app's lock; the files use only a few keywords.

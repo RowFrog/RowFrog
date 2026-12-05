@@ -72,7 +72,7 @@ import httpx
 from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, file_schema, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -1372,6 +1372,40 @@ def _file_stamp(path: Path) -> tuple[int, int] | None:
     return st.st_size, st.st_mtime_ns
 
 
+# Each changed /v1 file is checked against its schema before it is written (decision 0094).
+# Report only for now: a file that doesn't fit is still published; the run's info says so.
+SCHEMA_CHECK: file_schema.Checker | None = None
+SCHEMA_SECONDS = 0.0
+SCHEMA_LINES_MAX = 3  # problems printed per run; the rest are only counted
+# The check must not slow the run noticeably: past this many seconds in a run, the remaining
+# files are counted as skipped. In the cloud a club forecast took about 3 ms and the sample
+# lake view about 14 ms (4 Dec 2026); the Pi is several times slower, so the run info's
+# schema_s shows what it really costs there.
+SCHEMA_BUDGET_S = 10.0
+SCHEMA_SKIPPED = 0
+
+
+def check_schema(path: Path, body) -> None:
+    global SCHEMA_SECONDS, SCHEMA_SKIPPED
+    if SCHEMA_SECONDS >= SCHEMA_BUDGET_S:
+        SCHEMA_SKIPPED += 1
+        return
+    started = time.perf_counter()
+    bad_before = SCHEMA_CHECK.bad
+    found = SCHEMA_CHECK.check(_print_key(path), body)
+    if found and bad_before < SCHEMA_LINES_MAX:
+        print(f"  schema: {_print_key(path)} {found[0]}" + (f" (+{len(found) - 1} more)" if len(found) > 1 else ""), flush=True)
+    SCHEMA_SECONDS += time.perf_counter() - started
+
+
+def schema_info() -> dict:
+    """The run info's schema figures: the result, files checked and not fitting, and the seconds it took."""
+    if SCHEMA_CHECK is None:
+        return {}
+    return {"schema": SCHEMA_CHECK.result(), "schema_checked": SCHEMA_CHECK.checked,
+            "schema_bad": SCHEMA_CHECK.bad, "schema_skipped": SCHEMA_SKIPPED, "schema_s": round(SCHEMA_SECONDS, 2)}
+
+
 def write(path: Path, body) -> None:
     if path.parent.is_file():  # the lake list used to be a file at v1/lakes
         path.parent.unlink()
@@ -1393,6 +1427,8 @@ def write(path: Path, body) -> None:
             return
     elif unchanged(path, body):
         return
+    if SCHEMA_CHECK is not None:
+        check_schema(path, body)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -1956,8 +1992,9 @@ def main() -> int:
     timing.start("publish", args.state.parent / "timing" if args.state else None)
     with timing.step("start-up"):
         state = State(args.state)
-    global FILE_PRINTS, FILE_PRINTS_ROOT
+    global FILE_PRINTS, FILE_PRINTS_ROOT, SCHEMA_CHECK
     FILE_PRINTS, FILE_PRINTS_ROOT = state.file_prints, args.out
+    SCHEMA_CHECK = file_schema.Checker(file_schema.load())
     if args.state:
         # Lake grids are kept next to the state and built again only when an outline or the grid code changed.
         lake_view.GRID_CACHE_DIR = args.state.parent / "lake-grids"
@@ -1988,7 +2025,7 @@ def main() -> int:
     finally:
         print(run_summary(now, datetime.now(timezone.utc)))
         call_log.run_info("ok" if result == 0 else "error" if result is None else f"exit-{result}",
-                          clubs_mode=args.clubs, **run_counts())
+                          clubs_mode=args.clubs, **run_counts(), **schema_info())
         # Each club's and lake's share of the run's calls, added up per UTC day and sent once a day.
         place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(timezone.utc))
         if UPLOADER is not None:
