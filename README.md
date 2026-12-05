@@ -245,7 +245,11 @@ visibility, with the value that sets amber or red in that colour; another
 reason, or a note such as "Fog near the shore, open water clear", follows a
 part on its own line. Where the table does not fit (narrow phones, large
 text) each part falls back to one line (`docs/decisions/0030`). The website
-shows the same table. Wind, gusts, rain and visibility for each part of the lake and
+shows the same table. In the app the tile shows the lake's outline, wind arrows and
+club marks at once; its colours and the parts' notes are worked out off the main
+thread and follow ("Colours coming…" or a grey line if that takes over 0.3 s),
+and the big map keeps the last hour's colours until the new ones are ready
+(`docs/decisions/0095`, open to change). Wind, gusts, rain and visibility for each part of the lake and
 for a tapped spot are blended from the forecast points around it (natural
 neighbour), so values change smoothly across the lake and never go beyond
 those points; hail and thunderstorms come from the nearest point. The website
