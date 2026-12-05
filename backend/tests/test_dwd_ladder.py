@@ -80,7 +80,7 @@ def test_steps_hourly_then_every_three_hours():
     assert dl.steps(eu)[:2] == [47, 48] and dl.steps(eu)[-3:] == [114, 117, 120]
     assert 79 not in dl.steps(eu) and 81 in dl.steps(eu)
     assert dl.steps(dl.BY_NAME["icon"])[:2] == [117, 120]
-    assert dl.steps(dl.BY_NAME["icon-d2-ruc"]) == list(range(1, 28)), "RUC has no WW at step 0"
+    assert dl.steps(dl.BY_NAME["icon-d2-ruc"]) == list(range(28))
 
 
 def test_rows_in_open_meteos_meaning():
@@ -94,8 +94,29 @@ def test_rows_in_open_meteos_meaning():
     assert row["precipitation"][0] == pytest.approx(0.5), "the hour before the time stamp"
     assert row["pressure_msl"][0] == pytest.approx(1013.0)
     assert row["visibility"][0] == 800
-    assert run not in part.rows, "step 0 only serves the rain difference"
-    assert part.rows[run + timedelta(hours=1)]["precipitation"][0] == pytest.approx(0.5), "the first hour's rain from zero"
+    start = part.rows[run]
+    assert start["temperature_2m"][0] == pytest.approx(10.0), "the run's own hour has a row"
+    assert "precipitation" not in start, "no rain of the hour before the run"
+
+
+def test_the_current_hour_once_the_new_ruc_run_is_there():
+    """From about :40 the newest RUC run is the current hour's; that hour must still have a row,
+    without the WW file DWD does not publish at step 0 (5 Dec 2026)."""
+    runs = dict(RUNS)
+    runs["icon-d2-ruc"] = NOW.replace(minute=0)
+    store = FakeStore(runs, **{"icon-d2-ruc": {"VMAX_10M": lambda s: 0.0 if s == 0 else 6.0}})
+    store.NOT_PUBLISHED = {("icon-d2-ruc", "WW", 0)}
+    real_get = store.get
+    store.get = lambda m, r, v, s, c: (
+        pytest.fail("asked for WW at step 0") if (m, v, s) == ("icon-d2-ruc", "WW", 0) else real_get(m, r, v, s, c)
+    )
+    ladder, _ = dl.build(store, [(47.8, 11.3)])
+    [(hours, sources)] = dl.forecasts(ladder, 1, NOW.replace(minute=0), 30)
+    assert sources[0] == "ICON-D2-RUC" and "" not in sources
+    assert hours[0].temperature_c == pytest.approx(10.0)
+    assert hours[0].wind_gust_ms == pytest.approx(6.0), "not VMAX_10M's 0 at step 0"
+    assert hours[0].precipitation_mm == pytest.approx(0.5), "the hour's rain from the next row (parse)"
+    assert hours[0].weather_code == 61, "the falling code of the next row"
 
 
 def test_three_hourly_steps_are_filled_in():
