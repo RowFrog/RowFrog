@@ -185,6 +185,20 @@ def _acc(values: dict[str, dict[int, np.ndarray]], names: list[str], step: int) 
     return np.sum(parts, axis=0)
 
 
+# WMO codes from drizzle on name something falling (open_meteo.FALLING_FROM).
+FALLING_FROM = 51
+# Less than this (mm in the hour) counts as dry, as for the rain tile.
+DRY_MM = 0.1
+
+
+def _no_rain_without_rain(ww: np.ndarray, precip: np.ndarray, cloud: np.ndarray) -> np.ndarray:
+    """DWD's WW is the weather at the moment; Open-Meteo replaces a falling code in an hour with no
+    rain by the cloud code (its DWD page). Done the same here, so the symbols match the amounts:
+    0 clear (< 20 %), 1 mainly clear (< 50 %), 2 partly cloudy (< 80 %), 3 overcast."""
+    cloud_code = np.select([cloud < 20, cloud < 50, cloud < 80], [0, 1, 2], 3)
+    return np.where((ww >= FALLING_FROM) & (precip < DRY_MM), cloud_code, ww)
+
+
 def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndarray]]) -> ModelHours:
     """Rows in Open-Meteo's meaning from one run's values (DWD name -> step -> value per point).
 
@@ -223,6 +237,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
                 "pressure_msl": lin("PMSL") / 100.0,
                 "cape": lin("CAPE_ML"),
             }
+            row["weather_code"] = _no_rain_without_rain(row["weather_code"], precip, row["cloud_cover"])
             if "VIS" in values and gap == 1:
                 row["visibility"] = values["VIS"][step]
             if rain is not None and snow is not None:
