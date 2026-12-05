@@ -218,7 +218,8 @@ def cells(model: str, lats, lons, client: httpx.Client | None = None) -> np.ndar
     lats = np.asarray(lats, dtype=np.float64)
     lons = np.asarray(lons, dtype=np.float64)
     key = hashlib.sha1(lats.tobytes() + b"|" + lons.tobytes()).hexdigest()[:16]
-    path = _model_dir(model) / f"cells-{key}.npy"
+    # v2: cells found with the grid's own reach (icon_native.Grid.max_distance), not 0.05° for every model
+    path = _model_dir(model) / f"cells-v2-{key}.npy"
     if keeping() and path.exists():
         return np.load(path)
     g = grid(model, client)
