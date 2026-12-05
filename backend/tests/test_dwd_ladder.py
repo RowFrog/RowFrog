@@ -231,6 +231,8 @@ def test_the_shadow_step_compares_and_keeps_a_line(monkeypatch, tmp_path, capsys
 
     monkeypatch.setattr(sources, "dwd_store", store, raising=False)
     monkeypatch.setenv("RW_DWD_LADDER", "shadow")
+    # Offline and clock-free: asking DWD for its newest runs would make the runs depend on the real time.
+    monkeypatch.setattr(dl, "refresh", lambda store, client, now: ["refresh skipped (test)"])
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
     state = publish.State(None)
     start = NOW.replace(minute=0)
