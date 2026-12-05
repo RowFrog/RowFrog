@@ -286,8 +286,13 @@ def _pick(stored_cells: np.ndarray, values: np.ndarray, cell_ids: np.ndarray) ->
 # ---- reading ----------------------------------------------------------------
 
 
-# eccodes is not known to be safe in threads: downloads run in parallel, decoding one at a time.
-_decode_lock = threading.Lock()
+# Files decoded at once. eccodes releases the GIL while decoding, so threads use several cores
+# without the start-up cost of helper processes (about 4-5 s Pi CPU each). Checked 5 Dec 2026
+# (eccodes 2.50): 30 rounds of 32 ICON global and RUC files on 8 threads, values identical to
+# one at a time; 64 files 0.71 s -> 0.18 s wall on 4 cores, same CPU.
+# RW_DWD_DECODE_THREADS=1 decodes one file at a time as before.
+DECODE_THREADS = max(1, int(os.environ.get("RW_DWD_DECODE_THREADS") or (os.process_cpu_count() or 1)))
+_decode_lock = threading.BoundedSemaphore(DECODE_THREADS)
 
 
 def _cut(data: bytes, stored_cells: np.ndarray, size: int, label: str) -> np.ndarray:
