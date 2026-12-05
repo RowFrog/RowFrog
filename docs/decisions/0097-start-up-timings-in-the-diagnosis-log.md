@@ -1,4 +1,4 @@
-# 0096. Start-up and return timings go into the diagnosis log
+# 0097. Start-up and return timings go into the diagnosis log
 
 - Date: 2026-12-05
 - Status: accepted (owner, 5 Dec 2026, project thread "Speed up app startup": measure on the iPhone first, then fix)

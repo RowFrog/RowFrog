@@ -5,7 +5,7 @@ struct RowFrogApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
-        // Before anything else, so the time before this line is iOS's own (decision 0096).
+        // Before anything else, so the time before this line is iOS's own (decision 0097).
         StartTimes.beginStart()
         // Test hook: `-RWFreshStart YES` forgets everything saved, as after a new
         // install (the tap test of the first start). Launch arguments still apply.

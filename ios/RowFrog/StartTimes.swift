@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// How long a start and a return to the app take on the phone itself, written to the diagnosis
-/// log (decision 0096). Until now the only start-up numbers came from the Mac's simulator
+/// log (decision 0097). Until now the only start-up numbers came from the Mac's simulator
 /// (Instruments, 4 Dec 2026), which exaggerates library loading and runs Debug code; this
 /// measures the owner's iPhone in normal use. Nothing on screen changes.
 ///

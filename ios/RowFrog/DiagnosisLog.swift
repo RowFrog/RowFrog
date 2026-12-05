@@ -202,7 +202,7 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
             if let exits = payload.applicationExitMetrics {
                 write("iOS exit counts: " + (String(data: exits.jsonRepresentation(), encoding: .utf8) ?? "?"))
             }
-            // iOS's own start and resume times and hangs for the day (decision 0096).
+            // iOS's own start and resume times and hangs for the day (decision 0097).
             if let launches = payload.applicationLaunchMetrics {
                 write("iOS start times: " + (String(data: launches.jsonRepresentation(), encoding: .utf8) ?? "?"))
             }

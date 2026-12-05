@@ -33,3 +33,13 @@ def test_the_new_folder_layout():
     assert icon_native.url("icon-d2", "T_2M", run, 48) == (
         "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/T_2M/r/2026-12-03T15:00/s/PT048H00M.grib2"
     )
+
+
+def test_a_coarse_grid_reaches_its_own_cell_spacing():
+    """ICON global's centres are about 0.1° apart: a point between them is inside, not -1 (5 Dec 2026)."""
+    lats, lons = np.meshgrid(40.0 + 0.15 * np.arange(60), 0.0 + 0.15 * np.arange(60), indexing="ij")
+    g = icon_native.Grid(lats.ravel(), lons.ravel())
+    assert g.max_distance > 0.105, "the farthest a point can be from its nearest centre here"
+    found = g.nearest_many(np.array([45.17, 48.0]), np.array([4.57, 30.0]))
+    assert (g.lat[found[0]], g.lon[found[0]]) == pytest.approx((45.1, 4.5))
+    assert found[1] == -1, "far outside the grid"

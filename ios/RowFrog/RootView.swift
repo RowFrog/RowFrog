@@ -197,7 +197,7 @@ struct RootView: View {
             }
         }
         .modifier(DiagnosisSteps(page: selection, list: showingList, settings: showingSettings))
-        // Start-up and return timings for the diagnosis log (decision 0096).
+        // Start-up and return timings for the diagnosis log (decision 0097).
         .modifier(StartTimesSteps(page: startPage))
         // A new language or units show on the widget straight away.
         .onChange(of: AppSettings.shared.language) { WidgetBridge.publish(locations) }

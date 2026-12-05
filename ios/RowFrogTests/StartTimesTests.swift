@@ -2,7 +2,7 @@ import XCTest
 
 @testable import RowFrog
 
-/// The start-up and return timings for the diagnosis log (StartTimes, decision 0096): which page
+/// The start-up and return timings for the diagnosis log (StartTimes, decision 0097): which page
 /// states count as which step, the main-thread tally, the line wording and the process age.
 @MainActor
 final class StartTimesTests: XCTestCase {
