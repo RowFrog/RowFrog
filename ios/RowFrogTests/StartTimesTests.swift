@@ -73,18 +73,44 @@ final class StartTimesTests: XCTestCase {
         XCTAssertNil(StartTimes.processAge(now: .distantPast))
     }
 
-    func testTheWatcherSeesABusyMainThread() {
-        let watch = MainThreadWatch()
+    func testTheWatcherSeesABusyQueue() {
+        // A queue of the test's own stands in for the main thread: on the CI simulators the test
+        // host's main thread is itself busy for many seconds, which made the result late.
+        let watched = DispatchQueue(label: "start-times-test")
+        let watch = MainThreadWatch(watching: watched)
         let done = expectation(description: "tally")
-        var result: StartTimes.BlockTally?
+        let box = TallyBox()
         watch.start(for: 1) { tally in
-            result = tally
+            box.set(tally)
             done.fulfill()
         }
-        // Hold the main thread for 0.4 s once the watcher has started asking.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { Thread.sleep(forTimeInterval: 0.4) }
-        withExtendedLifetime(watch) { wait(for: [done], timeout: 5) }
-        XCTAssertGreaterThanOrEqual(result?.longest ?? 0, 0.25)
-        XCTAssertGreaterThanOrEqual(result?.longCount ?? 0, 1)
+        // Hold the watched queue for 0.4 s once the watcher has started asking.
+        watched.asyncAfter(deadline: .now() + 0.1) { Thread.sleep(forTimeInterval: 0.4) }
+        wait(for: [done], timeout: 10)
+        XCTAssertGreaterThanOrEqual(box.tally?.longest ?? 0, 0.25)
+        XCTAssertGreaterThanOrEqual(box.tally?.longCount ?? 0, 1)
     }
+
+    func testTheWatcherCountsABlockStillWaitingAtTheEnd() {
+        let watched = DispatchQueue(label: "start-times-test-busy")
+        let watch = MainThreadWatch(watching: watched)
+        let done = expectation(description: "tally")
+        let box = TallyBox()
+        // Busy for the whole window: no ping comes back before the end.
+        watched.async { Thread.sleep(forTimeInterval: 0.8) }
+        watch.start(for: 0.5) { tally in
+            box.set(tally)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 10)
+        XCTAssertGreaterThanOrEqual(box.tally?.longest ?? 0, 0.25)
+    }
+}
+
+/// The tally handed over on the watcher's queue, read on the test's.
+private final class TallyBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: StartTimes.BlockTally?
+    var tally: StartTimes.BlockTally? { lock.withLock { value } }
+    func set(_ tally: StartTimes.BlockTally) { lock.withLock { value = tally } }
 }

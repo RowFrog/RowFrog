@@ -136,10 +136,14 @@ enum StartTimes {
         let newWatch = MainThreadWatch()
         watch = newWatch
         newWatch.start(for: window) { tally in
-            guard let ended = phase, ended.id == current.id else { return }
-            DiagnosisLog.note(summaryLine(ended.kind, done: ended.done, tally: tally))
-            phase = nil
-            watch = nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let ended = phase, ended.id == current.id else { return }
+                    DiagnosisLog.note(summaryLine(ended.kind, done: ended.done, tally: tally))
+                    phase = nil
+                    watch = nil
+                }
+            }
         }
     }
 
@@ -158,15 +162,22 @@ enum StartTimes {
 
 /// Asks the main thread every 20 ms to run a tiny block and notes how late it ran: a late
 /// block means the main thread was busy (drawing, decoding) and a tap would have waited as long.
+/// The tests watch a queue of their own instead, so a busy test host can't hold up the result.
 final class MainThreadWatch: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.rowfrog.mainwatch", qos: .userInitiated)
+    private let watched: DispatchQueue
     private let lock = NSLock()
     private var tally = StartTimes.BlockTally()
     /// When the block on its way to the main thread was sent; nil while none is.
     private var sentAt: Date?
     private var timer: DispatchSourceTimer?
 
-    func start(for seconds: TimeInterval, done: @escaping @MainActor (StartTimes.BlockTally) -> Void) {
+    init(watching watched: DispatchQueue = .main) {
+        self.watched = watched
+    }
+
+    /// Watches for `seconds`, then hands the tally to `done` on the watcher's own queue.
+    func start(for seconds: TimeInterval, done: @escaping @Sendable (StartTimes.BlockTally) -> Void) {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         let end = Date.now.addingTimeInterval(seconds)
         timer.schedule(deadline: .now(), repeating: .milliseconds(20))
@@ -180,7 +191,7 @@ final class MainThreadWatch: @unchecked Sendable {
                     if let sentAt = self.sentAt { tally.add(Date.now.timeIntervalSince(sentAt)) }
                     return tally
                 }
-                DispatchQueue.main.async { MainActor.assumeIsolated { done(result) } }
+                done(result)
                 return
             }
             let sent = Date.now
@@ -190,7 +201,7 @@ final class MainThreadWatch: @unchecked Sendable {
                 return true
             }
             guard send else { return }
-            DispatchQueue.main.async {
+            self.watched.async {
                 let delay = Date.now.timeIntervalSince(sent)
                 self.lock.withLock {
                     self.tally.add(delay)
