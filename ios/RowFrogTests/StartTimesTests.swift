@@ -83,7 +83,7 @@ final class StartTimesTests: XCTestCase {
         }
         // Hold the main thread for 0.4 s once the watcher has started asking.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { Thread.sleep(forTimeInterval: 0.4) }
-        wait(for: [done], timeout: 5)
+        withExtendedLifetime(watch) { wait(for: [done], timeout: 5) }
         XCTAssertGreaterThanOrEqual(result?.longest ?? 0, 0.25)
         XCTAssertGreaterThanOrEqual(result?.longCount ?? 0, 1)
     }

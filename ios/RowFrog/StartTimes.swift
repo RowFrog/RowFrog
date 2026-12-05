@@ -162,33 +162,39 @@ final class MainThreadWatch: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.rowfrog.mainwatch", qos: .userInitiated)
     private let lock = NSLock()
     private var tally = StartTimes.BlockTally()
-    private var waiting = false
+    /// When the block on its way to the main thread was sent; nil while none is.
+    private var sentAt: Date?
     private var timer: DispatchSourceTimer?
 
     func start(for seconds: TimeInterval, done: @escaping @MainActor (StartTimes.BlockTally) -> Void) {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         let end = Date.now.addingTimeInterval(seconds)
         timer.schedule(deadline: .now(), repeating: .milliseconds(20))
-        timer.setEventHandler { [weak self] in
-            guard let self else { return }
+        // Holds the watcher until its time is up or it is stopped: cancelling the timer lets go of it.
+        timer.setEventHandler {
             if Date.now >= end {
                 self.stop()
-                let result = self.lock.withLock { self.tally }
+                // A block still waiting counts too: the main thread may have been busy the whole time.
+                let result = self.lock.withLock { () -> StartTimes.BlockTally in
+                    var tally = self.tally
+                    if let sentAt = self.sentAt { tally.add(Date.now.timeIntervalSince(sentAt)) }
+                    return tally
+                }
                 DispatchQueue.main.async { MainActor.assumeIsolated { done(result) } }
                 return
             }
+            let sent = Date.now
             let send = self.lock.withLock { () -> Bool in
-                if self.waiting { return false }
-                self.waiting = true
+                if self.sentAt != nil { return false }
+                self.sentAt = sent
                 return true
             }
             guard send else { return }
-            let sent = Date.now
             DispatchQueue.main.async {
                 let delay = Date.now.timeIntervalSince(sent)
                 self.lock.withLock {
                     self.tally.add(delay)
-                    self.waiting = false
+                    self.sentAt = nil
                 }
             }
         }
