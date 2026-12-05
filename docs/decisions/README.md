@@ -116,3 +116,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 94 | 2026-12-04 | [The forecast run checks each file it writes against its schema (report only)](0094-forecast-run-checks-what-it-writes.md) |
 | 95 | 2026-12-04 | [Lake colours and zone notes are worked out off the main thread](0095-lake-colours-off-the-main-thread.md) |
 | 96 | 2026-12-05 | [Trial: club forecasts from DWD's own model runs, one model after the other](0096-dwd-ladder-trial.md) |
+| 97 | 2026-12-05 | [Start-up and return timings go into the diagnosis log](0097-start-up-timings-in-the-diagnosis-log.md) |
