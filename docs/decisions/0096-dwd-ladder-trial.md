@@ -1,0 +1,43 @@
+# 0096. Trial: club forecasts from DWD's own model runs, one model after the other
+
+- Date: 2026-12-05
+- Status: trial, phase 1 (owner, 5 Dec 2026, project thread; data plan https://claude.ai/artifact/TqorsuDC6Zz3MgrE29hRaH). If it does not work as intended (models, Pi CPU or network), the fallback is "option 1": DWD to 78 h, Open-Meteo after.
+- Where: `backend/rowfrog/sources/dwd_ladder.py`, the run store `dwd_store.py` (#839), `scripts/publish_static.py` (`dwd_ladder_shadow`, step "dwd ladder").
+
+## Decision
+
+Every forecast hour comes from the finest ICON model whose newest complete run has it, all from DWD's open data (weather/nwp/v1/m/):
+
+| Hours | Model | Runs used | Steps |
+|---|---|---|---|
+| 0–27 | ICON-D2-RUC (2 km, the only one with visibility) | every hour | hourly |
+| 27–48 | ICON-D2 (2 km) | every 3 h | hourly |
+| 48–120 | ICON-EU (7 km) | 00/06/12/18 UTC | hourly to 78 h, then 3-hourly |
+| 120–168 | ICON global (13 km) | 00/12 UTC | 3-hourly |
+
+Open-Meteo stays for what DWD does not give: visibility after 27 h, UV, past days for the ice estimate, and as the fallback.
+
+The rows are built the way Open-Meteo sends them and go through `open_meteo.parse`, so rain-to-hour-start, Schneeregen, dew point and feels-like work unchanged. Hours between 3-hourly steps are filled in as Open-Meteo does (linear; rain spread evenly; gusts and weather code of the 3 hours).
+
+**Phase 1 (this change): shadow only.** At the end of each publish run on the Pi the ladder is built for every club point and compared with the Open-Meteo forecasts the app shows (0–78 h) and the used clubs' outlooks (to 168 h), per lead band (0–27, 27–48, 48–78, 78–120, 120–168 h). Nothing the app reads changes. `RW_DWD_LADDER=off` switches it off (tests, GitHub backup workflow). `RW_DWD_LADDER_BUDGET_S` (default 420) caps the seconds of downloads per publish run; the rest comes in the next one.
+
+**Phase 2**, after about 7 days and the owner's look at the numbers: the app reads the ladder, Open-Meteo fills only the gaps.
+
+## What the trial measures
+
+- Pi CPU, memory, time: the "dwd ladder" column in timing_YYYY-MM.csv and the run's `times:` lines.
+- Network: per model requests, MB and failures (`dwd ladder ICON-…` lines, from the store).
+- Freshness: each model's run and age (`dwd ladder: ICON-D2-RUC … h old, …`).
+- Model differences and seams: `<state folder>/dwd-ladder/compare-YYYY-MM.jsonl`, one line per run.
+
+## Measured before the trial (cloud container, 5 Dec 2026, 563 club points)
+
+- First fill of all four models: 1,995 files, 2.2 GB (RUC 448 files 276 MB, ICON-D2 391 / 207 MB, ICON-EU 782 / 615 MB, ICON global 374 / 1,135 MB), 67 s of downloads, 652 MB peak memory (first process, builds the grids). A later run with everything kept: 4 s, 133 MB. Store on disk 45 MB.
+- Expected per day: RUC 24 × 276 MB + ICON-D2 8 × 207 + ICON-EU 4 × 615 + ICON global 2 × 1,135 ≈ 13 GB.
+- ICON-D2-RUC has no WW at step 0, so its steps start at 1 (the sums start from zero).
+- All 168 hours of all points had a model. Seams seen at one point near Starnberg: 27 h (RUC → D2) 0.6 °C, 48 h (D2 → EU) 2.1 °C.
+
+## Turned down for now
+
+- Option 1 (Open-Meteo after 78 h): about 4 GB a day less and less code, but a change of route at 78 h; kept as the fallback.
+- Fetching ICON-D2 from step 0 as a stand-in when RUC is missing: about 1.4 GB a day more; the store keeps the last good RUC run for up to 6 hours instead, then Open-Meteo fills (phase 2).
