@@ -904,8 +904,28 @@ struct SatelliteOverlay: View {
         return store.brightness(url)
     }
 
+    /// The lake's colours, drawn off the main thread (owner, 4 Dec 2026), with what they
+    /// were drawn for: a new hour keeps the last one's colours until its own are there.
+    @State private var colours: (lakeID: String, layer: LakeLayer, image: CGImage)?
+
+    private var colourLayer: LakeLayer { layers.first(where: \.colorsWater) == .waves ? .waves : .light }
+
+    @MainActor private var coloursKey: String {
+        guard let view, !view.hours.isEmpty, layers.contains(where: \.colorsWater) else { return "" }
+        let hour = view.hours[view.hourIndex()].time.timeIntervalSince1970
+        return "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour)|\(colourLayer.rawValue)|\(view.limits.hashValue)"
+    }
+
+    @MainActor private func colourImage(_ view: LakeView?) -> CGImage? {
+        guard let view, !view.hours.isEmpty, layers.contains(where: \.colorsWater) else { return nil }
+        if let ready = LakeRaster.cached(view, hour: view.hours[view.hourIndex()], layer: colourLayer) { return ready }
+        guard let colours, colours.lakeID == view.lakeId, colours.layer == colourLayer else { return nil }
+        return colours.image
+    }
+
     var body: some View {
         let view = self.view, land = self.land, brightness = self.brightness
+        let colourImage = self.colourImage(view)
         Canvas { context, size in
             guard let box = picture.bbox, box.count == 4 else { return }
             let full = screen?.size ?? size, zoom = screen?.zoom ?? 1, offset = screen?.offset ?? .zero
@@ -915,9 +935,7 @@ struct SatelliteOverlay: View {
                     y: (box[3] - lat) / (box[3] - box[1]) * full.height * zoom - offset.y)
             }
             let shadow = GraphicsContext.Shading.color(.black.opacity(0.6))
-            if let fill = layers.first(where: \.colorsWater), let view, !view.hours.isEmpty,
-                let image = LakeRaster.image(view, hour: view.hours[view.hourIndex()], layer: fill == .waves ? .waves : .light)
-            {
+            if let fill = layers.first(where: \.colorsWater), let view, !view.hours.isEmpty, let image = colourImage {
                 // The lake view's cells for the selected hour, clipped to the shore.
                 var shore = Path()
                 for ring in view.outline where ring.count > 1 {
@@ -1047,6 +1065,13 @@ struct SatelliteOverlay: View {
         // Again once the lake has loaded, which can be after the picture.
         .task(id: "\(layers.contains(.wind)) \(view != nil)") {
             if layers.contains(.wind), let view { await ModelMapStore.shared.loadLandWind(at: view.grid.centre) }
+        }
+        .task(id: coloursKey) {
+            guard let view, !view.hours.isEmpty, !coloursKey.isEmpty else { return }
+            let layer = colourLayer
+            if let image = await LakeRaster.drawn(view, hour: view.hours[view.hourIndex()], layer: layer), !Task.isCancelled {
+                colours = (view.lakeId, layer, image)
+            }
         }
     }
 }

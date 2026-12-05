@@ -37,23 +37,29 @@ struct RootView: View {
 
     init(api: APIClient) {
         self.api = api
-        let store = LocationStore.forLaunch()
-        store.countryLoader = { try await api.lakes(country: $0) }
+        // Made once per launch: this init runs again whenever SwiftUI rebuilds the scene (LaunchStores).
+        let (stores, isNew) = LaunchStores.shared(api: api, make: LocationStore.forLaunch)
+        let store = stores.locations
+        let forecasts = stores.forecasts
         _locations = State(initialValue: store)
-        // Own places get their forecast on the phone; the store knows where they are.
-        let forecasts = ForecastStore(api: api) { [weak store] id in store?.ownPlace(id) }
         _forecasts = State(initialValue: forecasts)
         var gate = FirstStartGate()
         gate.send("CHECK", allowed: { FirstStartGate.allows($0, hasClubs: !store.saved.isEmpty) }, perform: FirstStartGate.perform)
         _gate = State(initialValue: gate)
-        // What the last visit showed, read before the first frame (decision 0046).
-        ColdStart.prime(locations: store, forecasts: forecasts, api: api)
+        // What the last visit showed, read before the first frame (decision 0046), once.
+        if isNew { ColdStart.prime(locations: store, forecasts: forecasts, api: api) }
     }
 
     var body: some View {
         let saved = locations.saved
         Group {
-            if saved.isEmpty {
+            if showingTour && !saved.isEmpty {
+                // The tour covers the whole screen, so the club pages wait until it ends. Built behind
+                // it as soon as the home base was picked, the first page with its forecast held the
+                // main thread for 17 s on the CI simulators and Next did not move (probe in #804,
+                // 4 Dec 2026); on a phone it was work nobody saw.
+                Color.clear
+            } else if saved.isEmpty {
                 if locations.catalogFailed {
                     ContentUnavailableView {
                         Label(tr("No connection"), systemImage: "wifi.slash")

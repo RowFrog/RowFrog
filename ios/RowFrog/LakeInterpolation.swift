@@ -142,6 +142,14 @@ final class LakeInterpolation {
     private static var cache: [String: LakeInterpolation] = [:]
     private static let lock = NSLock()
 
+    /// Works the weights out off the main thread as soon as a lake view is there,
+    /// so the lake tile's table finds them ready: built there first, they held the
+    /// club page for 105 ms in a Debug build (Time Profiler, 4 Dec 2026). One asking
+    /// meanwhile waits on the lock for this one instead of building a second.
+    static func prepare(_ view: LakeView) {
+        Task.detached(priority: .userInitiated) { _ = of(view) }
+    }
+
     static func of(_ view: LakeView) -> LakeInterpolation {
         let key = "\(view.lakeId)|\(view.grid.cells.count)|\(view.grid.south)|\(view.grid.west)|\(view.points.count)"
         lock.lock()

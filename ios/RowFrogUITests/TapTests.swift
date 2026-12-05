@@ -102,12 +102,17 @@ final class TapTests: XCTestCase {
         let search = app.textFields["tour-search-1"]
         XCTAssertTrue(search.waitForExistence(timeout: 30), "No home base search; the app shows:\n\(app.debugDescription)")
         XCTAssertFalse(next.isEnabled, "Next works without a home base")
+        // Skip stays on every page of the tour (owner, 4 Dec 2026); here it waits for the home base.
+        let skip = app.buttons["tour-skip"]
+        XCTAssertTrue(skip.exists, "No Skip on the home base page; the app shows:\n\(app.debugDescription)")
+        XCTAssertFalse(skip.isEnabled, "Skip works without a home base")
         type("MRC 1880", into: search, in: app)
         let club = app.buttons["tour-club-1-mrc-1880"]
         // The club list comes from the backend.
         XCTAssertTrue(club.waitForExistence(timeout: 60), "MRC 1880 not found by search; the app shows:\n\(app.debugDescription)")
         club.tap()
         XCTAssertTrue(next.isEnabled, "Picking the home base did not enable Next")
+        XCTAssertTrue(skip.exists && skip.isEnabled, "Skip went away or stayed off once the home base was picked")
         // Each Next waits for its page, read from the dots ("Page 3 of 12"). On the iOS 18 job the
         // tour twice ended after these two taps (21 Nov 2026); the pages seen say where it went.
         let dots = app.descendants(matching: .any)["tour-dots"]
@@ -121,7 +126,6 @@ final class TapTests: XCTestCase {
             if !ok { return }
         }
         // More clubs is optional; the page after it can be skipped.
-        let skip = app.buttons["tour-skip"]
         XCTAssertTrue(
             skip.waitForExistence(timeout: 30) && skip.isEnabled, "No Skip after the club pages (pages seen: \(seen)); the app shows:\n\(app.debugDescription)")
         skip.tap()

@@ -72,7 +72,9 @@ extension LakeView {
 
     /// What makes a square its light: the strongest other reason, then fog,
     /// wind and waves, as on a tapped spot.
-    func cause(ofCell i: Int, hour: LakeHour) -> String? {
+    func cause(ofCell i: Int, hour: LakeHour) -> String? { cause(ofCell: i, hour: hour, limits: limits) }
+
+    func cause(ofCell i: Int, hour: LakeHour, limits: RowingLimits) -> String? {
         let light = hour.lights[i]
         guard light > .green else { return nil }
         let found = probe(cell: i, hour: hour, limits: limits)
@@ -86,7 +88,11 @@ extension LakeView {
 
     /// One note per part of the lake (same order as `zones`), plus one for the
     /// whole lake as the last entry.
-    func zoneNotes(for hour: LakeHour) -> [LakeZoneNote] {
+    func zoneNotes(for hour: LakeHour) -> [LakeZoneNote] { zoneNotes(for: hour, limits: limits) }
+
+    /// As above, with the limits given, so it can run off the main thread
+    /// (LakeZoneTable: 146 ms on the main thread in a Debug build, 4 Dec 2026).
+    func zoneNotes(for hour: LakeHour, limits: RowingLimits) -> [LakeZoneNote] {
         let n = hour.lights.count
         guard n > 0, grid.cellZone.count == n else { return [] }
         let distance = shoreDistance()
@@ -95,7 +101,7 @@ extension LakeView {
             guard light > .green else { return LakeZoneNote(light: light, cause: nil, place: nil, rest: .green) }
             let worse = cells.filter { hour.lights[$0] == light }
             let better = cells.filter { hour.lights[$0] < light }
-            let causes = Dictionary(grouping: worse.compactMap { cause(ofCell: $0, hour: hour) }, by: { $0 })
+            let causes = Dictionary(grouping: worse.compactMap { cause(ofCell: $0, hour: hour, limits: limits) }, by: { $0 })
             // Not named "cause": older compilers mix it up with cause(ofCell:hour:) above (Xcode 26 CI job).
             let main = causes.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
             guard !cells.isEmpty, Double(better.count) / Double(cells.count) >= LakeZoneNote.minBetterShare else {

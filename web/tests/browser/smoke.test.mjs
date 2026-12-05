@@ -100,14 +100,16 @@ test("a first visit's tour asks for the home base and more clubs, as the app's",
   await page.goto(`${base}/app/`);
   await page.locator(".tour #next").click();
   await page.locator(".tour-choice").waitFor();
-  assert.equal(await page.locator(".tour #skip").count(), 0, "no skipping the home base choice");
+  assert.equal(await page.locator(".tour #skip").isDisabled(), true, "Skip stays in place but waits for a home base (decision 0093)");
   assert.equal(await page.locator(".tour #next").isDisabled(), true, "Next waits for a home base");
   await page.locator("#tour-search").fill(club.shortName ?? club.name);
   await page.locator(`.tour-clubs .result[data-club="${club.id}"]`).click();
   assert.equal(await page.locator(".tour #next").isDisabled(), false, "a home base lets the tour go on");
+  assert.equal(await page.locator(".tour #skip").isDisabled(), false, "and Skip too");
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("rf.clubs"))[0].id), club.id);
   await page.locator(".tour #next").click();
   await page.waitForFunction(() => document.querySelector(".tour h1")?.textContent === "Add more clubs");
+  assert.equal(await page.locator(".tour #skip").isEnabled(), true, "Skip shows on the more clubs page too");
   // The home base is in the list and stays when tapped there.
   await page.locator(`.tour-clubs .result[data-club="${club.id}"]`).click();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("rf.clubs")).length), 1);

@@ -533,6 +533,7 @@ final class LakeViewStore {
             view.generatedAt > .now.addingTimeInterval(-24 * 3600)
         else { return }
         states[lakeID] = .loaded(view)
+        LakeInterpolation.prepare(view)
     }
 
     /// The download running per lake; the lake card, the page's refresh and the
@@ -578,6 +579,7 @@ final class LakeViewStore {
             }
             applied = applied.filter { !$0.key.hasPrefix(lakeID + "|") }
             states[lakeID] = .loaded(view)
+            LakeInterpolation.prepare(view)
             answeredAt[lakeID] = .now
         } catch {
             // Also when called off: the tile then waits for the next try, as before.
@@ -697,13 +699,58 @@ enum LakeRaster {
     /// The picture for an hour, kept once drawn: pages and maps ask for it on
     /// every redraw, and drawing it means smoothing a thousand cells.
     static func image(_ view: LakeView, hour: LakeHour, layer: LakeLayer) -> CGImage? {
-        // The limits by their hash: printing them ("\(limits)") went through Swift's
-        // reflection and cost more than the drawing (iOS profile, 29 Nov 2026).
-        let key = "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.hashValue)|\(layer.rawValue)|\(view.limits.hashValue)" as NSString
+        let limits = view.limits
+        let key = key(view, hour: hour, layer: layer, limits: limits)
         if let cached = cache.object(forKey: key) { return (cached as! CGImage) }
-        let image = render(view, hour: hour, layer: layer)
+        let image = render(view, hour: hour, layer: layer, limits: limits)
         if let image { cache.setObject(image, forKey: key) }
         return image
+    }
+
+    /// The picture if it is drawn already, without drawing it.
+    static func cached(_ view: LakeView, hour: LakeHour, layer: LakeLayer) -> CGImage? {
+        cache.object(forKey: key(view, hour: hour, layer: layer, limits: view.limits)).map { $0 as! CGImage }
+    }
+
+    /// The picture, drawn off the main thread: drawing it while the page drew held
+    /// the club page for 662 ms in a Debug build on the Mac, and far longer on
+    /// GitHub's Intel simulators (Time Profiler, 4 Dec 2026). The limits are read
+    /// here, on the main thread, as the settings belong to it. One drawing per
+    /// picture at a time; whoever asks again meanwhile waits for the same one.
+    @MainActor static func drawn(_ view: LakeView, hour: LakeHour, layer: LakeLayer) async -> CGImage? {
+        let limits = view.limits
+        let key = key(view, hour: hour, layer: layer, limits: limits)
+        if let cached = cache.object(forKey: key) { return (cached as! CGImage) }
+        if let running = drawing[key] { return await running.value }
+        let task = Task.detached(priority: .userInitiated) { () -> CGImage? in
+            let image = render(view, hour: hour, layer: layer, limits: limits)
+            if let image { cache.setObject(image, forKey: key) }
+            return image
+        }
+        drawing[key] = task
+        let image = await task.value
+        drawing[key] = nil
+        return image
+    }
+
+    /// The hours either side of the one shown, drawn ahead, so moving through
+    /// time finds them ready.
+    @MainActor static func drawAhead(_ view: LakeView, around hour: LakeHour, layer: LakeLayer) {
+        guard let i = view.hours.firstIndex(of: hour) else { return }
+        for j in [i + 1, i - 1] where view.hours.indices.contains(j) {
+            let next = view.hours[j]
+            if cached(view, hour: next, layer: layer) == nil {
+                Task { _ = await drawn(view, hour: next, layer: layer) }
+            }
+        }
+    }
+
+    @MainActor private static var drawing: [NSString: Task<CGImage?, Never>] = [:]
+
+    // The limits by their hash: printing them ("\(limits)") went through Swift's
+    // reflection and cost more than the drawing (iOS profile, 29 Nov 2026).
+    private static func key(_ view: LakeView, hour: LakeHour, layer: LakeLayer, limits: RowingLimits) -> NSString {
+        "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.hashValue)|\(layer.rawValue)|\(limits.hashValue)" as NSString
     }
 
     private static let cache: NSCache<NSString, AnyObject> = {
@@ -712,11 +759,11 @@ enum LakeRaster {
         return cache
     }()
 
-    private static func render(_ view: LakeView, hour: LakeHour, layer: LakeLayer) -> CGImage? {
-        if layer == .light, let fine = fineLight(view, hour: hour) { return fine }
+    /// Safe off the main thread: everything it needs comes in, the limits too.
+    private static func render(_ view: LakeView, hour: LakeHour, layer: LakeLayer, limits: RowingLimits) -> CGImage? {
+        if layer == .light, let fine = fineLight(view, hour: hour, limits: limits) { return fine }
         let grid = view.grid
         let w = grid.cols, h = grid.rows
-        let limits = view.limits
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         var water = [Bool](repeating: false, count: w * h)
         for (i, flat) in grid.cells.enumerated() where i < hour.lights.count {
@@ -787,6 +834,10 @@ extension LakeRaster {
     /// backend made stricter for another reason keeps that. Nil when the backend
     /// does not send these per point (older backends): one pixel per cell, as before.
     static func fineLight(_ view: LakeView, hour: LakeHour) -> CGImage? {
+        fineLight(view, hour: hour, limits: view.limits)
+    }
+
+    static func fineLight(_ view: LakeView, hour: LakeHour, limits boatLimits: RowingLimits) -> CGImage? {
         let grid = view.grid
         let w = grid.cols, h = grid.rows
         guard w > 0, h > 0, !grid.cells.isEmpty, hour.wind.allSatisfy({ $0.other != nil }) else { return nil }
@@ -794,7 +845,7 @@ extension LakeRaster {
         let cold =
             view.waterC.map { $0 < RowingLimits.coldWaterC }
             ?? hour.lakeWide.reasons.contains { $0.condition == "cold_water" }
-        let limits = view.limits.forWater(cold ? 0 : nil)
+        let limits = boatLimits.forWater(cold ? 0 : nil)
         // The values blended between cells: wind, gusts, waves (m), visibility (log of m,
         // blended as LakeWind.blended does), rain (mm).
         let fields = 5

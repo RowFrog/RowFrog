@@ -417,12 +417,13 @@ struct TutorialView: View {
             VStack(spacing: 12) {
                 HStack {
                     Spacer()
-                    // Skipping still asks for a home base first.
+                    // Skipping still asks for a home base first. Skip stays in its place on every page
+                    // (owner 4 Dec 2026: it vanished on the club choice pages, also with the home base
+                    // picked); it only waits, greyed, on the home base page until a club is picked.
                     Button(tr("Skip")) {
                         if needsHome { withAnimation { page = .homeBase } } else { finish() }
                     }
-                    .opacity(isLast || page.isChoice ? 0 : 1)
-                    .disabled(isLast || page.isChoice)
+                    .disabled(page == .homeBase && needsHome)
                     .accessibilityIdentifier("tour-skip")
                 }
                 .padding(.horizontal)

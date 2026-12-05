@@ -252,7 +252,7 @@ export function renderTour(root, { languagePicker, wireLanguage, done, lakes, re
     // A screen that fills the window: the head, the part that scrolls, then the dots and Next, always in sight.
     // Wider than tall, the head with Next goes left and the rest right (style.css, .tour).
     root.innerHTML = `<main class="page tour${page.choice ? " tour-choice" : ""}" style="--tint: var(--${page.tint === "mint" ? "teal" : page.tint})">
-        <header class="nav"><span class="spacer"></span>${last || page.choice ? "" : `<button class="link" id="skip">${h(t("Skip"))}</button>`}</header>
+        <header class="nav"><span class="spacer"></span><button class="link" id="skip" ${page.id === "homeBase" && needsHome() ? "disabled" : ""}>${h(t("Skip"))}</button></header>
         <div class="tour-page">
           <div class="tour-head">
             <span class="tour-icon">${icon(page.icon)}</span>
@@ -267,7 +267,8 @@ export function renderTour(root, { languagePicker, wireLanguage, done, lakes, re
           <button class="primary wide" id="next">${h(last ? t("Let's row") : t("Next"))}</button>
         </div>
       </main>`;
-    // Skipping still asks for a home base first.
+    // Skipping still asks for a home base first. Skip stays in its place on every page; on the home base page
+    // it waits, greyed, until a club is picked (decision 0093, as TutorialView in the app).
     root.querySelector("#skip")?.addEventListener("click", () => (needsHome() ? go(list.findIndex((x) => x.id === "homeBase")) : finish()));
     root.querySelector("#next").addEventListener("click", () => (last ? finish() : go(index + 1)));
     root.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => go(+b.dataset.page)));

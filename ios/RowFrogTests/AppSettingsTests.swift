@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 
 @testable import RowFrog
@@ -302,8 +303,22 @@ final class AppSettingsTests: XCTestCase {
         if BackgroundLibrary.cachedImage(for: choice) == nil {
             XCTAssertNil(pictures.image(for: choice))
         }
-        for _ in 0..<50 where pictures.image(for: choice) == nil {
-            try await Task.sleep(for: .milliseconds(100))
+        // Waits for the load to finish, not for a fixed time: 5 s were too short on the
+        // iOS 18 Intel runner (7 failures, 6 Nov to 4 Dec 2026). Each arrival of a picture
+        // wakes the loop; 60 s only stop a load that never ends.
+        let end = Date().addingTimeInterval(60)
+        while Date() < end {
+            let arrived = expectation(description: "a picture arrived")
+            arrived.assertForOverFulfill = false
+            let image = withObservationTracking {
+                pictures.image(for: choice)
+            } onChange: {
+                arrived.fulfill()
+            }
+            // Already there: the expectation is met at once, since XCTest fails on one left unwaited.
+            if image != nil { arrived.fulfill() }
+            await fulfillment(of: [arrived], timeout: max(1, end.timeIntervalSinceNow))
+            if image != nil { break }
         }
         XCTAssertNotNil(pictures.image(for: choice))
         XCTAssertNil(pictures.image(for: .custom("no-such-picture.jpg")))
