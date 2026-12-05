@@ -1,0 +1,221 @@
+import Foundation
+import SwiftUI
+
+/// How long a start and a return to the app take on the phone itself, written to the diagnosis
+/// log (decision 0096). Until now the only start-up numbers came from the Mac's simulator
+/// (Instruments, 4 Dec 2026), which exaggerates library loading and runs Debug code; this
+/// measures the owner's iPhone in normal use. Nothing on screen changes.
+///
+/// A fresh start writes, in milliseconds since iOS started the process:
+/// `start: our code begins after 412 ms`, `start: kept page read after 470 ms (58 ms)`,
+/// `start: first frame after 690 ms`, `start: club page with forecast after 690 ms`,
+/// `start: new forecast shown after 1320 ms`, then after 15 s one summary line with the
+/// longest main-thread block. A return does the same from "UIKit will enter foreground":
+/// `back: active after …`, `back: new forecast shown after …` (or none, when the forecast was
+/// younger than 10 minutes and nothing loaded), and the summary.
+@MainActor
+enum StartTimes {
+    enum Kind: String {
+        case start, back
+    }
+
+    /// The steps, each written once per start or return.
+    enum Step: String {
+        case codeBegins = "our code begins"
+        case keptPageRead = "kept page read"
+        case firstFrame = "first frame"
+        case active
+        case pageWithForecast = "club page with forecast"
+        case newForecast = "new forecast shown"
+    }
+
+    /// What the club page in front shows, as far as the timings care.
+    struct PageState: Equatable {
+        var hasForecast = false
+        var loadedAt: Date?
+        var updating = false
+
+        init(hasForecast: Bool = false, loadedAt: Date? = nil, updating: Bool = false) {
+            self.hasForecast = hasForecast
+            self.loadedAt = loadedAt
+            self.updating = updating
+        }
+
+        init(_ load: ForecastLoad?) {
+            self.init(hasForecast: load?.value != nil, loadedAt: load?.loadedAt, updating: load?.isLoading ?? false)
+        }
+    }
+
+    /// How long the main thread was held, from the watcher's samples.
+    struct BlockTally: Equatable {
+        static let longBlock: TimeInterval = 0.25
+        private(set) var longest: TimeInterval = 0
+        private(set) var longCount = 0
+        private(set) var longTotal: TimeInterval = 0
+
+        mutating func add(_ delay: TimeInterval) {
+            longest = max(longest, delay)
+            if delay >= Self.longBlock {
+                longCount += 1
+                longTotal += delay
+            }
+        }
+
+        var summary: String {
+            "longest main-thread block \(StartTimes.ms(longest)) ms, \(longCount) over \(StartTimes.ms(Self.longBlock)) ms"
+                + (longCount > 0 ? " (\(StartTimes.ms(longTotal)) ms together)" : "")
+        }
+    }
+
+    /// How long after a start or return the summary is written.
+    nonisolated static let window: TimeInterval = 15
+
+    private struct Phase {
+        let kind: Kind
+        let began: Date
+        var done: Set<Step> = []
+        let id = UUID()
+    }
+
+    private static var phase: Phase?
+    private static var watch: MainThreadWatch?
+
+    // MARK: Calls from the app
+
+    /// RowFrogApp.init, first thing: the time before it is iOS's (libraries, Swift runtime).
+    static func beginStart() {
+        begin(.start, at: Date.now.addingTimeInterval(-(processAge() ?? 0)))
+        reach(.codeBegins)
+    }
+
+    /// "UIKit will enter foreground" (DiagnosisLog).
+    static func beginReturn() { begin(.back, at: .now) }
+
+    /// One step reached; written only the first time in this start or return.
+    static func reach(_ step: Step, extra: String = "") {
+        guard var current = phase, !current.done.contains(step) else { return }
+        current.done.insert(step)
+        phase = current
+        DiagnosisLog.note(line(current.kind, step, after: Date.now.timeIntervalSince(current.began), extra: extra))
+    }
+
+    /// The club page in front changed what it shows.
+    static func pageChanged(_ state: PageState) {
+        guard let current = phase else { return }
+        for step in steps(for: state, began: current.began) { reach(step) }
+    }
+
+    /// The steps a page state stands for: a forecast on the page, and a new one when it reached
+    /// the phone after the start or return began and nothing more is loading.
+    nonisolated static func steps(for state: PageState, began: Date) -> [Step] {
+        guard state.hasForecast else { return [] }
+        var steps: [Step] = [.pageWithForecast]
+        if !state.updating, let loaded = state.loadedAt, loaded >= began { steps.append(.newForecast) }
+        return steps
+    }
+
+    // MARK: Lines
+
+    nonisolated static func ms(_ seconds: TimeInterval) -> Int { Int((seconds * 1000).rounded()) }
+
+    nonisolated static func line(_ kind: Kind, _ step: Step, after seconds: TimeInterval, extra: String = "") -> String {
+        "\(kind.rawValue): \(step.rawValue) after \(ms(seconds)) ms" + (extra.isEmpty ? "" : " (\(extra))")
+    }
+
+    nonisolated static func summaryLine(_ kind: Kind, done: Set<Step>, tally: BlockTally) -> String {
+        let forecast = done.contains(.newForecast) ? "" : ", no new forecast shown"
+        return "\(kind.rawValue): first \(Int(window)) s: \(tally.summary)\(forecast)"
+    }
+
+    // MARK: Inside
+
+    private static func begin(_ kind: Kind, at began: Date) {
+        watch?.stop()
+        let current = Phase(kind: kind, began: began)
+        phase = current
+        let newWatch = MainThreadWatch()
+        watch = newWatch
+        newWatch.start(for: window) { tally in
+            guard let ended = phase, ended.id == current.id else { return }
+            DiagnosisLog.note(summaryLine(ended.kind, done: ended.done, tally: tally))
+            phase = nil
+            watch = nil
+        }
+    }
+
+    /// Seconds since iOS started this process, from the kernel; nil when it can't be read.
+    nonisolated static func processAge(now: Date = .now) -> TimeInterval? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 else { return nil }
+        let start = info.kp_proc.p_un.__p_starttime
+        let started = Date(timeIntervalSince1970: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1_000_000)
+        let age = now.timeIntervalSince(started)
+        return age >= 0 ? age : nil
+    }
+}
+
+/// Asks the main thread every 20 ms to run a tiny block and notes how late it ran: a late
+/// block means the main thread was busy (drawing, decoding) and a tap would have waited as long.
+final class MainThreadWatch: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.rowfrog.mainwatch", qos: .userInitiated)
+    private let lock = NSLock()
+    private var tally = StartTimes.BlockTally()
+    private var waiting = false
+    private var timer: DispatchSourceTimer?
+
+    func start(for seconds: TimeInterval, done: @escaping @MainActor (StartTimes.BlockTally) -> Void) {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        let end = Date.now.addingTimeInterval(seconds)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            if Date.now >= end {
+                self.stop()
+                let result = self.lock.withLock { self.tally }
+                DispatchQueue.main.async { MainActor.assumeIsolated { done(result) } }
+                return
+            }
+            let send = self.lock.withLock { () -> Bool in
+                if self.waiting { return false }
+                self.waiting = true
+                return true
+            }
+            guard send else { return }
+            let sent = Date.now
+            DispatchQueue.main.async {
+                let delay = Date.now.timeIntervalSince(sent)
+                self.lock.withLock {
+                    self.tally.add(delay)
+                    self.waiting = false
+                }
+            }
+        }
+        lock.withLock { self.timer = timer }
+        timer.resume()
+    }
+
+    func stop() {
+        let timer = lock.withLock { () -> DispatchSourceTimer? in
+            defer { self.timer = nil }
+            return self.timer
+        }
+        timer?.cancel()
+    }
+}
+
+/// The root view's part: the first frame, and what the club page in front shows.
+struct StartTimesSteps: ViewModifier {
+    let page: StartTimes.PageState
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                // onAppear runs while the first frame is being built; the next turn of the main
+                // loop comes after it is handed to the screen.
+                DispatchQueue.main.async { MainActor.assumeIsolated { StartTimes.reach(.firstFrame) } }
+            }
+            .onChange(of: page, initial: true) { _, page in StartTimes.pageChanged(page) }
+    }
+}

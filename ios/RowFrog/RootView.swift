@@ -47,7 +47,11 @@ struct RootView: View {
         gate.send("CHECK", allowed: { FirstStartGate.allows($0, hasClubs: !store.saved.isEmpty) }, perform: FirstStartGate.perform)
         _gate = State(initialValue: gate)
         // What the last visit showed, read before the first frame (decision 0046), once.
-        if isNew { ColdStart.prime(locations: store, forecasts: forecasts, api: api) }
+        if isNew {
+            let primeStart = Date.now
+            ColdStart.prime(locations: store, forecasts: forecasts, api: api)
+            StartTimes.reach(.keptPageRead, extra: "\(StartTimes.ms(Date.now.timeIntervalSince(primeStart))) ms")
+        }
     }
 
     var body: some View {
@@ -193,6 +197,8 @@ struct RootView: View {
             }
         }
         .modifier(DiagnosisSteps(page: selection, list: showingList, settings: showingSettings))
+        // Start-up and return timings for the diagnosis log (decision 0096).
+        .modifier(StartTimesSteps(page: startPage))
         // A new language or units show on the widget straight away.
         .onChange(of: AppSettings.shared.language) { WidgetBridge.publish(locations) }
         .onChange(of: AppSettings.shared.temperatureUnit) { WidgetBridge.publish(locations) }
@@ -227,6 +233,12 @@ struct RootView: View {
         let ids = locations.saved.map(\.id)
         let first = showingList || !ids.contains(selection) ? ids : [selection]
         await forecasts.refreshOnReturn(first: first, then: ids)
+    }
+
+    /// What the club page in front shows, for the start-up timings (StartTimes).
+    private var startPage: StartTimes.PageState {
+        let id = selection.isEmpty ? locations.saved.first?.id ?? "" : selection
+        return StartTimes.PageState(forecasts.states[id])
     }
 
     private var showingSafety: Bool { gate.page == .safety }

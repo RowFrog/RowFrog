@@ -61,11 +61,15 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
     @MainActor private func handle(_ name: Notification.Name, _ text: String) {
         switch name {
         case UIApplication.willEnterForegroundNotification:
+            StartTimes.beginReturn()
             Self.step(text + (leftAt.map { " after \(Self.duration(since: $0)) away" } ?? ""))
         case UIApplication.didEnterBackgroundNotification:
             leftAt = .now
             Self.step(text)
             Self.note("on leaving: " + Self.screenContext())
+        case UIApplication.didBecomeActiveNotification:
+            Self.step(text)
+            StartTimes.reach(.active)
         default:
             Self.step(text)
         }
@@ -195,8 +199,16 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
 
     func didReceive(_ payloads: [MXMetricPayload]) {
         for payload in payloads {
-            guard let exits = payload.applicationExitMetrics else { continue }
-            write("iOS exit counts: " + (String(data: exits.jsonRepresentation(), encoding: .utf8) ?? "?"))
+            if let exits = payload.applicationExitMetrics {
+                write("iOS exit counts: " + (String(data: exits.jsonRepresentation(), encoding: .utf8) ?? "?"))
+            }
+            // iOS's own start and resume times and hangs for the day (decision 0096).
+            if let launches = payload.applicationLaunchMetrics {
+                write("iOS start times: " + (String(data: launches.jsonRepresentation(), encoding: .utf8) ?? "?"))
+            }
+            if let hangs = payload.applicationResponsivenessMetrics {
+                write("iOS hang times: " + (String(data: hangs.jsonRepresentation(), encoding: .utf8) ?? "?"))
+            }
         }
     }
 }
