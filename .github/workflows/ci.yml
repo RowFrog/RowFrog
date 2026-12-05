@@ -256,14 +256,14 @@ jobs:
             -destination "id=$DEVICE" \
             ${COVERAGE[@]:0:2} \
             CODE_SIGNING_ALLOWED=NO
-          # Boot the simulator: at most 5 minutes, then one fresh boot with
-          # another 5 minutes.
+          # Boot the simulator and wait at most 10 minutes. A first boot on the
+          # Intel runners spends most of its time in "Data Migration": 1.5-4.5
+          # min usually, over 10 min once (5 Dec). A shutdown and fresh boot
+          # starts that migration again, so there is no second boot here.
           xcrun simctl boot "$DEVICE" || true
-          if ! perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$DEVICE" -b; then
-            echo "The simulator did not finish booting in 5 minutes; booting it once more."
-            xcrun simctl shutdown "$DEVICE" || true
-            xcrun simctl boot "$DEVICE" || true
-            perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$DEVICE" -b
+          if ! perl -e 'alarm 600; exec @ARGV' xcrun simctl bootstatus "$DEVICE" -b; then
+            echo "The simulator did not finish booting in 10 minutes."
+            exit 1
           fi
           xcodebuild test-without-building \
             -project RowFrog.xcodeproj \
