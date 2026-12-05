@@ -20,6 +20,12 @@ struct LakeMiniMap: View {
     @Environment(\.displayScale) private var displayScale
     /// The map picture shown and the key (lake, size, appearance) it was taken for.
     @State private var base: (key: NSString, image: UIImage)?
+    /// The lake's colours, drawn off the main thread (LakeRaster.drawn), with the lake
+    /// they belong to: a new hour keeps the last hour's colours until its own are
+    /// there, so moving through time shows no gap; only the first colours fade in.
+    @State private var colours: (lakeID: String, image: CGImage)?
+    /// Set while the colours take longer than a moment, for the tile's hint.
+    var coloursPending: Binding<Bool>? = nil
 
     /// The map pictures, by lake, size and appearance.
     private static let pictures = NSCache<NSString, UIImage>()
@@ -36,6 +42,7 @@ struct LakeMiniMap: View {
             let frame = LakeMiniFrame(grid: view.grid, size: geometry.size, bottom: Self.logoStrip)
             let key = "\(view.lakeId)|\(Int(geometry.size.width))x\(Int(geometry.size.height))|\(colorScheme == .dark ? "dark" : "light")" as NSString
             let land = ModelMapStore.shared.landWind(at: view.grid.centre, time: hour.time)
+            let image = LakeRaster.cached(view, hour: hour, layer: layer) ?? (colours?.lakeID == view.lakeId ? colours?.image : nil)
             ZStack(alignment: .topLeading) {
                 // Only the picture taken for this key: never a light map on a dark page.
                 if let base, base.key == key {
@@ -43,7 +50,7 @@ struct LakeMiniMap: View {
                 } else {
                     Color.secondary.opacity(0.1)
                 }
-                lake(frame, land: land)
+                lake(frame, land: land, image: image)
                 if let club = view.clubs.first(where: { $0.id == clubID }) {
                     ClubMarkIcon(color: .blue, symbol: LocationStore.markSymbol(for: club.id))
                         .overlay(Circle().stroke(.white, lineWidth: 1.5))
@@ -56,42 +63,87 @@ struct LakeMiniMap: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .task { await ModelMapStore.shared.loadLandWind(at: view.grid.centre) }
+        .task(id: coloursKey) { await drawColours() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr("Map of %@ coloured by the rowing light", view.name))
     }
 
-    /// The lake's colours, shore and arrows, the wind map's arrows on land and the other clubs.
-    private func lake(_ frame: LakeMiniFrame, land: LandWind?) -> some View {
-        let image = LakeRaster.image(view, hour: hour, layer: layer)
+    private var coloursKey: String {
+        "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.time.timeIntervalSince1970)|\(layer.rawValue)|\(view.limits.hashValue)"
+    }
+
+    /// Draws the colours off the main thread; the tile shows the lake's outline,
+    /// arrows and marks meanwhile, and the page stays live (owner, 4 Dec 2026).
+    private func drawColours() async {
+        let first = colours?.lakeID != view.lakeId && LakeRaster.cached(view, hour: hour, layer: layer) == nil
+        let waiting = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { coloursPending?.wrappedValue = true }
+        }
+        let image = await LakeRaster.drawn(view, hour: hour, layer: layer)
+        waiting.cancel()
+        coloursPending?.wrappedValue = false
+        guard !Task.isCancelled, let image else { return }
+        if first {
+            withAnimation(.easeIn(duration: 0.25)) { colours = (view.lakeId, image) }
+        } else {
+            colours = (view.lakeId, image)
+        }
+    }
+
+    private func shoreLine(_ frame: LakeMiniFrame) -> (rings: [[CGPoint]], path: Path) {
+        let rings = view.outline.filter { $0.count > 2 }.map { ring in ring.map { frame.point(lon: $0[0], lat: $0[1]) } }
+        var shore = Path()
+        for ring in rings {
+            shore.addLines(ring)
+            shore.closeSubpath()
+        }
+        return (rings, shore)
+    }
+
+    /// The lake's colours, shore and arrows, the wind map's arrows on land and the other
+    /// clubs, in three layers: the water, its colours (which fade in the first time)
+    /// and the shore with the arrows on top.
+    private func lake(_ frame: LakeMiniFrame, land: LandWind?, image: CGImage?) -> some View {
+        ZStack {
+            Canvas { ctx, _ in
+                ctx.fill(shoreLine(frame).path, with: .color(.blue.opacity(0.2)), style: FillStyle(eoFill: true))
+            }
+            if let image {
+                colours(frame, image: image).transition(.opacity)
+            }
+            marks(frame, land: land, coloured: image != nil)
+        }
+    }
+
+    private func colours(_ frame: LakeMiniFrame, image: CGImage) -> some View {
+        Canvas { ctx, size in
+            let shore = shoreLine(frame).path
+            let even = FillStyle(eoFill: true)
+            var water = ctx
+            water.clip(to: shore, style: even)
+            water.opacity = 0.85
+            water.draw(Image(decorative: image, scale: 1).interpolation(.high), in: frame.rect(of: view.grid))
+            // The whole lake is red (dark, a warning): stripes over the greyed squares;
+            // amber (sunrise or sunset, a warning): fainter stripes wider apart.
+            if layer == .light, let light = hour.lakeWide.stripes {
+                let red = light == .red, fall = view.stripesFall
+                var lines = Path()
+                for x in stride(from: -size.height, to: size.width, by: red ? 8 : 14) {
+                    lines.move(to: CGPoint(x: x, y: fall ? 0 : size.height))
+                    lines.addLine(to: CGPoint(x: x + size.height, y: fall ? size.height : 0))
+                }
+                water.opacity = 1
+                water.stroke(lines, with: .color(red ? .red.opacity(0.55) : .orange.opacity(0.75)), lineWidth: red ? 1.5 : 1.2)
+            }
+        }
+    }
+
+    private func marks(_ frame: LakeMiniFrame, land: LandWind?, coloured: Bool) -> some View {
         let coldShore = view.coldShore
         let dark = colorScheme == .dark
         return Canvas { ctx, size in
-            let rings = view.outline.filter { $0.count > 2 }.map { ring in ring.map { frame.point(lon: $0[0], lat: $0[1]) } }
-            var shore = Path()
-            for ring in rings {
-                shore.addLines(ring)
-                shore.closeSubpath()
-            }
-            let even = FillStyle(eoFill: true)
-            ctx.fill(shore, with: .color(.blue.opacity(0.2)), style: even)
-            if let image {
-                var water = ctx
-                water.clip(to: shore, style: even)
-                water.opacity = 0.85
-                water.draw(Image(decorative: image, scale: 1).interpolation(.high), in: frame.rect(of: view.grid))
-                // The whole lake is red (dark, a warning): stripes over the greyed squares;
-                // amber (sunrise or sunset, a warning): fainter stripes wider apart.
-                if layer == .light, let light = hour.lakeWide.stripes {
-                    let red = light == .red, fall = view.stripesFall
-                    var lines = Path()
-                    for x in stride(from: -size.height, to: size.width, by: red ? 8 : 14) {
-                        lines.move(to: CGPoint(x: x, y: fall ? 0 : size.height))
-                        lines.addLine(to: CGPoint(x: x + size.height, y: fall ? size.height : 0))
-                    }
-                    water.opacity = 1
-                    water.stroke(lines, with: .color(red ? .red.opacity(0.55) : .orange.opacity(0.75)), lineWidth: red ? 1.5 : 1.2)
-                }
-            }
+            let (rings, shore) = shoreLine(frame)
             // Cold water: the shore turns blue, the squares keep their colours.
             if let cold = coldShore {
                 ctx.stroke(shore, with: .color(cold.color), lineWidth: cold.tileWidth)
@@ -115,7 +167,7 @@ struct LakeMiniMap: View {
                     from: samples, land: onLand, shore: WindArrows.Shore(rings: rings), blend: blend)
                 for light in [false, true] {
                     var arrows = Path()
-                    for arrow in grid where (dark && (arrow.ashore || image == nil)) == light {
+                    for arrow in grid where (dark && (arrow.ashore || !coloured)) == light {
                         arrows.addPath(LakeArrow.path(at: arrow.at, towardDeg: arrow.towardDeg, length: WindArrows.length(arrow.speedMs) * Self.arrowScale))
                     }
                     let (edge, core) = light ? (Color.black.opacity(0.6), Color.white) : (Color.white.opacity(0.7), Color(white: 0.1).opacity(0.75))

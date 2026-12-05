@@ -205,3 +205,7 @@ Around %@
 Last opened
 Search for a rowing club or lake
 The lake view could not load. Try again later.
+
+# Shown only while the app draws the lake's colours off the main thread (decision 0095); the website draws
+# them together with the tile, so it never waits for them
+Colours coming…
