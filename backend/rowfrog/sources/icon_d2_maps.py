@@ -230,7 +230,7 @@ def rain_rate(total: np.ndarray, before: np.ndarray | None, hours: int) -> np.nd
 MAP_POOL_FROM = 10
 
 
-# Processes that decode the steps: cores - 1 (decision 0099; the Pi's run script sets 4). MAP_WORKERS=1 decodes them here.
+# Processes that decode the steps: one per core, none on 2 cores or fewer (decision 0099). MAP_WORKERS=1 decodes them here.
 def _workers() -> int:
     import os
 
