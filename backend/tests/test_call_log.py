@@ -97,6 +97,11 @@ def test_every_open_meteo_request_gets_its_category():
     ("gkd", "https://www.gkd.bayern.de/en/meteo/air-temperature/isar/1/current-values/table", "air-temperature"),
     ("pegelonline", "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations/x/WT/measurements.json", "water-temperature"),
     ("pegelonline", "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations/x/W/measurements.json", "water-level"),
+    ("dwd", "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-12-06T12:00/s/PT003H00M.grib2", "icon-d2-ruc"),
+    ("dwd", "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/T_2M/r/2026-12-06T12:00/s/PT030H00M.grib2", "icon-d2"),
+    ("dwd", "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/T_2M/r/2026-12-06T12:00/s/PT060H00M.grib2", "icon-eu"),
+    ("dwd", "https://opendata.dwd.de/weather/nwp/v1/m/icon/p/T_2M/r/2026-12-06T12:00/s/PT150H00M.grib2", "icon-global"),
+    ("dwd", "https://opendata.dwd.de/weather/nwp/icon-d2/grib/12/t_2m/x.grib2.bz2", "weather-maps"),
     ("bafu", "https://api.existenz.ch/apiv1/hydro/latest", "water-stations"),
     ("meteoalarm", "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland", "warnings"),
     ("geosphere", "https://warnungen.zamg.at/wsapp/api/getWarningsForCoords", "warnings"),
@@ -240,13 +245,13 @@ def test_report_and_summary():
     app = {"club-forecast": 120, "lake-view": 30, "maps": 900, "backend": 60}
     text = call_costs.report(ROWS, date(2026, 11, 28), app)
     assert "## Calls by category, 2026-11-27" in text
-    assert "| open-meteo | lake-views | other | publish | 4,000.0 | 80 | 0 | 4,000 | 2,000.0 | cape |" in text
-    assert "| dwd | radar | used | publish | 0.0 | 960 | 2 (2 offline) |" in text
+    assert "| open-meteo | lake-views | other | publish | 4,000.0 | 80 | 0.0 | 0 | 4,000 | 2,000.0 | cape |" in text
+    assert "| dwd | radar | used | publish | 0.0 | 960 | 0.0 | 2 (2 offline) |" in text
     assert "12% for used clubs and lakes" in text
     assert "| maps | 900 |" in text
     body = call_costs.summary(ROWS, date(2026, 11, 28), NOW, app)
     assert body["day"] == "2026-11-27" and body["ok"] and body["app"] == app
-    assert body["services"][0] == {"key": "open-meteo", "calls": 4560.0, "requests": 120, "failed": 1}
+    assert body["services"][0] == {"key": "open-meteo", "calls": 4560.0, "requests": 120, "failed": 1, "bytes_in": 0}
     assert body["open_meteo"]["top"][0] == {"category": "lake-views", "calls": 4000.0, "share": 0.8772}
     assert body["open_meteo"]["used_share"] == 0.1228
     assert call_costs.summary(None, date(2026, 11, 28), NOW)["ok"] is False
@@ -349,3 +354,28 @@ def test_the_connection_state_for_the_info(tmp_path, monkeypatch):
     assert call_log.services_state(NOW) == "old"
     path.write_text(json.dumps({"state": "LAN!", "time": "2026-11-28T11:59:00Z"}))
     assert call_log.services_state(NOW) == "lan"
+
+
+def test_each_line_carries_its_bytes_without_a_status_file(net):
+    """The DWD model files on lines of their own, with what they brought (no sources-status.json set)."""
+    call_log.start("dwd-download")
+    with httpx.Client() as client:
+        client.get("https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-12-06T12:00/s/PT003H00M.grib2")
+        client.get("https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-12-06T12:00/s/PT004H00M.grib2")
+        client.get("https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/T_2M/r/2026-12-06T12:00/s/PT060H00M.grib2")
+    assert source_status.RECORDER is None
+    lines = by_key(call_log.finish(now=NOW))
+    ruc, eu = lines[("dwd", "icon-d2-ruc", "all")], lines[("dwd", "icon-eu", "all")]
+    assert ruc["requests"] == 2 and eu["requests"] == 1
+    # Each mock answer: headers plus the body "{}"; each request: its line and headers.
+    assert ruc["bytes_in"] == 2 * eu["bytes_in"] and eu["bytes_in"] > len(b"{}")
+    assert ruc["bytes_out"] > eu["bytes_out"] > 0
+
+
+def test_old_lines_without_bytes_still_add_up():
+    rows = [{"day": "2026-11-27", "job": "publish", "service": "dwd", "category": "radar", "part": "all",
+             "requests": 3, "failed": 0, "points": 0, "calls": 0.0},
+            {"day": "2026-11-27", "job": "publish", "service": "dwd", "category": "radar", "part": "all",
+             "requests": 2, "failed": 0, "points": 0, "calls": 0.0, "bytes_in": 5000, "bytes_out": 300}]
+    [line] = call_log.summary_lines(rows)
+    assert line["requests"] == 5 and line["bytes_in"] == 5000 and line["bytes_out"] == 300

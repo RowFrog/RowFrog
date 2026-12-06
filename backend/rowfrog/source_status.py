@@ -423,7 +423,10 @@ def flush() -> None:
 
 _HOOKED = False
 # Functions called with (source, request, response, error) for every counted request, also
-# when no status file is set; call_log.py adds one. Installed with hook_httpx().
+# when no status file is set; call_log.py adds one. Installed with hook_httpx(). A listener
+# may return a function that takes (received, sent) bytes: it then gets the request's bytes
+# (the request and the answer's headers at once, the body as it arrives), counted as for
+# bytes_in / bytes_out above.
 LISTENERS: list = []
 # Functions called with (source, request, response, error, start, end) (time.monotonic()
 # seconds; the end is when the answer's headers arrived); timing.py adds one.
@@ -455,27 +458,41 @@ def _hook_httpx() -> None:
         source = source_for(request.url.host)
         if source is None:
             return
+        counters = []  # each takes (received, sent) bytes of this request
         for listener in list(LISTENERS):  # call_log.py: the same request by category
             try:
-                listener(source, request, response, error)
+                counter = listener(source, request, response, error)
             except Exception as e:  # bookkeeping must never stop a job
                 print(f"  request listener: {e!r}", file=sys.stderr)
-        if RECORDER is None:
+                continue
+            if callable(counter):
+                counters.append(counter)
+        recorder = RECORDER
+        if recorder is not None:
+            name = f"{request.method} {request.url}"  # kept in memory only, never written
+            if error is not None:
+                recorder.note(source, False, reason_for_error(error), name)
+            elif status_failed(response.status_code):
+                recorder.note(source, False, reason_for_status(response.status_code), name)
+            else:
+                recorder.note(source, True, request=name)
+            counters.append(lambda received=None, sent=None: recorder.add_bytes(source, received, sent))
+        if not counters:
             return
-        name = f"{request.method} {request.url}"  # kept in memory only, never written
-        if error is not None:
-            RECORDER.note(source, False, reason_for_error(error), name)
-        elif status_failed(response.status_code):
-            RECORDER.note(source, False, reason_for_status(response.status_code), name)
-        else:
-            RECORDER.note(source, True, request=name)
-        RECORDER.add_bytes(source, None if response is None else _head_bytes(response), _request_bytes(request))
+
+        def count(received=None, sent=None):
+            for counter in counters:
+                try:
+                    counter(received, sent)
+                except Exception as e:  # bookkeeping must never stop a job
+                    print(f"  byte counter: {e!r}", file=sys.stderr)
+
+        count(None if response is None else _head_bytes(response), _request_bytes(request))
         if response is not None:
             try:
-                RECORDER.add_bytes(source, len(response.content))  # already read (mock answers)
+                count(len(response.content))  # already read (mock answers)
             except httpx.ResponseNotRead:
-                recorder = RECORDER
-                response.stream = counted_stream(response.stream, lambda n: recorder.add_bytes(source, n))
+                response.stream = counted_stream(response.stream, count)
 
     def timed(request, response, error, start):
         end = time.monotonic()
