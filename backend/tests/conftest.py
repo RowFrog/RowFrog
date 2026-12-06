@@ -1,3 +1,38 @@
+"""Shared test setup.
+
+The tests judge the code, not the machine they run on: a Pi or Mac that sets run settings (for
+example GKD_AT_ONCE=2 for a trial, or the usage counter's address) in its environment gets the
+same result as GitHub CI, where none are set. MACHINE_SETTINGS are removed here, at import, so
+module constants read at import time (usage.BASE_URL, publish_static.STATE_PACK) see the defaults
+too. Tests that need a setting set it with monkeypatch. test_machine_settings.py fails when the
+code reads a new environment variable that is in neither list.
+"""
+
+import os
+
+# Run settings, folders, keys and trial switches the publisher, the Pi jobs and the scripts read.
+MACHINE_SETTINGS = (
+    "ACCEPT_AT", "CALL_LOG_ARCHIVE", "CALL_LOG_DIR",
+    "CDSE_CLIENT_ID", "CDSE_CLIENT_SECRET", "CDSE_PASSWORD", "CDSE_USERNAME",
+    "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID",
+    "CLUB_INPUTS_AT_ONCE", "CLUB_WORKERS", "GKD_AT_ONCE", "LAKE_VIEW_WORKERS", "MAP_WORKERS",
+    "PUBLISHED_DIR", "PUBLISH_CLUBS_DONE", "PUBLISH_UPLOAD", "PUBLISH_UPLOAD_EVERY",
+    "RADAR_SOURCE", "ROWFROG_BUILD", "ROWFROG_COMMIT", "ROWFROG_ICE_MASK",
+    "RW_APP_DIR", "RW_CONNECTION_STATE", "RW_DWD_DECODE_THREADS", "RW_DWD_LADDER",
+    "RW_DWD_LADDER_BUDGET_S", "RW_DWD_STORE", "RW_DWD_STORE_DIR", "RW_DWD_VISIBILITY",
+    "RW_FROZEN_NOW", "RW_HELPERS", "RW_OPEN_METEO_TAPE", "RW_OPEN_METEO_TAPE_MODE",
+    "RW_SAMPLE_FROST_CLUBS", "RW_SAMPLE_LAKE_WIND", "RW_SAMPLE_SATELLITE_WATER",
+    "RW_SAMPLE_WARNING_CLUBS", "RW_SLEET", "RW_SLEET_MAX_C", "RW_SLEET_MIN_C", "RW_TIMING",
+    "RW_TRANSPORT", "RW_USAGE_KEY", "RW_USAGE_URL", "SERVICES_STATE", "SHARD",
+    "SOURCES_STATUS", "STATE_PACK", "TIMING_DIR", "WATER_LOG_ARCHIVE",
+)
+# Read by the code but left alone: CI step outputs, a library default, the uv path for the
+# versions check, and the opt-in folder of real files for test_schema.
+KEPT_SETTINGS = ("GDAL_DISABLE_READDIR_ON_OPEN", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "RW_SCHEMA_FILES", "UV")
+
+for _name in MACHINE_SETTINGS:
+    os.environ.pop(_name, None)
+
 from datetime import datetime, timezone
 
 import pytest
