@@ -135,7 +135,8 @@ struct SatellitePicture: Decodable, Hashable {
         var id: String { rawValue }
     }
 
-    fileprivate static let parser: DateFormatter = {
+    /// "yyyy-MM-dd" days; the card and full screen (other files) read them too.
+    static let parser: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
