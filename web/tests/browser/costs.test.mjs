@@ -41,7 +41,7 @@ before(async () => {
     { key: "copernicus", name: "Copernicus", period: "month", used: 20, limit: 1000, share: 0.02, level: "ok" },
   ], notes: [{ level: "warn", text: "Open-Meteo at 76 % of its daily limit" }] });
   env.DB.db.exec(`
-    INSERT INTO calls VALUES ('${day(0)}', 'publish', 'open-meteo', 'club-48h', 'used', 40, 1, 0, 400, 5600, 'wind_speed_10m'),
+    INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables) VALUES ('${day(0)}', 'publish', 'open-meteo', 'club-48h', 'used', 40, 1, 0, 400, 5600, 'wind_speed_10m'),
                              ('${day(0)}', 'publish', 'open-meteo', 'lake-48h', 'other', 10, 0, 0, 100, 2000, 'wind_speed_10m'),
                              ('${day(1)}', 'publish', 'open-meteo', 'club-48h', 'used', 38, 0, 0, 380, 5300, 'wind_speed_10m'),
                              ('${day(1)}', 'warnings', 'dwd', 'warnings', 'all', 48, 2, 1, 0, 0, ''),

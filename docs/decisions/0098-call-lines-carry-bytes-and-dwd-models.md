@@ -26,4 +26,4 @@ The owner wants each job's network, CPU, memory and disk use split where it help
 ## Open
 
 - The full copy after the run (`run-publish.sh` in the Pi's script folder: `rclone sync`, its list and head requests) stays one `r2` entry in `sources-status.json`; splitting it needs rclone's own statistics.
-- The usage counter (Worker, D1 `calls` and `call_months`) stores and shows the bytes only after a schema change and a Worker deploy, in a separate PR. Until then the bytes are kept in the Pi's call-log day files only; the Worker ignores the extra fields.
+- The usage counter (Worker, D1 `calls` and `call_months`) stores the bytes and the Costs page shows them ("MB in", "MB out") after the second PR: D1 migration `cloudflare/usage/migrations/0098-call-bytes.sql` first, then the Worker deploy (owner's written OK). Until then the bytes are kept in the Pi's call-log day files only; the old Worker ignores the extra fields.

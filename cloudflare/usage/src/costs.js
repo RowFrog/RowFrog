@@ -177,17 +177,17 @@ async function costsData(env, url) {
   const lineFrom = from > firstDetail ? from : firstDetail;
   const lineQuery = grain === "day"
     ? env.DB.prepare(
-      "SELECT day, job, service, category, part, requests, failed, offline, points, calls, variables FROM calls WHERE day >= ? AND day <= ? ORDER BY day"
+      "SELECT day, job, service, category, part, requests, failed, offline, points, calls, variables, bytes_in, bytes_out FROM calls WHERE day >= ? AND day <= ? ORDER BY day"
     ).bind(lineFrom, to)
     : env.DB.prepare(
       "SELECT substr(day, 1, 7) AS day, job, service, category, part, SUM(requests) AS requests, SUM(failed) AS failed, SUM(offline) AS offline, " +
-        "MAX(points) AS points, SUM(calls) AS calls, MAX(variables) AS variables FROM calls WHERE day >= ? AND day <= ? GROUP BY substr(day, 1, 7), job, service, category, part ORDER BY 1"
+        "MAX(points) AS points, SUM(calls) AS calls, MAX(variables) AS variables, SUM(bytes_in) AS bytes_in, SUM(bytes_out) AS bytes_out FROM calls WHERE day >= ? AND day <= ? GROUP BY substr(day, 1, 7), job, service, category, part ORDER BY 1"
     ).bind(lineFrom, to);
   const [lines, months, budget, reports, latest, runs] = await Promise.all([
     lineQuery.all(),
     // Monthly totals for the months in the period whose day lines are already deleted.
     env.DB.prepare(
-      "SELECT month AS day, job, service, category, part, requests, failed, offline, points, calls, '' AS variables FROM call_months WHERE month >= ? AND month <= ? AND month <= ? ORDER BY month"
+      "SELECT month AS day, job, service, category, part, requests, failed, offline, points, calls, '' AS variables, bytes_in, bytes_out FROM call_months WHERE month >= ? AND month <= ? AND month <= ? ORDER BY month"
     ).bind(from.slice(0, 7), to.slice(0, 7), cut).all(),
     env.DB.prepare("SELECT day, service, job, calls FROM budget WHERE day >= ? AND day <= ? ORDER BY day").bind(from, to).all(),
     env.DB.prepare("SELECT day, kind, time, summary FROM reports WHERE day >= ? AND day <= ? ORDER BY day").bind(from, shift(to, 1)).all(),

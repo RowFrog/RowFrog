@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS calls (
   points INTEGER NOT NULL,
   calls REAL NOT NULL,
   variables TEXT NOT NULL,   -- comma-separated, the last run's
+  bytes_in INTEGER NOT NULL DEFAULT 0,   -- received, as it crossed the network (decision 0098)
+  bytes_out INTEGER NOT NULL DEFAULT 0,  -- sent (R2 uploads: the files' bytes)
   PRIMARY KEY (day, job, service, category, part)
 );
 
@@ -85,6 +87,8 @@ CREATE TABLE IF NOT EXISTS call_months (
   points INTEGER NOT NULL,
   calls REAL NOT NULL,
   days INTEGER NOT NULL,     -- days with lines
+  bytes_in INTEGER NOT NULL DEFAULT 0,   -- summed (decision 0098)
+  bytes_out INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (month, job, service, category, part)
 );
 

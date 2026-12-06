@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  PAGE, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, measuredAs, monthPace, periodRange, placeRows, placeTotals, sumLines,
+  PAGE, appKind, busiestHour, compareRange, dailyValues, filterLines, groups, kindOf, limitBlock, mdTable, measuredAs, monthPace, periodRange, placeRows, placeTotals, mb, sumLines,
 } from "../usage/src/costs-page.js";
 
 test("the page's script parses", () => {
@@ -49,7 +49,7 @@ test("filters and kinds", () => {
 
 test("lines over days are added up; points the most on one day", () => {
   const rows = sumLines([L({ calls: 10, points: 5, variables: "a" }), L({ day: "2026-11-29", calls: 15, points: 8, failed: 1, variables: "b" })]);
-  assert.deepEqual(rows, [{ service: "open-meteo", category: "club-48h", part: "used", job: "publish", calls: 25, requests: 2, failed: 1, offline: 0, points: 8, variables: "a,b" }]);
+  assert.deepEqual(rows, [{ service: "open-meteo", category: "club-48h", part: "used", job: "publish", calls: 25, requests: 2, failed: 1, offline: 0, points: 8, bytes_in: 0, bytes_out: 0, variables: "a,b" }]);
 });
 
 test("Open-Meteo calls by group", () => {
@@ -113,4 +113,14 @@ test("clubs and lakes: search, kind and use, most calls first with their share",
   assert.deepEqual(placeRows(places, { use: "unused" }).map((p) => p.id), ["starnberger-see", "frankfurter-rg-germania"]);
   assert.deepEqual(placeRows(places, { q: "RG germ" }).map((p) => p.id), ["frankfurter-rg-germania"]);
   assert.deepEqual(placeTotals(placeRows(places)), { calls: 100, used: 30, unused: 70, nUsed: 1, nUnused: 2 });
+});
+
+test("bytes are added up per line and shown in MB; the monitor page by its address", () => {
+  const rows = sumLines([L({ bytes_in: 1500000, bytes_out: 200 }), L({ day: "2026-11-29", bytes_in: 2500000 })]);
+  assert.equal(rows[0].bytes_in, 4000000);
+  assert.equal(rows[0].bytes_out, 200);
+  assert.equal(mb(rows[0].bytes_in), "4.0");
+  assert.equal(mb(0), "–");
+  assert.equal(appKind({ service: "monitor", category: "page" }), "monitor.rowfrog.com");
+  assert.equal(appKind({ service: "rowfrog-api", category: "maps" }), "maps");
 });

@@ -54,6 +54,10 @@ jobs:
           fi
           sed -i "s/DATABASE_ID/$id/" wrangler.toml
           $WRANGLER d1 execute rowfrog-usage --remote --file schema.sql
+          # Columns added after a table was made (CREATE TABLE IF NOT EXISTS skips them): once each.
+          if ! $WRANGLER d1 execute rowfrog-usage --remote --command "SELECT bytes_in FROM calls LIMIT 0" >/dev/null 2>&1; then
+            $WRANGLER d1 execute rowfrog-usage --remote --file migrations/0098-call-bytes.sql
+          fi
       - name: Deploy the Worker
         run: $WRANGLER deploy
       - name: Set the key
