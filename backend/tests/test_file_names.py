@@ -99,10 +99,11 @@ def test_the_model_check_store(tmp_path):
     make(tmp_path / "measured" / "gkd" / "water-16005701.csv")
     make(tmp_path / "measured" / "gkd" / "wind_200057.csv")
     make(tmp_path / "forecasts" / "2026" / "12" / "06-04-app.csv.gz")
+    make(tmp_path / "forecasts" / "2026" / "12" / "06-04.csv.gz")
     file_names.migrate_store(tmp_path, NOW)
     assert (tmp_path / "summary_history.jsonl").is_file() and (tmp_path / "summary-history.jsonl").is_symlink()
     assert sorted(p.name for p in (tmp_path / "measured" / "gkd").iterdir()) == ["water_16005701.csv", "wind_200057.csv"]
-    assert (tmp_path / "forecasts" / "2026" / "12" / "06-04-app.csv.gz").exists()
+    assert sorted(p.name for p in (tmp_path / "forecasts" / "2026" / "12").iterdir()) == ["06-04.csv.gz", "06-04_app.csv.gz"]
 
 
 def test_a_missing_folder_is_left_alone(tmp_path):

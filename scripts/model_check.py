@@ -14,7 +14,7 @@ so a first score exists without waiting weeks. See backend/rowfrog/model_check.p
 
 --app-dir (or RW_APP_DIR) is the publisher's output folder (the Pi's ~/site/v1):
 the forecasts the app shows there are stored as model "app"
-(forecasts/YYYY/MM/DD-HH-app.csv.gz). Every run also adds the GKD readings the
+(forecasts/YYYY/MM/DD-HH_app.csv.gz). Every run also adds the GKD readings the
 points name (Ammersee buoy, lake water) to DATA_DIR/measured/gkd/, because GKD
 shows only the last days. See backend/rowfrog/app_check.py. --gkd skip leaves
 that out, --gkd only does nothing else (no forecasts, no report): on the Pi a
@@ -94,7 +94,7 @@ def main() -> None:
             rows, log = app_check.app_rows(args.app_dir, points)
             print("\n".join("  " + l for l in log))
             if rows:
-                mc.write_rows(args.data_dir / "forecasts" / f"{now:%Y/%m/%d-%H}-app.csv.gz", rows)
+                mc.write_rows(args.data_dir / "forecasts" / f"{now:%Y/%m/%d-%H}_app.csv.gz", rows)
         if args.gkd == "run":
             print("\n".join("  " + l for l in app_check.log_gkd(client, args.data_dir, points)))
         stored = mc.read_rows(args.data_dir)

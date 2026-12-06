@@ -7,7 +7,7 @@
 ## Decision
 
 - Every file and folder RowFrog writes on the Pi is lower case with "_" between words; monthly files are `<kind>_YYYY-MM.csv`; time series start with `date, utc_offset`.
-- New names: `sources_status.json`; `call_log/` with `places_YYYY-MM-DD.json` and month packs `archive/<year>/call_log_YYYY-MM.jsonl.gz` (day files stay `YYYY-MM-DD.jsonl`); `water_log/` with `satellite_water_YYYY-MM.csv`, `station_water_YYYY-MM.csv` (off-Pi copy: `archive/water_log/` in the bucket); `lake_grids/`; `dwd_ladder/compare_YYYY-MM.jsonl`; `copernicus_deferred.json`; `timing/publish_YYYY-MM.csv` (was `timing_YYYY-MM.csv`) and `<job>_YYYY-MM.csv` with "_" in the job's name (`model_check_`, `gkd_log_`, `budget_check_`), `items_<job>_<UTC>.csv`, `trace_<job>_<UTC>.tsv`; the model check's `summary_history.jsonl` and `measured/gkd/<kind>_<station>.csv`.
+- New names: `sources_status.json`; `call_log/` with `places_YYYY-MM-DD.json` and month packs `archive/<year>/call_log_YYYY-MM.jsonl.gz` (day files stay `YYYY-MM-DD.jsonl`); `water_log/` with `satellite_water_YYYY-MM.csv`, `station_water_YYYY-MM.csv` (off-Pi copy: `archive/water_log/` in the bucket); `lake_grids/`; `dwd_ladder/compare_YYYY-MM.jsonl`; `copernicus_deferred.json`; `timing/publish_YYYY-MM.csv` (was `timing_YYYY-MM.csv`) and `<job>_YYYY-MM.csv` with "_" in the job's name (`model_check_`, `gkd_log_`, `budget_check_`), `items_<job>_<UTC>.csv`, `trace_<job>_<UTC>.tsv`; the model check's `summary_history.jsonl`, `measured/gkd/<kind>_<station>.csv` and `forecasts/YYYY/MM/DD-HH_app.csv.gz` (owner, 6 Dec 2026 20:25 CET: "Do the _app as well to be consistent").
 - The first job run after the update moves what is there under an old name, old months included, and rewrites `Date, UTC_Offset` to `date, utc_offset` in every timing file (`file_names.migrate_state`, called by `source_status.start`; `migrate_store` by the model check). It runs under a lock, does only what is still to do, and never stops a job.
 - Where something outside RowFrog may still read the old name (the Pi's connection monitor and script folder: `sources-status.json`, `call-log/`, `water-log/`, `dwd-ladder/`, `summary-history.jsonl`), a link with the old name stays 30 days, then the first job run after that removes it. While `SOURCES_STATUS` still names the old file, that file stays where it is; it moves once the Pi's script folder names the new one.
 - Values inside the files (job names such as `model-check` in a column or a call line) do not change: only file and column names do.
@@ -20,7 +20,6 @@ One naming style for all of the Pi's data (shared plan, pick N2 B) keeps files r
 
 - Leaving older months under the old names: the owner wants one clean setup.
 - A script to run by hand: the move needs no decision at run time, and the first run after the update is the moment nothing else writes those files.
-- Renaming the model check's forecast store (`forecasts/YYYY/MM/DD-HH.csv.gz`, `DD-HH-app.csv.gz`): a date tree of thousands of hourly files, already lower case; only the `-app` ending differs. Open to the owner.
 
 ## Open
 
