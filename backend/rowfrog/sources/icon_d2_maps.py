@@ -224,14 +224,22 @@ def rain_rate(total: np.ndarray, before: np.ndarray | None, hours: int) -> np.nd
     return np.maximum(total - before, 0) / hours
 
 
-# Processes that decode the steps: the Raspberry Pi's 4 cores. MAP_WORKERS=1 decodes them here.
+# The fewest steps for which the steps are decoded in helper processes. Below it one process is
+# faster (Pi run study 5, 6 Dec 2026, 8 cores: 5 steps 5.8 s alone vs 7.6 s with 4 helpers;
+# 10 steps 11.4 s alone vs 7.9 s with 7; decision 0099).
+MAP_POOL_FROM = 10
+
+
+# Processes that decode the steps: one per core, none on 2 cores or fewer (decision 0099). MAP_WORKERS=1 decodes them here.
 def _workers() -> int:
     import os
+
+    from .. import cores
 
     try:
         return max(1, int(os.environ["MAP_WORKERS"]))
     except (KeyError, ValueError):
-        return min(4, os.cpu_count() or 1)
+        return cores.helpers()
 
 
 def _step_cuts(job: tuple[dict[str, bytes], dict[str, np.ndarray]]) -> dict[str, dict[str, np.ndarray]]:
@@ -258,7 +266,7 @@ def _cuts_of_steps(jobs: list, steps: list[int] | None = None) -> list:
     workers = _workers()
     timed = functools.partial(timing.timed, _step_cuts)
     results = None
-    if workers > 1 and len(jobs) > 1:
+    if workers > 1 and len(jobs) >= MAP_POOL_FROM:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
 

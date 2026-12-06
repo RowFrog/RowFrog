@@ -490,3 +490,64 @@ def test_dwd_gives_up_after_three_tries(monkeypatch):
     except httpx.ConnectError:
         pass
     assert len(tries) == 3
+
+
+def _club_at(lon, lat):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(launch_point=SimpleNamespace(lon=lon, lat=lat))
+
+
+def test_kept_lake_areas_are_not_asked_again_and_serve_when_dwd_fails(monkeypatch):
+    # Decision 0090: the areas are kept in the state for a day; DWD's failure keeps the older copy.
+    _reset()
+    areas = dwd_warnings.parse_lake_areas(AREAS)
+    asked = []
+
+    async def fetch(client):
+        asked.append(1)
+        raise httpx.ConnectError("DWD down")
+
+    monkeypatch.setattr(dwd_warnings, "fetch_lake_areas", fetch)
+    club = _club_at(*areas[0].rings[0][0])
+    api.kept_lake_areas(areas, 3600)
+    got = asyncio.run(api._lake_area(None, club))
+    assert got == areas[0] and asked == []
+    age, kept = api.lake_areas_now()
+    assert kept == areas and 3600 <= age < 3700
+    # A day later they are asked for again; DWD fails, so the old copy serves.
+    api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 1)
+    assert asyncio.run(api._lake_area(None, club)) == areas[0]
+    assert asked == [1]
+    _reset()
+
+
+def test_the_lake_areas_note_says_unchanged_changed_or_failed(monkeypatch):
+    # Run log line "lake warning areas: …": a fingerprint of the re-fetched areas against the kept ones.
+    _reset()
+    areas = dwd_warnings.parse_lake_areas(AREAS)
+    answers = [areas, areas[:-1], httpx.ConnectError("DWD down")]
+
+    async def fetch(client):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(dwd_warnings, "fetch_lake_areas", fetch)
+    club = _club_at(*areas[0].rings[0][0])
+    api.lake_areas_note = None
+    api.kept_lake_areas(areas, 3600)
+    asyncio.run(api._lake_area(None, club))
+    assert api.lake_areas_note is None  # the kept copy served, nothing was asked
+    api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 1)
+    asyncio.run(api._lake_area(None, club))
+    assert api.lake_areas_note == f"re-fetched, {len(areas)} unchanged"
+    api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 1)
+    asyncio.run(api._lake_area(None, club))
+    assert api.lake_areas_note == f"re-fetched, changed ({len(areas) - 1} areas, were {len(areas)})"
+    api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 7200)
+    asyncio.run(api._lake_area(None, club))
+    assert api.lake_areas_note.startswith("DWD failed, kept copy 26 h old used (ConnectError(")
+    api.lake_areas_note = None
+    _reset()

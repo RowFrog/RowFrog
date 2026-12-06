@@ -110,6 +110,7 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 87 | 2026-12-03 | [Visibility comes from DWD's own ICON-D2 and ICON-EU files](0087-visibility-from-dwd.md) |
 | 88 | 2026-12-03 | [The app runs on Python 3.15.2](0088-app-python-3-15-2.md) |
 | 89 | 2026-12-03 | [DWD's new folders: visibility from ICON-D2-RUC, maps from the native grid](0089-visibility-from-icon-d2-ruc.md) |
+| 90 | 2026-11-30 | [Radar from DWD's open-data file; lake warning areas and ice masks kept between runs](0090-radar-file-kept-areas-and-ice-masks.md) |
 | 91 | 2026-12-03 | [A coverage floor per part fails CI when coverage drops](0091-coverage-floor.md) |
 | 92 | 2026-12-04 | [A new logic file comes with its tests](0092-new-file-needs-a-test.md) |
 | 93 | 2026-12-04 | [Skip on every tour page; the club pages wait until the tour ends](0093-tour-skip-and-pages-after-tour.md) |
@@ -118,3 +119,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 96 | 2026-12-05 | [Trial: club forecasts from DWD's own model runs, one model after the other](0096-dwd-ladder-trial.md) |
 | 97 | 2026-12-05 | [Start-up and return timings go into the diagnosis log](0097-start-up-timings-in-the-diagnosis-log.md) |
 | 98 | 2026-12-06 | [Call lines carry their bytes; DWD model files by model; R2 uploads by kind](0098-call-lines-carry-bytes-and-dwd-models.md) |
+| 99 | 2026-12-06 | [Helper and thread counts follow the machine's cores](0099-helper-counts-follow-the-cores.md) |

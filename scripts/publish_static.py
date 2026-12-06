@@ -72,7 +72,7 @@ import httpx
 from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, file_schema, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, cores, file_schema, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -360,6 +360,8 @@ class State:
         # Per published file, a print of what it says apart from its build time, and its size and
         # modification time once written (FILE_PRINTS), so the next run need not read it back.
         self.file_prints: dict[str, tuple[str, int, int]] = {}
+        # DWD's lake warning areas (fixed shapes) and when they were loaded, so not every run asks for them.
+        self.lake_areas: tuple[datetime | None, list] = (None, [])
         if path and path.exists():
             try:
                 started = time.perf_counter()
@@ -380,6 +382,7 @@ class State:
                 self.club_runs = saved.get("club_runs", {})
                 self.club_inputs = saved.get("club_inputs", {})
                 self.file_prints = saved.get("file_prints", {})
+                self.lake_areas = saved.get("lake_areas", (None, []))
                 api.prepared.last_water.update(saved.get("water", {}))
                 api.prepared.last_levels.update(saved.get("levels", {}))
                 api.prepared.last_warnings.update(saved.get("warnings", {}))
@@ -437,6 +440,7 @@ class State:
             "model_runs": self.model_runs,
             "club_inputs": self.club_inputs,
             "file_prints": self.file_prints,
+            "lake_areas": self.lake_areas,
             "rain_at_hour_start": True,  # decision 0043
         }
         if with_weather or "weather" not in self._written or not self.weather_path().exists():
@@ -980,6 +984,30 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
     return ready
 
 
+def ice_kept_path(state: State) -> Path | None:
+    """The ice map's kept masks and read files live in their own file next to the state, written only
+    when a look changed them (twice a day at most), so the state written every run stays small."""
+    return state.path.with_name(f"{state.path.stem}-ice{state.path.suffix}") if state.path else None
+
+
+def load_ice_kept(state: State) -> lake_ice_satellite.Kept:
+    path = ice_kept_path(state)
+    try:
+        if path and path.exists():
+            kept = _unpack(path.read_bytes())
+            if isinstance(kept, lake_ice_satellite.Kept):
+                return kept
+    except Exception as e:  # a broken file only means working the masks out again
+        print(f"  ice map: kept masks not readable, starting afresh: {e!r}")
+    return lake_ice_satellite.Kept()
+
+
+def save_ice_kept(state: State, kept: lake_ice_satellite.Kept) -> None:
+    if path := ice_kept_path(state):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_whole(path, _pack(pickle.dumps(kept, protocol=5)))
+
+
 def satellite_ice(state: State, lake_ids: list[str], now: datetime) -> None:
     """Looks at the satellite ice map twice a day in the ice season and hands the passes to the API."""
     today = now.astimezone(LOCAL).date()
@@ -995,7 +1023,13 @@ def satellite_ice(state: State, lake_ids: list[str], now: datetime) -> None:
             rings = outlines.load(lake_id) if lake and lake.kind == "lake" else None
             if rings:
                 shores[lake_id] = rings[0]
-        passes = lake_ice_satellite.fetch(shores, today)
+        kept = load_ice_kept(state)
+        before = pickle.dumps(kept, protocol=5)
+        passes = lake_ice_satellite.fetch(shores, today, kept)
+        if pickle.dumps(kept, protocol=5) != before:
+            save_ice_kept(state, kept)
+        if line := lake_ice_satellite.look_line():
+            print(" ", line)
         state.ice_map = (now, passes)
         for lake_id, found in sorted(passes.items()):
             last = found[-1]
@@ -1824,13 +1858,14 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
 
 
 def lake_view_workers() -> int:
-    """Processes for the lake views: they are pure calculation (about 4 s each on
-    the Raspberry Pi 4, Nov 2026), so they run on all cores. LAKE_VIEW_WORKERS=1
-    builds them one after another in this process, as before."""
+    """Processes for the lake views and club builds: they are pure calculation (about 4 s each on
+    the Raspberry Pi 4, Nov 2026). Default one per core, none on 2 cores or
+    fewer (decision 0099). LAKE_VIEW_WORKERS=1 builds them one after another in this
+    process, as before."""
     try:
         return max(1, int(os.environ["LAKE_VIEW_WORKERS"]))
     except (KeyError, ValueError):
-        return min(4, os.cpu_count() or 1)
+        return cores.helpers()
 
 
 def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
@@ -1912,11 +1947,13 @@ def inputs_line() -> str:
             f"{' (changed: ' + changed + ')' if changed else ''}")
 
 
-# The fewest clubs for which club_forecasts starts worker processes.
-CLUB_POOL_FROM = 30
+# The fewest clubs for which club_forecasts starts worker processes. Below it the main thread is
+# as fast or faster on 2, 4 and 8 cores (Pi run study 5, 6 Dec 2026: 10 clubs 49 s alone vs 53-59 s
+# with 2 helpers; at 40 clubs all within 6 %; decision 0099).
+CLUB_POOL_FROM = 40
 # Clubs whose inputs load side by side. Most of their time is waiting for answers (PEGELONLINE,
 # GeoSphere, BAFU, DWD); on the simulated Pi with the 29 Nov 17:00 run's answer times, 4 cut that
-# wait from 47 to 26 s and 8 only to 21 s (decision 0080). GKD still gets one request at a time.
+# wait from 47 to 26 s and 8 only to 21 s (decision 0080). GKD still gets one request at a time (GKD_AT_ONCE in sources/gkd.py).
 CLUB_INPUTS_AT_ONCE = 4
 
 
@@ -2164,6 +2201,9 @@ def main() -> int:
     timing.start("publish", args.state.parent / "timing" if args.state else None)
     with timing.step("start-up"):
         state = State(args.state)
+        loaded, areas = state.lake_areas
+        if loaded and areas:
+            api.kept_lake_areas(areas, (now - loaded).total_seconds())
     global FILE_PRINTS, FILE_PRINTS_ROOT, SCHEMA_CHECK
     FILE_PRINTS, FILE_PRINTS_ROOT = state.file_prints, args.out
     SCHEMA_CHECK = file_schema.Checker(file_schema.load())
@@ -2337,6 +2377,10 @@ def publish(args, now: datetime, state: "State") -> int:
     with timing.step("water logs and state save"):
         log_station_water(state, now)
         station_lake_water(state, now)
+        if (areas := api.lake_areas_now()) is not None:
+            state.lake_areas = (now - timedelta(seconds=areas[0]), areas[1])
+        if api.lake_areas_note:  # quiet when the kept copy served: nothing was asked
+            print(f"  lake warning areas: {api.lake_areas_note}")
         state.save()
 
     with timing.step("weather maps"):

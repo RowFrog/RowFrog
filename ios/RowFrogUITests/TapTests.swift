@@ -173,8 +173,7 @@ final class TapTests: XCTestCase {
         // Typing in the search after the turns: this crashed the paged TabView on the iPad (20 Nov 2026).
         XCUIDevice.shared.orientation = .landscapeLeft
         XCUIDevice.shared.orientation = .portrait
-        search.tap()
-        search.typeText(" ")
+        type(" ", into: search, in: app)
         XCTAssertTrue(next.waitForExistence(timeout: 10), "The tour went away after typing in the search; the app shows:\n\(app.debugDescription)")
         XCTAssertEqual(app.state, .runningForeground, "The app quit after typing in the search following a turn")
     }
@@ -255,7 +254,20 @@ final class TapTests: XCTestCase {
         XCTAssertTrue(
             app.keyboards.firstMatch.waitForExistence(timeout: 10),
             "No keyboard after tapping \(field.identifier); the app shows:\n\(app.debugDescription)")
+        // A keyboard on screen is not enough: right after the iPhone turns, the
+        // tap can land before the field takes the keyboard, and typeText then
+        // fails with "Neither element nor any descendant has keyboard focus"
+        // (main, 6 Dec 2026). Wait for the field's own focus, tapping again once.
+        if !hasFocus(field, within: 5) {
+            field.tap()
+        }
+        XCTAssertTrue(hasFocus(field, within: 10), "\(field.identifier) has no keyboard focus; the app shows:\n\(app.debugDescription)")
         field.typeText(text)
+    }
+
+    private func hasFocus(_ field: XCUIElement, within seconds: TimeInterval) -> Bool {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: seconds) == .completed
     }
 
     /// The tour asks for the location on the home base page; the answer does
