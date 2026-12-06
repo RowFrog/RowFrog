@@ -5,17 +5,14 @@ Python thread held to one Raspberry Pi core. With 4 and 8 cores, as many helper 
 cores was within 4 % of the fastest all-clubs run (4 cores: 181 / 216 s, old setup / ladder;
 8 cores: 159 / 204 s against the best 154 / 196 s). With 2 cores, helpers did not pay: none was
 as fast as 2 for all clubs and faster for 100 clubs (115 vs 130 s) and maps (33 steps 35.5 vs
-59.9 s). More helpers than cores was always slower. Decoding DWD files gained up to 2 threads on 2 cores and up to 4 threads
-from 4 cores up; 8 threads on 8 cores were 1 % faster than 4 for 14 MB more memory.
+59.9 s). More helpers than cores was always slower. Decoding DWD files on one thread per core was as fast as any other
+count on every machine (2 cores: 289 s with 2 threads, 361 s with 1; 8 cores: 221 s with 8,
+223 s with 4, 348 s with 1), so decoding uses all cores, 2-core machines included.
 """
 
 from __future__ import annotations
 
 import os
-
-# Decoding threads stop paying off here (study 5, 8 cores: 4 threads 223 s, 8 threads 221 s).
-DECODE_THREADS_AT_MOST = 4
-
 
 def usable() -> int:
     """Cores this process may use (respects CPU affinity), at least 1."""
@@ -34,5 +31,5 @@ def helpers() -> int:
 
 
 def decode_threads() -> int:
-    """Threads that decode DWD files at once."""
-    return max(1, min(usable(), DECODE_THREADS_AT_MOST))
+    """Threads that decode DWD files at once: one per core."""
+    return usable()
