@@ -397,6 +397,20 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertNotEqual(wide.frameKey, try picture("11.50000, 48.23500, 11.53000, 48.25000", 220).frameKey)
     }
 
+    func testPictureAddressDayCarriesTheContentMark() throws {
+        // 7 Dec 2026: a pass drawn again for the same day must get a new address, or the
+        // kept copy (with a grey strip) shows beside a caption and "i" that don't fit it.
+        let json = """
+            {"bbox": [9.98, 53.55, 10.02, 53.58], "width": 747, "height": 955,
+             "latest": {"date": "2026-12-04", "lakeCloud": 1.0, "image": "satellite-latest.jpg", "v": "5db62267"},
+             "clearest": {"date": "2026-11-24", "lakeCloud": 0.0, "image": "satellite-clearest.jpg"}}
+            """
+        let picture = try APIClient.decoder.decode(SatellitePicture.self, from: Data(json.utf8))
+        XCTAssertEqual(picture.latest?.addressDay, "2026-12-04-5db62267")
+        // Without a mark (files from before it), the day alone, as before.
+        XCTAssertEqual(picture.clearest?.addressDay, "2026-11-24")
+    }
+
     func testDecodesSharpTilesAndPlacesThem() throws {
         let json = """
             {"bbox": [9.0, 47.4, 9.8, 47.8], "width": 1280, "height": 716,

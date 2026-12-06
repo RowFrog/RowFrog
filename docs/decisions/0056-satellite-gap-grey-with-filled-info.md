@@ -2,7 +2,7 @@
 
 - Date: 2026-11-21
 - Status: decided (owner, thread "Fix black wedge in satellite image", 21 Nov 2026: option A "grey area" 19:29 CET (18:29 UTC), placement option 2 "filled i" 19:34 CET (18:34 UTC); mock-ups https://claude.ai/artifact/WwsCnqSqnh4T9gXaVxDyTb and https://claude.ai/artifact/LaTMP9ynSWwBY9GCEgMhYD)
-- Where: `backend/rowfrog/sources/sentinel2.py` (`PICTURE_SCRIPT`, `picture_from_png`), `scripts/publish_static.py` (`_picture_meta`: `gap`), `ios/RowFrog/SatellitePicture.swift` (`Shot.gap`, `SatelliteCaption`), `web/public/app/satellite.js` (`caption`, `wireControls`).
+- Where: `backend/rowfrog/sources/sentinel2.py` (`PICTURE_SCRIPT`, `picture_from_png`), `scripts/publish_static.py` (`_picture_meta`: `gap`), `ios/RowFrog/SatellitePicture.swift` (`Shot.gap` in SatellitePictureStore.swift, `SatelliteCaption`), `web/public/app/satellite.js` (`caption`, `wireControls`).
 
 ## Why
 

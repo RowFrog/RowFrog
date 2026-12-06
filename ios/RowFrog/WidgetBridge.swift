@@ -117,7 +117,7 @@ enum WidgetBridge {
                 let store = SatellitePictureStore.shared
                 await store.load(lake)
                 guard let picture = store.pictures[lake], let shot = picture.clearest ?? picture.mostlyClear ?? picture.latest,
-                    let url = store.url(lake, file: shot.image, date: shot.date)
+                    let url = store.url(lake, file: shot.image, date: shot.addressDay)
                 else { continue }
                 // The whole picture and the club's place in it: each widget fills its width and shows
                 // the club as near its middle as the picture allows, so a club at the end of a lake
@@ -308,7 +308,7 @@ struct WidgetGalleryView: View {
         let store = SatellitePictureStore.shared
         await store.load(lake.id)
         guard let picture = store.pictures[lake.id], let shot = picture.clearest ?? picture.mostlyClear ?? picture.latest,
-            let url = store.url(lake.id, file: shot.image, date: shot.date)
+            let url = store.url(lake.id, file: shot.image, date: shot.addressDay)
         else { return }
         satellite = await store.image(url)
         satelliteFocus = BackgroundLibrary.place(of: club.launchPoint, in: picture.bbox).map { UnitPoint(x: $0.x, y: $0.y) }
