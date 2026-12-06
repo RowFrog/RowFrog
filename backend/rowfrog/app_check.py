@@ -170,7 +170,7 @@ def fetch_table(client: httpx.Client, kind: str, station: str) -> dict[datetime,
 
 
 def log_path(data_dir: Path, kind: str, station: str) -> Path:
-    return data_dir / "measured" / "gkd" / f"{kind}-{station}.csv"
+    return data_dir / "measured" / "gkd" / f"{kind}_{station}.csv"
 
 
 def read_log(path: Path) -> dict[datetime, float]:

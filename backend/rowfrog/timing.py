@@ -12,11 +12,12 @@ and, at level 2 (the default), the slowest items of each kind (club builds, lake
 map steps, pictures, ...) and per-source answer times (p50, p95, max). The numbers also
 go to files next to the job's state (TIMING_DIR, else <state folder>/timing):
 
-- timing_YYYY-MM.csv: one row per run (date local, utc_offset, then one column per
+- <job>_YYYY-MM.csv (publish_YYYY-MM.csv for the forecast run; "-" in a job's name becomes "_"):
+  one row per run (date local, utc_offset, then one column per
   value), the way the Pi's own monitors keep their data, for charts and a Pi tile;
-- items-<UTC>.csv: one row per item of one run (kind, id, seconds, CPU seconds, units),
+- items_<job>_<UTC>.csv: one row per item of one run (kind, id, seconds, CPU seconds, units),
   so a single club or lake can be followed across runs; kept ITEMS_DAYS days;
-- trace-<UTC>.tsv, level 3 only: one row per request and per item; kept TRACE_DAYS days.
+- trace_<job>_<UTC>.tsv, level 3 only: one row per request and per item; kept TRACE_DAYS days.
 
 RW_TIMING=summary (level 1), detail (level 2, the default) or trace (level 3).
 
@@ -43,6 +44,8 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+from rowfrog import file_names
 
 LEVELS = {"summary": 1, "detail": 2, "trace": 3}
 ITEMS_DAYS = 14
@@ -314,7 +317,7 @@ class Timing:
             self.folder.mkdir(parents=True, exist_ok=True)
             head, row = self._row(clubs)
             month = self.started_at.astimezone().strftime("%Y-%m")
-            path = self.folder / f"{self.job}_{month}.csv" if self.job != "publish" else self.folder / f"timing_{month}.csv"
+            path = self.folder / f"{_file_job(self.job)}_{month}.csv"
             path = _matching(path, head)
             new = not path.exists()
             with open(path, "a", newline="", encoding="utf-8") as f:
@@ -324,14 +327,14 @@ class Timing:
                 w.writerow(row)
             stamp = self.started_at.strftime("%Y%m%dT%H%MZ")
             if self.items and self.level >= 2:
-                with open(self.folder / f"items-{self.job}-{stamp}.csv", "w", newline="", encoding="utf-8") as f:
+                with open(self.folder / f"items_{_file_job(self.job)}_{stamp}.csv", "w", newline="", encoding="utf-8") as f:
                     w = csv.writer(f)
                     w.writerow(["kind", "id", "seconds", "cpu_seconds", "units"])
                     for kind, item_id, seconds, cpu, units in self.items:
                         w.writerow([kind, item_id, f"{seconds:.3f}", "" if cpu is None else f"{cpu:.3f}",
                                     "" if units is None else f"{units:.3f}"])
             if self.level >= 3:
-                with open(self.folder / f"trace-{self.job}-{stamp}.tsv", "w", encoding="utf-8") as f:
+                with open(self.folder / f"trace_{_file_job(self.job)}_{stamp}.tsv", "w", encoding="utf-8") as f:
                     f.write("type\tsource_or_kind\tpath_or_id\tstart_s\tseconds\toutcome_or_cpu\n")
                     for source, s, e, outcome, kind in self.requests:
                         f.write(f"request\t{source}\t{kind}\t{s - self.started:.3f}\t{e - s:.3f}\t{outcome}\n")
@@ -341,8 +344,8 @@ class Timing:
                     for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends):
                         f.write(f"item\t{kind}\t{item_id}\t{end - seconds - self.started:.3f}\t{seconds:.3f}"
                                 f"\t{'' if cpu is None else f'{cpu:.3f}'}\n")
-            _prune(self.folder, "items-", ITEMS_DAYS)
-            _prune(self.folder, "trace-", TRACE_DAYS)
+            _prune(self.folder, "items_", ITEMS_DAYS)
+            _prune(self.folder, "trace_", TRACE_DAYS)
         except OSError as e:
             print(f"  timing files not written: {e!r}", file=sys.stderr)
 
@@ -361,20 +364,9 @@ def _utc(t: datetime) -> str:
     return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-# Before 6 Dec 2026 the first two columns were "Date, UTC_Offset"; the Pi monitors and
-# RowFrog now write them in lower case (shared plan, pick N2b). A file of this month
-# whose other columns match gets its header line rewritten once, instead of a new file.
-OLD_FIRST = ["Date", "UTC_Offset"]
-
-
-def _rename_first_columns(path: Path, head: list[str]) -> None:
-    text = path.read_text(encoding="utf-8")
-    rest = text.split("\n", 1)[1] if "\n" in text else ""
-    buf = io.StringIO()
-    csv.writer(buf).writerow(head)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(buf.getvalue() + rest, encoding="utf-8")
-    os.replace(tmp, path)
+def _file_job(job: str) -> str:
+    """The job's name as it goes into file names: lower case, "_" between words."""
+    return job.replace("-", "_")
 
 
 def _matching(path: Path, head: list[str]) -> Path:
@@ -389,8 +381,8 @@ def _matching(path: Path, head: list[str]) -> Path:
             first = []
         if first == head:
             return candidate
-        if first[:2] == OLD_FIRST and first[2:] == head[2:]:
-            _rename_first_columns(candidate, head)
+        if first[:2] == file_names.OLD_FIRST and first[2:] == head[2:]:
+            file_names.rename_first_columns(candidate, head)
             return candidate
         n += 1
         candidate = path.with_name(f"{path.stem}.{n}{path.suffix}")

@@ -250,10 +250,10 @@ def test_recent_entries_reads_day_files_and_last_months_pack(tmp_path):
 
     from rowfrog import call_log
 
-    base = tmp_path / "state" / "call-log"   # the archive sits next to the state folder
+    base = tmp_path / "state" / "call_log"   # the archive sits next to the state folder
     base.mkdir(parents=True)
     (base / "2026-12-01.jsonl").write_text(json.dumps({"day": "2026-12-01", "run": "a"}) + "\n{half", encoding="utf-8")
-    pack = tmp_path / "archive" / "2026" / "call-log-2026-11.jsonl.gz"
+    pack = tmp_path / "archive" / "2026" / "call_log_2026-11.jsonl.gz"
     pack.parent.mkdir(parents=True)
     pack.write_bytes(gzip.compress((json.dumps({"day": "2026-11-30", "run": "b"}) + "\n" + json.dumps({"day": "2026-11-01", "run": "old"}) + "\n").encode()))
     runs = {e["run"] for e in call_log.recent_entries(base, date(2026, 12, 1))}

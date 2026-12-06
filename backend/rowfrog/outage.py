@@ -21,7 +21,7 @@ outage doc (27-29 Nov 2026):
    down or lan and is under HINT_MAX_AGE old, else an own check within
    NETWORK_CHECK_SECONDS: the router, one DNS lookup, one TCP connect to two large
    hosts. Network down: every outside request fails at once until a check passes.
-5. A source that failed in the job's last run (sources-status.json) starts on trial:
+5. A source that failed in the job's last run (sources_status.json) starts on trial:
    its first failure takes it down at once.
 6. A dropped connection (not a timeout) of a GET is tried once more after RETRY_AFTER s.
 7. One "outage:" line at the end of the run.
@@ -294,7 +294,7 @@ GUARD: Guard | None = None
 
 
 def on_trial_from(status_file: Path | None) -> set[str]:
-    """Sources whose last run in sources-status.json ended with a failure."""
+    """Sources whose last run in sources_status.json ended with a failure."""
     if status_file is None:
         return set()
     try:

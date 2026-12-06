@@ -51,24 +51,24 @@ def test_one_csv_row_per_run_and_an_items_file(run, tmp_path):
     timing.finish("confirmed")
     timing.start("publish", tmp_path / "timing")
     timing.finish("confirmed")
-    files = sorted((tmp_path / "timing").glob("timing_*.csv"))
+    files = sorted((tmp_path / "timing").glob("publish_*.csv"))
     assert len(files) == 1
     rows = list(csv.DictReader(files[0].open()))
     assert len(rows) == 2
     assert rows[0]["date"] and rows[0]["utc_offset"].count(":") == 1
     assert rows[0]["pictures_s"] != "" and rows[0]["club_builds_s"] == ""
-    items = list((tmp_path / "timing").glob("items-publish-*.csv"))
+    items = list((tmp_path / "timing").glob("items_publish_*.csv"))
     assert items
     assert "bodensee,12.000,,129.000" in items[0].read_text()
 
 
 def test_a_new_column_set_starts_a_new_file(run, tmp_path):
     timing.finish()
-    month = next((tmp_path / "timing").glob("timing_*.csv"))
+    month = next((tmp_path / "timing").glob("publish_*.csv"))
     month.write_text("Date,other\n1,2\n")
     timing.start("publish", tmp_path / "timing")
     timing.finish()
-    assert len(list((tmp_path / "timing").glob("timing_*.csv"))) == 2
+    assert len(list((tmp_path / "timing").glob("publish_*.csv"))) == 2
 
 
 def test_net_counts_wall_time_with_a_request_open_once(run):
@@ -116,7 +116,7 @@ def test_trace_items_carry_their_start_so_requests_can_be_matched_to_a_club(tmp_
         timing.finish("all")
     finally:
         timing.TIMING = None
-    rows = [r.split("\t") for r in next((tmp_path / "timing").glob("trace-publish-*.tsv")).read_text().splitlines()]
+    rows = [r.split("\t") for r in next((tmp_path / "timing").glob("trace_publish_*.tsv")).read_text().splitlines()]
     request = next(r for r in rows if r[0] == "request")
     item = next(r for r in rows if r[0] == "item")
     assert item[1:3] == ["club inputs", "club-a"] and float(item[3]) == pytest.approx(10.0)
@@ -125,12 +125,12 @@ def test_trace_items_carry_their_start_so_requests_can_be_matched_to_a_club(tmp_
 
 def test_an_old_upper_case_header_is_renamed_in_place(run, tmp_path):
     timing.finish()
-    month = next((tmp_path / "timing").glob("timing_*.csv"))
+    month = next((tmp_path / "timing").glob("publish_*.csv"))
     head, _, rest = month.read_text().partition("\n")
     month.write_text(head.replace("date,utc_offset", "Date,UTC_Offset", 1) + "\n" + rest)
     timing.start("publish", tmp_path / "timing")
     timing.finish()
-    files = sorted((tmp_path / "timing").glob("timing_*.csv"))
+    files = sorted((tmp_path / "timing").glob("publish_*.csv"))
     assert files == [month]
     rows = list(csv.DictReader(month.open()))
     assert len(rows) == 2 and all(r["date"] and r["utc_offset"] for r in rows)

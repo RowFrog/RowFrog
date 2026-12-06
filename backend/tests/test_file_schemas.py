@@ -1,7 +1,7 @@
 """The files RowFrog and the Pi's own jobs pass to each other (testdata/schema/files, README there).
 
 The side that writes a file checks what it writes against the file's schema; the side that
-reads it tests its reader against the sample. RowFrog writes sources-status.json and reads
+reads it tests its reader against the sample. RowFrog writes sources_status.json and reads
 services-state.json (its schema and sample come from the Pi project)."""
 
 import importlib.util
@@ -36,7 +36,7 @@ def test_every_sample_has_a_schema():
 
 
 def test_what_rowfrog_writes_fits_the_sources_status_schema(tmp_path):
-    schema = json.loads((FILES / "sources-status.schema.json").read_text())
+    schema = json.loads((FILES / "sources_status.schema.json").read_text())
     now = datetime(2026, 11, 29, 18, tzinfo=timezone.utc)
     ok, failing = source_status.Tally(), source_status.Tally()
     ok.add(True, when=now)

@@ -47,7 +47,7 @@ def net(monkeypatch, tmp_path):
     monkeypatch.setattr(source_status, "LISTENERS", [])
     monkeypatch.setattr(call_log, "LOG", None)
     monkeypatch.delenv("SOURCES_STATUS", raising=False)
-    monkeypatch.setenv("CALL_LOG_DIR", str(tmp_path / "state" / "call-log"))
+    monkeypatch.setenv("CALL_LOG_DIR", str(tmp_path / "state" / "call_log"))
     monkeypatch.setenv("CALL_LOG_ARCHIVE", str(tmp_path / "archive"))
     monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "services-state.json"))
     monkeypatch.setenv("RW_USAGE_KEY", "secret")
@@ -146,10 +146,10 @@ def test_a_run_sends_its_lines_once_and_keeps_them_on_the_pi(net, tmp_path):
     assert lines[("dwd", "radar", "all")] == {**lines[("dwd", "radar", "all")], "requests": 1, "calls": 0, "points": 0}
     assert posts == [post] and post["job"] == "publish" and post["day"] == "2026-11-28"
 
-    day_file = tmp_path / "state" / "call-log" / "2026-11-28.jsonl"
+    day_file = tmp_path / "state" / "call_log" / "2026-11-28.jsonl"
     kept = [json.loads(l) for l in day_file.read_text().splitlines()]
     assert len(kept) == 1 and kept[0]["run"] == post["run"] and kept[0]["net"] == "ok"
-    assert not (tmp_path / "state" / "call-log" / "outbox.json").exists()
+    assert not (tmp_path / "state" / "call_log" / "outbox.json").exists()
     assert call_log.finish(now=NOW) is None  # finished: nothing more to send
 
 
@@ -164,7 +164,7 @@ def test_unsent_lines_wait_in_the_outbox_and_go_with_the_next_run(net, tmp_path)
     first = call_log.finish(now=NOW)
     gkd = by_key(first)[("gkd", "water-temperature", "all")]
     assert gkd["failed"] == 1 and gkd["offline"] == 1
-    outbox = tmp_path / "state" / "call-log" / "outbox.json"
+    outbox = tmp_path / "state" / "call_log" / "outbox.json"
     assert json.loads(outbox.read_text()) == [first] and posts == []
 
     answers["calls"] = 200
@@ -175,7 +175,7 @@ def test_unsent_lines_wait_in_the_outbox_and_go_with_the_next_run(net, tmp_path)
     assert [p["run"] for p in posts] == [first["run"], second["run"]]
     assert by_key(second)[("bafu", "water-stations", "all")]["offline"] == 0  # the connection monitor's state is too old now
     assert not outbox.exists()
-    assert len((tmp_path / "state" / "call-log" / "2026-11-28.jsonl").read_text().splitlines()) == 2
+    assert len((tmp_path / "state" / "call_log" / "2026-11-28.jsonl").read_text().splitlines()) == 2
 
 
 def test_without_a_key_the_lines_stay_on_the_pi(net, tmp_path, monkeypatch):
@@ -188,7 +188,7 @@ def test_without_a_key_the_lines_stay_on_the_pi(net, tmp_path, monkeypatch):
             "models": "icon_d2,ecmwf_ifs025", "forecast_hours": "48"})
     post = call_log.finish(now=NOW)
     assert by_key(post)[("open-meteo", "other-models", "all")]["calls"] == 2.0  # 2 models count twice
-    assert posts == [] and not (tmp_path / "state" / "call-log" / "outbox.json").exists()
+    assert posts == [] and not (tmp_path / "state" / "call_log" / "outbox.json").exists()
 
 
 def test_the_daily_limit_answer_gets_a_line(net):
@@ -208,14 +208,14 @@ def test_the_daily_limit_answer_gets_a_line(net):
 
 
 def test_past_months_are_packed(tmp_path, monkeypatch):
-    base = tmp_path / "state" / "call-log"
+    base = tmp_path / "state" / "call_log"
     base.mkdir(parents=True)
     monkeypatch.setenv("CALL_LOG_ARCHIVE", str(tmp_path / "archive"))
     (base / "2026-10-30.jsonl").write_text('{"run":"a"}\n')
     (base / "2026-10-31.jsonl").write_text('{"run":"b"}\n')
     (base / "2026-11-01.jsonl").write_text('{"run":"c"}\n')
     packs = call_log.pack_months(base, date(2026, 11, 28))
-    assert packs == [tmp_path / "archive" / "2026" / "call-log-2026-10.jsonl.gz"]
+    assert packs == [tmp_path / "archive" / "2026" / "call_log_2026-10.jsonl.gz"]
     assert gzip.decompress(packs[0].read_bytes()).decode() == '{"run":"a"}\n{"run":"b"}\n'
     assert sorted(p.name for p in base.iterdir()) == ["2026-11-01.jsonl"]
     # A late day file of a packed month goes into the same pack.
@@ -226,7 +226,7 @@ def test_past_months_are_packed(tmp_path, monkeypatch):
 
 def test_the_archive_sits_next_to_the_state(monkeypatch):
     monkeypatch.delenv("CALL_LOG_ARCHIVE", raising=False)
-    assert call_log.archive_folder(Path("/home/rowfrog/data/rowfrog/state/call-log")) == Path("/home/rowfrog/data/rowfrog/archive")
+    assert call_log.archive_folder(Path("/home/rowfrog/data/rowfrog/state/call_log")) == Path("/home/rowfrog/data/rowfrog/archive")
 
 
 ROWS = [
@@ -361,7 +361,7 @@ def test_the_connection_state_for_the_info(tmp_path, monkeypatch):
 
 
 def test_each_line_carries_its_bytes_without_a_status_file(net):
-    """The DWD model files on lines of their own, with what they brought (no sources-status.json set)."""
+    """The DWD model files on lines of their own, with what they brought (no sources_status.json set)."""
     call_log.start("dwd-download")
     with httpx.Client() as client:
         client.get("https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-12-06T12:00/s/PT003H00M.grib2")
