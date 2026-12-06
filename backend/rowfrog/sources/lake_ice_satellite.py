@@ -244,6 +244,24 @@ def shores_print(shores: dict[str, list[tuple[float, float]]]) -> str:
     return hashlib.blake2b(repr(sorted(shores.items())).encode(), digest_size=16).hexdigest()
 
 
+# What the last fetch() did with the kept masks and files, for the run log: masks kept, masks built
+# (by reason: new lake, outline changed, other image grid), files reused and files read.
+look: dict[str, int] = {}
+
+
+def look_line() -> str | None:
+    """One log line about the kept masks and files of the last look, or None when there was none."""
+    if not look:
+        return None
+    built = look.get("new", 0) + look.get("outline", 0) + look.get("grid", 0)
+    masks = built + look.get("kept", 0)
+    why = ", ".join(f"{reason} {look[reason]}" for reason in ("outline", "grid", "new") if look.get(reason))
+    files = f"files {look.get('read', 0)} read, {look.get('reused', 0)} reused"
+    if not built:
+        return f"ice masks: all {masks} kept · {files}"
+    return f"ice masks: {built} of {masks} rebuilt ({why}) · {files}"
+
+
 def _kept_hit(kept: Kept | None, lake_id: str, shape: tuple[int, int], t, ring: list[tuple[float, float]]):
     import numpy as np
 
@@ -252,7 +270,10 @@ def _kept_hit(kept: Kept | None, lake_id: str, shape: tuple[int, int], t, ring: 
     key = (hashlib.blake2b(repr(ring).encode(), digest_size=16).hexdigest(), tuple(t)[:6], tuple(shape))
     found = kept.masks.get(lake_id)
     if found and found[0] == key:
+        look["kept"] = look.get("kept", 0) + 1
         return np.unpackbits(np.frombuffer(found[1], dtype=np.uint8), count=shape[0] * shape[1]).reshape(shape).astype(bool)
+    reason = "new" if not found else "outline" if found[0][0] != key[0] else "grid"
+    look[reason] = look.get(reason, 0) + 1
     hit = _hit(shape, t, ring)
     kept.masks[lake_id] = (key, np.packbits(hit).tobytes())
     return hit
@@ -295,6 +316,7 @@ def fetch(shores: dict[str, list[tuple[float, float]]], today: date, kept: Kept 
     global requests_made
     passes: dict[str, list[SatellitePass]] = {}
     shown = shores_print(shores)
+    look.clear()
     try:
         with httpx.Client() as client, tempfile.TemporaryDirectory() as folder:
             products = _products(client, today)
@@ -308,7 +330,9 @@ def fetch(shores: dict[str, list[tuple[float, float]]], today: date, kept: Kept 
                 earlier = kept.reads.get(product["Id"]) if kept is not None else None
                 if earlier and earlier[0] == shown:
                     read = earlier[1]
+                    look["reused"] = look.get("reused", 0) + 1
                 else:
+                    look["read"] = look.get("read", 0) + 1
                     if "Authorization" not in client.headers:
                         client.headers["Authorization"] = f"Bearer {_token(client)}"
                         requests_made += 1

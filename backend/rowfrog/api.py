@@ -606,16 +606,37 @@ def _english_for(w: dwd_warnings.Warning, texts: dict[str, dwd_warnings.EnglishT
 
 @_one_at_a_time(lambda client, club: "all")
 async def _lake_area(client: httpx.AsyncClient, club: locations.Club) -> dwd_warnings.LakeArea | None:
-    global _lake_areas
+    global _lake_areas, lake_areas_note
     if _lake_areas is None or time.monotonic() - _lake_areas[0] > LAKE_AREAS_CACHE_SECONDS:
         try:
-            _lake_areas = (time.monotonic(), await dwd_warnings.fetch_lake_areas(client))
-        except (httpx.HTTPError, ValueError, KeyError):
+            areas = await dwd_warnings.fetch_lake_areas(client)
+            if _lake_areas is not None:
+                same = _areas_print(areas) == _areas_print(_lake_areas[1])
+                lake_areas_note = (f"re-fetched, {len(areas)} unchanged" if same
+                                   else f"re-fetched, changed ({len(areas)} areas, were {len(_lake_areas[1])})")
+            else:
+                lake_areas_note = f"fetched, {len(areas)} areas"
+            _lake_areas = (time.monotonic(), areas)
+        except (httpx.HTTPError, ValueError, KeyError) as e:
             # The areas hardly ever change: an older copy (kept_lake_areas) serves until DWD answers again.
             if _lake_areas is None:
+                lake_areas_note = f"DWD failed, none kept ({e!r})"
                 raise
+            age = (time.monotonic() - _lake_areas[0]) / 3600
+            lake_areas_note = f"DWD failed, kept copy {age:.0f} h old used ({e!r})"
     p = club.launch_point
     return dwd_warnings.lake_area_for(p.lon, p.lat, _lake_areas[1])
+
+
+# What this run did with the lake warning areas, for the run log (None: kept copy used, nothing asked).
+lake_areas_note: str | None = None
+
+
+def _areas_print(areas: list[dwd_warnings.LakeArea]) -> str:
+    """A fingerprint of the areas: ids, names and shapes, in a fixed order."""
+    import hashlib
+
+    return hashlib.blake2b(repr(sorted((a.warncell_id, a.name, a.rings) for a in areas)).encode(), digest_size=16).hexdigest()
 
 
 def kept_lake_areas(areas: list[dwd_warnings.LakeArea], age_seconds: float) -> None:

@@ -122,3 +122,24 @@ def test_a_changed_outline_reads_the_files_again(service):
     before = s.downloads
     assert ice.fetch(shores, TODAY, kept) == ice.fetch(shores, TODAY)
     assert s.downloads - before == 2
+
+
+def test_the_log_line_says_what_was_kept_and_why_masks_were_rebuilt(service):
+    files = {"p1": (date(2026, 12, 1), tif(1))}
+    shores = lakes()
+    service(files)
+    kept = ice.Kept()
+    ice.fetch(shores, TODAY, kept)
+    masks = len(kept.masks)
+    assert ice.look_line() == f"ice masks: {masks} of {masks} rebuilt (new {masks}) · files 1 read, 0 reused"
+    ice.fetch(shores, TODAY, kept)
+    assert ice.look_line() == "ice masks: all 0 kept · files 0 read, 1 reused"  # the file itself was kept
+    shores["lake-0"] = shores["lake-0"][:-3] + shores["lake-0"][:1]
+    ice.fetch(shores, TODAY, kept)
+    assert ice.look_line() == f"ice masks: 1 of {masks} rebuilt (outline 1) · files 1 read, 0 reused"
+    files["p2"] = (date(2026, 12, 2), tif(2, SHIFTED))
+    ice.fetch(shores, TODAY, kept)
+    line = ice.look_line()
+    assert line.startswith("ice masks: ") and "grid " in line and "files 1 read, 1 reused" in line
+    ice.look.clear()
+    assert ice.look_line() is None
