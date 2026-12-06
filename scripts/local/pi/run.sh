@@ -21,7 +21,7 @@ git -C "$BARE" archive main | tar -x -C "$src"
 echo "Code: $(git -C "$BARE" log --oneline -1 main)"
 export PYTHONPATH="$src/backend"
 cd "$src"
-store=$HOME_DIR/model-check-store
+store=$HOME_DIR/model_check_store
 store_pull() {
   [ -d "$store/.git" ] || git clone -q -b model-check "$BARE" "$store"
   git -C "$store" pull -q --ff-only origin model-check
