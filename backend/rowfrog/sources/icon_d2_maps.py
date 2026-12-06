@@ -230,18 +230,6 @@ def rain_rate(total: np.ndarray, before: np.ndarray | None, hours: int) -> np.nd
 MAP_POOL_FROM = 10
 
 
-# Processes that decode the steps: one per core, none on 2 cores or fewer (decision 0099). MAP_WORKERS=1 decodes them here.
-def _workers() -> int:
-    import os
-
-    from .. import cores
-
-    try:
-        return max(1, int(os.environ["MAP_WORKERS"]))
-    except (KeyError, ValueError):
-        return cores.helpers()
-
-
 def _step_cuts(job: tuple[dict[str, bytes], dict[str, np.ndarray]]) -> dict[str, dict[str, np.ndarray]]:
     """One step's values decoded and cut out for every tile: tile id -> value name -> array.
     A value without a file (visibility after ICON-D2-RUC's last hour) is all nan."""
@@ -257,13 +245,14 @@ def _step_cuts(job: tuple[dict[str, bytes], dict[str, np.ndarray]]) -> dict[str,
 
 
 def _cuts_of_steps(jobs: list, steps: list[int] | None = None) -> list:
-    """_step_cuts of every step, in order; on `_workers()` processes, else (or if they fail) here.
-    Each step's decode time goes to the timing logs ("map steps")."""
+    """_step_cuts of every step, in order; in helper processes (helper_plan: one per core, none on
+    2 cores or fewer, or by the work expected; MAP_WORKERS=1 decodes them here), else (or if they
+    fail) here. Each step's decode time goes to the timing logs ("map steps")."""
     import functools
 
-    from .. import timing
+    from .. import helper_plan, timing
 
-    workers = _workers()
+    workers = helper_plan.count("map steps", len(jobs), MAP_POOL_FROM, "MAP_WORKERS")
     timed = functools.partial(timing.timed, _step_cuts)
     results = None
     if workers > 1 and len(jobs) >= MAP_POOL_FROM:
@@ -272,7 +261,9 @@ def _cuts_of_steps(jobs: list, steps: list[int] | None = None) -> list:
 
         try:
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-                results = list(pool.map(timed, jobs))
+                pairs = list(pool.map(functools.partial(helper_plan.in_helper, timed), jobs))
+            results = [r for r, _ in pairs]
+            helper_plan.measured("map steps", [cpu for _, _, cpu in results], [s for _, s in pairs if s is not None])
         except Exception:  # a worker died or could not start: one after another, as before
             results = None
     if results is None:

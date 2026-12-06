@@ -72,7 +72,7 @@ import httpx
 from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, cores, file_schema, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -383,6 +383,7 @@ class State:
                 self.club_inputs = saved.get("club_inputs", {})
                 self.file_prints = saved.get("file_prints", {})
                 self.lake_areas = saved.get("lake_areas", (None, []))
+                helper_plan.load(saved.get("helpers"))
                 api.prepared.last_water.update(saved.get("water", {}))
                 api.prepared.last_levels.update(saved.get("levels", {}))
                 api.prepared.last_warnings.update(saved.get("warnings", {}))
@@ -441,6 +442,7 @@ class State:
             "club_inputs": self.club_inputs,
             "file_prints": self.file_prints,
             "lake_areas": self.lake_areas,
+            "helpers": helper_plan.HISTORY,  # per-item and start CPU of the last runs (decision 0101)
             "rain_at_hour_start": True,  # decision 0043
         }
         if with_weather or "weather" not in self._written or not self.weather_path().exists():
@@ -838,12 +840,17 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
     return out
 
 
-def ladder_on() -> bool:
+def ladder_mode() -> str:
+    """The DWD ladder's mode (on, shadow or off; off without the satellite extra)."""
     try:
         from rowfrog.sources import dwd_ladder
     except ImportError:
-        return False
-    return dwd_ladder.mode() == "on"
+        return "off"
+    return dwd_ladder.mode()
+
+
+def ladder_on() -> bool:
+    return ladder_mode() == "on"
 
 
 def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.Club], used: set[str], now: datetime) -> None:
@@ -1857,17 +1864,6 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
         print("Weather maps: no newer ICON-D2 run")
 
 
-def lake_view_workers() -> int:
-    """Processes for the lake views and club builds: they are pure calculation (about 4 s each on
-    the Raspberry Pi 4, Nov 2026). Default one per core, none on 2 cores or
-    fewer (decision 0099). LAKE_VIEW_WORKERS=1 builds them one after another in this
-    process, as before."""
-    try:
-        return max(1, int(os.environ["LAKE_VIEW_WORKERS"]))
-    except (KeyError, ValueError):
-        return cores.helpers()
-
-
 def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
                weather_at: dict[str, datetime] | None = None) -> int:
     """Writes the lake views and returns how many. Their weather, water and warnings
@@ -1883,13 +1879,17 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
             print(f"  lake view {lake_id}: HTTP {e.status_code} {str(e.detail)[:120]}")
         except Exception as e:
             print(f"  lake view {lake_id}: {type(e).__name__}: {e}")
-    workers = workers or lake_view_workers()
+    # Pure calculation (about 4 s each on the Raspberry Pi 4, Nov 2026); LAKE_VIEW_WORKERS=1 builds them here.
+    workers = workers or helper_plan.count("lake views", len(inputs), 2, "LAKE_VIEW_WORKERS")
     views = done = 0
+    pool_cpus: list[float] = []
 
     def keep(lake_id: str, result) -> None:
         nonlocal views, done
         (body, problem), seconds, cpu = result
         timing.item("lake views", lake_id, seconds, cpu)
+        if pooled:
+            pool_cpus.append(cpu)
         done += 1
         if problem:
             print(f"  lake view {lake_id}: {problem}")
@@ -1902,14 +1902,21 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
         if view_is_empty(body):
             RUN.empty_views.append(lake_id)
 
-    if workers > 1 and len(inputs) > 1:
+    pooled = workers > 1 and len(inputs) > 1
+    if pooled:
         try:
+            starts: list[float] = []
+            build = functools.partial(helper_plan.in_helper, functools.partial(timing.timed, api.lake_view_json))
             # "spawn": fresh processes that import rowfrog themselves, not copies of this one.
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-                for (lake_id, *_), result in zip(inputs, pool.map(functools.partial(timing.timed, api.lake_view_json), inputs)):
+                for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs)):
                     keep(lake_id, result)
+                    if start is not None:
+                        starts.append(start)
+            helper_plan.measured("lake views", pool_cpus, starts)
         except Exception as e:  # a worker died (memory?) or could not start: the rest one after another
             print(f"  lake views on {workers} cores stopped after {done} of {len(inputs)}: {type(e).__name__}: {e}")
+    pooled = False
     for lake_id, *rest in inputs[done:]:
         keep(lake_id, timing.timed(api.lake_view_json, (lake_id, *rest)))
     return views
@@ -1963,10 +1970,7 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
     here, CLUB_INPUTS_AT_ONCE clubs side by side (default 4; 1 = one after another, as before);
     each lake's clubs are then built in one of `workers` processes while the next lake's inputs
     load. CLUB_WORKERS=1 builds them in this process, as before."""
-    try:
-        workers = workers or max(1, int(os.environ["CLUB_WORKERS"]))
-    except (KeyError, ValueError):
-        workers = lake_view_workers()
+    workers = workers or helper_plan.count("club builds", len(part), CLUB_POOL_FROM, "CLUB_WORKERS")
     results: dict[str, tuple[dict | None, str | None]] = {}
     lakes: dict[str, list[locations.Club]] = {}
     for club in part:
@@ -2000,10 +2004,14 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
     if at_once > 1:
         load = _inputs_side_by_side(lakes, results, kept, used, at_once)
 
-    def keep(rows) -> None:
+    pool_cpus: list[float] = []
+
+    def keep(rows, pooled: bool = False) -> None:
         for club_id, body, problem, seconds, cpu in rows:
             results[club_id] = (body, problem)
             timing.item("club builds", club_id, seconds, cpu)
+            if pooled:
+                pool_cpus.append(cpu)
 
     tasks = []
     # Starting the workers costs a few seconds of CPU; a handful of clubs is quicker here.
@@ -2011,14 +2019,19 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
         futures = []
         try:
             ctx = multiprocessing.get_context("spawn")
+            starts: list[float] = []
             with ProcessPoolExecutor(workers, mp_context=ctx, initializer=lake_view.use_grid_cache,
                                      initargs=(lake_view.GRID_CACHE_DIR,)) as pool:
                 for clubs in lakes.values():
                     task = load(clubs)
                     tasks.append(task)
-                    futures.append(pool.submit(api.club_forecasts_json, task))
+                    futures.append(pool.submit(helper_plan.in_helper, api.club_forecasts_json, task))
                 for f in futures:
-                    keep(f.result())
+                    rows, start = f.result()
+                    keep(rows, pooled=True)
+                    if start is not None:
+                        starts.append(start)
+            helper_plan.measured("club builds", pool_cpus, starts)
         except Exception as e:  # a worker died (memory?) or could not start: the rest in this process
             print(f"  club forecasts on {workers} cores stopped: {type(e).__name__}: {e}")
         for n, task in enumerate(tasks):  # whatever no worker finished
@@ -2201,6 +2214,8 @@ def main() -> int:
     timing.start("publish", args.state.parent / "timing" if args.state else None)
     with timing.step("start-up"):
         state = State(args.state)
+        # The kind of run the helper history is kept by (decision 0101).
+        helper_plan.RUN_KIND = f"{'all' if args.clubs == 'all' else 'used'} clubs · ladder {ladder_mode()}"
         loaded, areas = state.lake_areas
         if loaded and areas:
             api.kept_lake_areas(areas, (now - loaded).total_seconds())
@@ -2259,6 +2274,7 @@ def main() -> int:
         timing.value("copernicus_units_est", sentinel2.PACER.estimated)
         timing.value("copernicus_units_reported", sentinel2.PACER.reported)
         timing.line(outage.line() or "  outage: rule off")
+        helper_plan.to_timing()
         timing.finish(args.clubs)
         outage.stop()
 

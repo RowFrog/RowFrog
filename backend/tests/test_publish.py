@@ -881,6 +881,7 @@ def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
 
     monkeypatch.setattr(api.httpx, "AsyncClient", offline_client)
     monkeypatch.setattr(publish, "CLUB_POOL_FROM", 2)
+    monkeypatch.setattr(publish.helper_plan, "HISTORY", {"items": {}, "start": {}})
     clubs = [api._locations.clubs[i] for i in ("mrc-1880", "tutzinger-rv", "ammersee-ruderer", "mrsv-bayern")]
     assert len({c.lake_id for c in clubs}) > 1
 
@@ -910,6 +911,10 @@ def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
         for club, body, problem in got[:-1]:
             assert problem is None and as_json(body) == expected[club.id]
         assert got[-1][1:] == (None, "no forecast loaded")
+        # The helpers measured one club's CPU and their own start (decision 0101).
+        kept = publish.helper_plan.HISTORY
+        assert kept["items"][publish.helper_plan.kind("club builds")][-1] > 0
+        assert kept["start"]["club builds"][-1] > 0
 
         class BrokenPool:  # the worker processes cannot start (out of memory, say)
             def __init__(self, *args, **kwargs):
@@ -1236,3 +1241,14 @@ def test_uploads_to_r2_land_on_call_lines_by_kind(tmp_path, monkeypatch):
     lines = {(l["service"], l["category"]): l for l in call_log.current_rows()}
     assert lines[("r2", "club-forecast")]["requests"] == 1
     assert lines[("r2", "lake-view")]["bytes_out"] == (out / "lakes" / "b" / "view").stat().st_size
+
+
+def test_the_helper_history_is_kept_in_the_state(tmp_path, monkeypatch):
+    # Decision 0101: the per-item and start CPU of the last runs survive to the next run.
+    monkeypatch.setattr(publish.helper_plan, "HISTORY", {"items": {"club builds · all clubs · ladder on": [0.3]},
+                                                         "start": {"club builds": [2.5]}})
+    publish.State(tmp_path / "state.pickle").save()
+    monkeypatch.setattr(publish.helper_plan, "HISTORY", {"items": {}, "start": {}})
+    publish.State(tmp_path / "state.pickle")
+    assert publish.helper_plan.HISTORY == {"items": {"club builds · all clubs · ladder on": [0.3]},
+                                           "start": {"club builds": [2.5]}}
