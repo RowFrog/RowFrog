@@ -1397,6 +1397,17 @@ def _lacks_sharp(old: dict, ring) -> bool:
     return any(e and "tiles" not in e for e in (old.get(k) for k in ("latest", "clearest", "mostlyClear")))
 
 
+def _picture_version(path: Path) -> str:
+    """A short mark of the picture file's content ("v" in the satellite file).
+
+    The apps keep a picture under its day and frame; a pass drawn again for the
+    same day would otherwise keep showing the old copy next to the new file's
+    caption and "i" (7 Dec 2026: the iPad showed Außenalster's 4 Dec picture with
+    a grey strip, the published one had none). The apps add "v" to the address.
+    """
+    return hashlib.sha1(path.read_bytes()).hexdigest()[:8]
+
+
 def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostly_clear=None, sharp_ok: bool = True) -> dict:
     """The satellite file's picture part, rendering the pictures that are new.
 
@@ -1443,6 +1454,7 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
             path.write_bytes(data)
             if gap:
                 entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
+        entry["v"] = _picture_version(path)
         if sharp:
             same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
             entry.update(_sharp(client, folder, kind, bbox, sharp, found.day, before, same))
@@ -1464,6 +1476,7 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
             path.write_bytes(data)
             if gap:
                 entry["gap"] = gap
+        entry["v"] = _picture_version(path)
         if sharp:
             entry.update(_sharp(client, folder, "mostly-clear", bbox, sharp, mostly_clear.day, before))
         body["mostlyClear"] = entry

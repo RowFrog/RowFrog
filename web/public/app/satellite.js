@@ -122,6 +122,13 @@ export function frameKey(meta) {
   return hash.toString(16).padStart(8, "0");
 }
 
+/**
+ * The day for a picture's address, with its content mark ("v") where there is one
+ * (as the app's Shot.addressDay): a pass drawn again for the same day gets a new
+ * address, so no kept copy shows beside the new caption and "i" (7 Dec 2026).
+ */
+export const addressDay = (shot) => (shot.v ? `${shot.date}-${shot.v}` : shot.date);
+
 /** A file's address; the day it shows and the picture's frame (as the app's `d` and `f`) keep kept copies and caches from showing an older one under the same name. */
 function fileUrl(lake, file, date) {
   const query = new URLSearchParams();
@@ -192,7 +199,7 @@ function wireControls(el, lake, setKind) {
 /** A lake's picture covers the lake; a river section's or a club place's ("club-<id>") the area around the club. */
 const overLake = (lake) => !lake.lakeId.startsWith("club-") && waterKind(lake.view) === "lake";
 
-const pictureHtml = (lake, shot) => `<img data-picture="${h(fileUrl(lake, shot.image, shot.date))}" alt="${h(overLake(lake) ? t("Satellite picture of the lake") : t("Satellite picture of the water around the club"))}" draggable="false"><div class="sat-over"></div>`;
+const pictureHtml = (lake, shot) => `<img data-picture="${h(fileUrl(lake, shot.image, addressDay(shot)))}" alt="${h(overLake(lake) ? t("Satellite picture of the lake") : t("Satellite picture of the water around the club"))}" draggable="false"><div class="sat-over"></div>`;
 
 /**
  * The pictures loaded this visit, by address, as local copies: switching
@@ -344,7 +351,7 @@ function drawOver(el, lake, shot, clubId) {
   placeBadge(el, lake, el.clientWidth, el.clientHeight);
   const again = () => el.isConnected && drawOver(el, lake, shot, clubId);
   whenLandWind(lake, again);
-  if (store.satLayers.includes("wind")) whenBrightness(fileUrl(lake, shot.image, shot.date), again);
+  if (store.satLayers.includes("wind")) whenBrightness(fileUrl(lake, shot.image, addressDay(shot)), again);
 }
 
 const gridCentre = (view) => {
@@ -400,7 +407,7 @@ export function overlaySvg(lake, shot, clubId, w, hgt, screen = null) {
     if (fill === "light") parts.push(stripeSvg(stripes(hour.lakeWide), w, hgt, id, stripesFall(view.outline)));
   }
   // Wind under the lines and marks, so shore, routes and clubs stay on top.
-  if (on.has("wind") && hour) parts.push(windSvg(view, hour, box, [fw, fh], zoom, [ox, oy], [w, hgt], brightnessOf(fileUrl(lake, shot.image, shot.date))));
+  if (on.has("wind") && hour) parts.push(windSvg(view, hour, box, [fw, fh], zoom, [ox, oy], [w, hgt], brightnessOf(fileUrl(lake, shot.image, addressDay(shot)))));
   if (on.has("shore")) {
     // Over mostly white cloud the shore is dark with a light edge, over a clear lake light with a dark edge.
     // Cold water: the lake view's blue shore, with an edge that stands out from dark water (white) or from cloud (dark).
@@ -868,7 +875,7 @@ function openSatelliteScreen(lake, clubId, firstKind, onKind) {
     over.innerHTML = overlaySvg(lake, meta[kind], clubId, stage.clientWidth, stage.clientHeight, screen);
     placeBadge(stage, lake, stage.clientWidth, stage.clientHeight, screen);
     whenLandWind(lake, redrawMarks);
-    if (store.satLayers.includes("wind")) whenBrightness(fileUrl(lake, meta[kind].image, meta[kind].date), redrawMarks);
+    if (store.satLayers.includes("wind")) whenBrightness(fileUrl(lake, meta[kind].image, addressDay(meta[kind])), redrawMarks);
     sharpTiles(stage);
   }
 
@@ -892,7 +899,7 @@ function openSatelliteScreen(lake, clubId, firstKind, onKind) {
     if (!sharp || !shot?.tiles || !layer) return;
     const below = shot.overview ? (sharp.width * 2500) / Math.max(sharp.width, sharp.height, 1) : meta.width;
     if (zoom.fit * zoom.s * devicePixelRatio <= below * 1.1) return;
-    if (shot.overview && !layer.querySelector(".overview")) layer.insertAdjacentHTML("afterbegin", `<img class="overview" src="${fileUrl(lake, shot.overview, shot.date)}" alt="" draggable="false">`);
+    if (shot.overview && !layer.querySelector(".overview")) layer.insertAdjacentHTML("afterbegin", `<img class="overview" src="${fileUrl(lake, shot.overview, addressDay(shot))}" alt="" draggable="false">`);
     // The part in sight, a little beyond the screen so tiles are there before they come into sight, as shares of the picture.
     const w = zoom.fit * zoom.s;
     const hh = (zoom.fit / ratio) * zoom.s;
@@ -912,7 +919,7 @@ function openSatelliteScreen(lake, clubId, firstKind, onKind) {
         img.draggable = false;
         img.style.cssText = `left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%;opacity:0`;
         img.onload = () => (img.style.opacity = 1);
-        img.src = fileUrl(lake, `${shot.tiles}/${id}.jpg`, shot.date);
+        img.src = fileUrl(lake, `${shot.tiles}/${id}.jpg`, addressDay(shot));
         layer.append(img);
       }
     }

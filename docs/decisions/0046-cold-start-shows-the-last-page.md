@@ -2,7 +2,7 @@
 
 - Date: 2026-11-17
 - Status: done (owner's pick on 17 Nov 2026, 12:20 CET: "Build all three now", from the mock-ups artifact "Row Frog cold start")
-- Where: `ios/RowFrog/ColdStart.swift`, `ForecastStore.primeKept` and `LocationStore.primeCatalog` (LocationStore.swift), `LakeViewStore.primeKept` (LakeView.swift), `SatellitePictureStore.primeKept` (SatellitePicture.swift), `APIClient.keptNow` / `keptForecastNow`, `LoadingCards` and `LoadingSweep` (LocationPageView.swift), the "Loading the forecast…" line in ClubPageHeader.swift, `UILaunchScreen` in `ios/project.yml` with the colour `LaunchBackground`; website `renderClub`, `loadingCards`, `forecastLines` in `web/public/app/app.js`, `.shimmer` in style.css
+- Where: `ios/RowFrog/ColdStart.swift`, `ForecastStore.primeKept` and `LocationStore.primeCatalog` (LocationStore.swift), `LakeViewStore.primeKept` (LakeView.swift), `SatellitePictureStore.primeKept` (SatellitePictureStore.swift), `APIClient.keptNow` / `keptForecastNow`, `LoadingCards` and `LoadingSweep` (LocationPageView.swift), the "Loading the forecast…" line in ClubPageHeader.swift, `UILaunchScreen` in `ios/project.yml` with the colour `LaunchBackground`; website `renderClub`, `loadingCards`, `forecastLines` in `web/public/app/app.js`, `.shimmer` in style.css
 
 ## Decision
 

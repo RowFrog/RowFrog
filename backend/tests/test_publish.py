@@ -849,6 +849,24 @@ def test_gap_share_goes_into_the_satellite_file_and_stays(tmp_path, monkeypatch)
     assert "gap" not in same["latest"] and "gap" not in same["clearest"]
 
 
+def test_picture_version_changes_when_the_same_day_is_drawn_again(tmp_path, monkeypatch):
+    # 7 Dec 2026: the iPad kept Außenalster's first 4 Dec picture (with a grey strip) under
+    # the same address after the published one was drawn again without it.
+    monkeypatch.setattr(sentinel2, "picture", lambda client, bbox, w, h, day: (b"first", 0.15))
+    ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
+    day = sentinel2.Pass(date(2026, 12, 4), 1.0)
+    first = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    assert len(first["latest"]["v"]) == 8
+    # Looked at again: the same file keeps its mark.
+    kept = publish._picture_meta(None, tmp_path, ring, first, day, None)
+    assert kept["latest"]["v"] == first["latest"]["v"]
+    # Drawn again for the same day (no earlier entry): a new mark, so the apps load it.
+    monkeypatch.setattr(sentinel2, "picture", lambda client, bbox, w, h, day: (b"second", 0.0))
+    again = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    assert again["latest"]["date"] == first["latest"]["date"] and again["latest"]["v"] != first["latest"]["v"]
+    assert "gap" not in again["latest"]
+
+
 def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
     # Pi speed-up, Nov 2026: club forecasts are built in worker processes, a lake's clubs together,
     # while the next lake's inputs load; the bodies must be the API's own answer.

@@ -18,6 +18,12 @@ test("the frame key changes with the frame and matches the app's", async () => {
   assert.equal(frameKey({}), null);
 });
 
+test("a picture's address day carries its content mark, as the app's (Shot.addressDay)", async () => {
+  const { addressDay } = await import("../public/app/satellite.js");
+  assert.equal(addressDay({ date: "2026-12-04", v: "5db62267" }), "2026-12-04-5db62267");
+  assert.equal(addressDay({ date: "2026-11-24" }), "2026-11-24");
+});
+
 test("the satellite view stripes the lake while the whole lake is red or amber", async () => {
   const { stripeSvg } = await import("../public/app/satellite.js");
   assert.equal(stripeSvg(null, 300, 400, "c"), "");
