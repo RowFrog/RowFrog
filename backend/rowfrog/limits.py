@@ -44,7 +44,7 @@ ALERT = 0.85
 LEVELS = ("ok", "warn", "alert")
 
 
-# Names for people (budget-latest.json, the Pi's RowFrog tile).
+# Names for people (budget_latest.json, the Pi's RowFrog tile).
 NAMES = {
     "open-meteo": "Weather API (Open-Meteo)",
     "copernicus": "Satellite pictures (Copernicus)",
@@ -229,7 +229,7 @@ def report(findings: list[Finding], today: date) -> str:
 
 
 def summary(findings: list[Finding] | None, now: datetime) -> dict:
-    """The check's numbers as data (budget-latest.json on the Pi, read by its RowFrog tile).
+    """The check's numbers as data (budget_latest.json on the Pi, read by its RowFrog tile).
     `findings` None: the usage counter did not answer."""
     services = [
         {"key": f.service, "name": NAMES.get(f.service, f.service), "period": f.period,

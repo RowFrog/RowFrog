@@ -26,4 +26,5 @@ One naming style for all of the Pi's data (shared plan, pick N2 B) keeps files r
 
 - The old off-Pi water log copy (`archive/water-log/` in the bucket) stays until the owner deletes it; the copies go to `archive/water_log/` from now on.
 - The Pi's script folder: `runs.csv` → `runs_YYYY-MM.csv`, `SOURCES_STATUS` → `sources_status.json`, `summary_history.jsonl` and `lake_grids` in its scripts (own PR there).
-- Report files (`REPORTS/budget-latest.json`, `call-costs-latest.json`, `model-check-latest.*`, `model-check-history.jsonl`) are read by the Pi project's pages; renaming them is agreed with the Pi project first.
+- Report files: RowFrog writes `REPORTS/budget_<date>.md/.json`, `budget_latest.md` and `call_costs_latest.json`, and `model_check_latest.md` (`scripts/local/pi/run.sh`); the Pi's script folder copies the rest. The Pi project's pages read the new names first and the old ones as fallback (agreed 6 Dec 2026), so the old files are left to age out.
+- `services-state.json` belongs to the Pi project's connection monitor, which renames it to `services_state.json`; RowFrog reads the new name first and the old one until then.
