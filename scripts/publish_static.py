@@ -1028,6 +1028,8 @@ def satellite_ice(state: State, lake_ids: list[str], now: datetime) -> None:
         passes = lake_ice_satellite.fetch(shores, today, kept)
         if pickle.dumps(kept, protocol=5) != before:
             save_ice_kept(state, kept)
+        if line := lake_ice_satellite.look_line():
+            print(" ", line)
         state.ice_map = (now, passes)
         for lake_id, found in sorted(passes.items()):
             last = found[-1]
@@ -2377,6 +2379,8 @@ def publish(args, now: datetime, state: "State") -> int:
         station_lake_water(state, now)
         if (areas := api.lake_areas_now()) is not None:
             state.lake_areas = (now - timedelta(seconds=areas[0]), areas[1])
+        if api.lake_areas_note:  # quiet when the kept copy served: nothing was asked
+            print(f"  lake warning areas: {api.lake_areas_note}")
         state.save()
 
     with timing.step("weather maps"):
