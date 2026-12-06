@@ -1,0 +1,33 @@
+name: Apple Silicon probe
+
+# Plan row 26 (owner OK 2026-12-04, results to the owner before anything
+# moves): runs CI on main with the Xcode 26 and iOS 18 info jobs on Apple
+# Silicon runners (macos-26, macos-15) instead of Intel, three times a day at
+# different hours for five days, 15 runs in all. The normal Intel runs of the
+# same days are the comparison; scripts/runner_probe_report.py puts both side
+# by side (queue wait, duration, result). Stops by itself after 12 Dec 2026;
+# remove this file once the owner has seen the results.
+
+on:
+  schedule:
+    # 06:23, 14:23 and 22:23 German time.
+    - cron: "23 5,13,21 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20261212 ]; then
+            echo "The probe ended on 12 Dec 2026; nothing started."; exit 0
+          fi
+          gh workflow run ci.yml -R "$GITHUB_REPOSITORY" --ref main -f info_runners=arm
+          echo "Started CI on main with the info jobs on Apple Silicon." >> "$GITHUB_STEP_SUMMARY"
