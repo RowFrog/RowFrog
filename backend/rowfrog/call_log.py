@@ -283,6 +283,39 @@ def listen(source: str, request, response=None, error=None):
     return log.counter(service, category, where)  # Schneeregen's extra variables ride in the same answer
 
 
+# Kind of a file we put online (relative to the site's v1 folder), the app side's kinds
+# (cloudflare_usage.APP_PATHS) where they match: (test, category), the first match wins.
+UPLOAD_KINDS: tuple[tuple, ...] = (
+    (lambda p: p.startswith("clubs/") and "/models/" in p, "club-models"),
+    (lambda p: p.startswith("clubs/") and p.endswith("/forecast"), "club-forecast"),
+    (lambda p: p.startswith("lakes/") and p.endswith("/view"), "lake-view"),
+    (lambda p: p.startswith("maps/"), "maps"),
+    (lambda p: p.endswith((".jpg", ".jpeg", ".png", "/satellite")), "pictures"),
+    (lambda p: p.startswith("status/"), "status"),
+)
+
+
+def upload_kind(name: str) -> str:
+    for test, category in UPLOAD_KINDS:
+        if test(name):
+            return category
+    return "other-files"
+
+
+def uploaded(names: list[str], sizes: dict[str, int], ok: bool, reason: str = "") -> None:
+    """One upload batch to R2 (rclone, not httpx): a line per kind of file, a request per file
+    (each file is one write, a class A operation at R2) and the bytes of the files sent."""
+    log = LOG
+    if log is None or not names:
+        return
+    where = _PART.get()
+    for name in names:
+        category = upload_kind(name)
+        log.add("r2", category, where, failed=not ok, reason=reason)
+        if ok:
+            log.counter("r2", category, where)(None, sizes.get(name, 0))
+
+
 def limit_hit(service: str = "open-meteo") -> None:
     """An answer that says the day's limit is used up (Open-Meteo: "Daily API request limit exceeded")."""
     if LOG is not None:

@@ -379,3 +379,29 @@ def test_old_lines_without_bytes_still_add_up():
              "requests": 2, "failed": 0, "points": 0, "calls": 0.0, "bytes_in": 5000, "bytes_out": 300}]
     [line] = call_log.summary_lines(rows)
     assert line["requests"] == 5 and line["bytes_in"] == 5000 and line["bytes_out"] == 300
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("clubs/mrc-1880/forecast", "club-forecast"),
+    ("clubs/mrc-1880/models/icon_d2/forecast", "club-models"),
+    ("lakes/starnberger-see/view", "lake-view"),
+    ("lakes/starnberger-see/satellite", "pictures"),
+    ("lakes/starnberger-see/2026-12-01.jpg", "pictures"),
+    ("lakes/starnberger-see/ice.png", "pictures"),
+    ("maps/2026-12-06T12/wind/47_11.png", "maps"),
+    ("status/model-runs", "status"),
+    ("lakes/index", "other-files"),
+])
+def test_uploads_by_kind_of_file(name, kind):
+    assert call_log.upload_kind(name) == kind
+
+
+def test_an_upload_batch_is_a_line_per_kind(monkeypatch):
+    monkeypatch.setattr(call_log, "LOG", call_log.Log())
+    names = ["clubs/a/forecast", "clubs/b/forecast", "lakes/c/view"]
+    call_log.uploaded(names, {"clubs/a/forecast": 100, "clubs/b/forecast": 50, "lakes/c/view": 3000}, True)
+    call_log.uploaded(["maps/r/x.png"], {}, False, "exit-1")
+    lines = {(l["service"], l["category"]): l for l in call_log.current_rows()}
+    assert lines[("r2", "club-forecast")] == {**lines[("r2", "club-forecast")], "requests": 2, "failed": 0, "bytes_out": 150}
+    assert lines[("r2", "lake-view")]["bytes_out"] == 3000
+    assert lines[("r2", "maps")]["failed"] == 1 and lines[("r2", "maps")]["bytes_out"] == 0
