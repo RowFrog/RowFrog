@@ -86,7 +86,7 @@ def test_a_success_resets_the_count(clock):
 
 
 def test_a_source_that_failed_last_run_goes_down_at_its_first_failure(clock, tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     status.write_text(json.dumps({"version": 1, "sources": {
         "dwd": {"last_ok": "2026-11-24T06:40:00Z", "last_fail": "2026-11-24T07:55:00Z"},
         "gkd": {"last_ok": "2026-11-24T08:00:00Z", "last_fail": "2026-11-24T07:00:00Z"},

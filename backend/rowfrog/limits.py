@@ -151,7 +151,7 @@ def storage_finding(storage: dict | None) -> Finding | None:
 
 
 def run_calls(entries: list[dict], service: str) -> list[tuple[datetime, datetime, float]]:
-    """(start, end, calls) of each run in the Pi's call-log entries (call_log day files) with calls to `service`.
+    """(start, end, calls) of each run in the Pi's call log entries (call_log day files) with calls to `service`.
     A run without its start (before decision 0074) counts as starting when it ended."""
     out = []
     for e in entries:

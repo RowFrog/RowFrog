@@ -1289,18 +1289,18 @@ def test_pictures_copernicus_refused_twice_go_to_the_end_then_first_in_the_next_
     monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
     monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
     monkeypatch.setattr(publish.outlines, "load", lambda i: [ring])
-    monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus-deferred.json")
+    monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus_deferred.json")
     # Which lake is being looked at: the loop sets the call log's part just before.
     monkeypatch.setattr(publish, "_read_json", lambda path: (lake.__setitem__(0, path.parent.name) or {}) if path.name == "satellite" else publish_read(path))
     publish_read = _real_read
     now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
     publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), now, places)
     assert order == ["a-see", "b-see", "c-see", "a-see", "b-see"]
-    assert publish._read_json(tmp_path / "copernicus-deferred.json") == {"lakes": ["a-see"]}
+    assert publish._read_json(tmp_path / "copernicus_deferred.json") == {"lakes": ["a-see"]}
     order.clear()
     publish.publish_pictures(tmp_path, ["b-see", "c-see", "a-see"], set(), now + timedelta(days=6), places)
     assert order[0] == "a-see"  # first in the next run
-    assert not (tmp_path / "copernicus-deferred.json").exists()
+    assert not (tmp_path / "copernicus_deferred.json").exists()
     assert real_part is publish.call_log.set_part
 
 

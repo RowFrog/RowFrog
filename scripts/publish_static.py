@@ -857,7 +857,7 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
     """Trial of the DWD ladder (dwd_ladder, decision 0096), phase 1: builds every club point's forecast
     from DWD's own runs and compares it with the Open-Meteo forecasts the app shows; changes nothing
     the app reads. One line per model (run, downloads), one with the comparison, a JSON line per run
-    in <state folder>/dwd-ladder/compare-YYYY-MM.jsonl. Must never stop the run."""
+    in <state folder>/dwd_ladder/compare_YYYY-MM.jsonl. Must never stop the run."""
     try:
         from rowfrog.sources import dwd_ladder
     except ImportError as e:
@@ -898,7 +898,7 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
             "runs": built_ladder.describe, "coverage": cover,
             "clubs": len(mine), "used clubs": len(mine_long), "vs open-meteo": near, "vs outlook": far,
         }
-        with open(folder / f"compare-{now:%Y-%m}.jsonl", "a") as f:
+        with open(folder / f"compare_{now:%Y-%m}.jsonl", "a") as f:
             f.write(json.dumps(row) + "\n")
     except OSError as e:
         print(f"  dwd ladder: comparison not saved ({e})")
@@ -1047,7 +1047,7 @@ def satellite_ice(state: State, lake_ids: list[str], now: datetime) -> None:
 
 def water_log_archive() -> str | None:
     """Where the water log is copied once a day, off the Pi: WATER_LOG_ARCHIVE (an rclone
-    destination), else the bucket PUBLISH_UPLOAD sends /v1 to, under archive/water-log
+    destination), else the bucket PUBLISH_UPLOAD sends /v1 to, under archive/water_log
     (outside /v1, so api.rowfrog.com does not serve it). None: no copy.
     The bucket target may end in "/v1" or "/v1/". The archive ends in "/": a target that ends
     in a slash is a folder to rclone, so it does not first ask R2 whether it is a single file
@@ -1057,7 +1057,7 @@ def water_log_archive() -> str | None:
     for word in shlex.split(os.environ.get("PUBLISH_UPLOAD", "")):
         bucket = word.removesuffix("/")
         if bucket.endswith("/v1") and ":" in bucket:
-            return bucket[: -len("/v1")] + "/archive/water-log/"
+            return bucket[: -len("/v1")] + "/archive/water_log/"
     return None
 
 
@@ -2278,11 +2278,11 @@ def main() -> int:
     SCHEMA_CHECK = file_schema.Checker(file_schema.load())
     if args.state:
         # Lake grids are kept next to the state and built again only when an outline or the grid code changed.
-        lake_view.GRID_CACHE_DIR = args.state.parent / "lake-grids"
+        lake_view.GRID_CACHE_DIR = args.state.parent / "lake_grids"
         # The long-running water temperature log (water_log.py) lives next to the state too.
         global WATER_LOG
-        WATER_LOG = args.state.parent / "water-log"
-    # What this run's own requests say about each outside service (sources-status.json,
+        WATER_LOG = args.state.parent / "water_log"
+    # What this run's own requests say about each outside service (sources_status.json,
     # for the Pi's connection monitor; SOURCES_STATUS, else next to --state). The sources
     # only some clubs need are fetched every 30 minutes for used clubs, else in the
     # all-clubs runs only (every 6 hours; a regular run's 30 minutes stays while it lasts).
@@ -2292,11 +2292,11 @@ def main() -> int:
     call_log.start("publish", args.state.parent if args.state else None)
     place_log.start()
     # The outage rule (outage.py): a source or the network that is down is not waited for.
-    # Sources that failed in the last run (sources-status.json) start on trial.
+    # Sources that failed in the last run (sources_status.json) start on trial.
     outage.start(source_status.RECORDER.path if source_status.RECORDER else None)
     if args.state:
         global DEFERRED_PICTURES
-        DEFERRED_PICTURES = args.state.parent / "copernicus-deferred.json"
+        DEFERRED_PICTURES = args.state.parent / "copernicus_deferred.json"
     global UPLOADER
     UPLOADER = start_uploader(args.out)
     result = None
@@ -2471,7 +2471,7 @@ def publish(args, now: datetime, state: "State") -> int:
         publish_pictures(args.out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
     # Last, so the trial never holds back what the app reads (its downloads take minutes on the Pi).
     with timing.step("dwd ladder"):
-        dwd_ladder_shadow(state, args.state.parent / "dwd-ladder" if args.state else None, every, used_clubs, now)
+        dwd_ladder_shadow(state, args.state.parent / "dwd_ladder" if args.state else None, every, used_clubs, now)
     # The Schneeregen values are reported as their own job, so their cost can be read apart (decision 0042).
     sleet_calls = round(RUN.sleet_calls, 1)
     calls = round(open_meteo.calls_counted - RUN.sleet_calls, 1)

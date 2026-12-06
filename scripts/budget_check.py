@@ -24,11 +24,11 @@ from rowfrog import call_costs, call_log, cloudflare_usage, limits, published_si
 
 
 def main() -> int:
-    # What the requests say about each service (sources-status.json, only where SOURCES_STATUS is set: the Pi).
+    # What the requests say about each service (sources_status.json, only where SOURCES_STATUS is set: the Pi).
     source_status.start("budget-check")
     call_log.start("budget-check")
     # Wall, CPU, peak memory and disk per run, one row in timing/budget-check_YYYY-MM.csv next to
-    # sources-status.json (the Pi), as the forecast run's timing rows (decision 0098).
+    # sources_status.json (the Pi), as the forecast run's timing rows (decision 0098).
     recorder = source_status.RECORDER
     timing.start("budget-check", recorder.path.parent / "timing" if recorder else None)
     atexit.register(timing.finish)
