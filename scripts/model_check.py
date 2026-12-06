@@ -33,7 +33,7 @@ from pathlib import Path
 
 import httpx
 
-from rowfrog import app_check
+from rowfrog import app_check, timing
 from rowfrog import model_check as mc
 from rowfrog import call_log, source_status
 from rowfrog import usage
@@ -56,6 +56,11 @@ def main() -> None:
     # The same requests by category, sent once at the end (decision 0069).
     call_log.start("gkd-log" if args.gkd == "only" else "model-check")
     atexit.register(call_log.finish)
+    # Wall, CPU, peak memory and disk per run, one row in timing/<job>_YYYY-MM.csv next to
+    # sources-status.json (the Pi), as the forecast run's timing rows (decision 0098).
+    recorder = source_status.RECORDER
+    timing.start("gkd-log" if args.gkd == "only" else "model-check", recorder.path.parent / "timing" if recorder else None)
+    atexit.register(timing.finish)
     now = datetime.now(timezone.utc)
     points = mc.load_points(ROOT / "data" / "model-check" / "points.json", args.stage)
     if args.gkd == "only":

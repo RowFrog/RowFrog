@@ -1652,7 +1652,10 @@ class Uploader:
             f.write("\n".join(names) + "\n")
         try:
             result = subprocess.run([f.name if a == "{files}" else a for a in self.args], timeout=600)
-            source_status.note_command(self.args, result.returncode, sent=self._size(names))
+            sizes = self._sizes(names)
+            source_status.note_command(self.args, result.returncode, sent=sum(sizes.values()))
+            if self._counted():
+                call_log.uploaded(names, sizes, result.returncode == 0, f"exit-{result.returncode}")
             if result.returncode == 0:
                 self.sent += len(names)
                 self.batches += 1
@@ -1660,6 +1663,8 @@ class Uploader:
                 self._failed(names, f"exit {result.returncode}")
         except (OSError, subprocess.SubprocessError) as e:
             source_status.note_command(self.args, error=e)
+            if self._counted():
+                call_log.uploaded(names, {}, False, "timeout" if isinstance(e, subprocess.TimeoutExpired) else "start-failed")
             self._failed(names, repr(e))
         finally:
             os.unlink(f.name)
@@ -1669,15 +1674,19 @@ class Uploader:
         shown = ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
         print(f"  upload of {len(names)} files failed ({why}): {shown}; the copy after the run sends them", flush=True)
 
-    def _size(self, names: list[str]) -> int:
-        """The bytes of the files in one upload (for the status file's bytes_out)."""
-        total = 0
+    def _sizes(self, names: list[str]) -> dict[str, int]:
+        """The bytes of each file in one upload (bytes_out in the status file and the call lines)."""
+        sizes = {}
         for name in names:
             try:
-                total += (self.out / name).stat().st_size
+                sizes[name] = (self.out / name).stat().st_size
             except OSError:
                 pass
-        return total
+        return sizes
+
+    def _counted(self) -> bool:
+        """Only uploads to R2 (rclone) are call lines, as in source_status.note_command."""
+        return bool(self.args) and os.path.basename(self.args[0]) == "rclone"
 
     def close(self) -> None:
         self.stop.set()

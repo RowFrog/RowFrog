@@ -27,8 +27,9 @@ def _sum(rows: list[dict]) -> dict[tuple[str, str, str, str], dict]:
     out: dict[tuple[str, str, str, str], dict] = {}
     for r in rows:
         key = (r["service"], r["category"], r["part"], r["job"])
-        line = out.setdefault(key, {"requests": 0, "failed": 0, "offline": 0, "points": 0, "calls": 0.0, "variables": ""})
-        for k in ("requests", "failed", "offline", "points"):
+        line = out.setdefault(key, {"requests": 0, "failed": 0, "offline": 0, "points": 0, "calls": 0.0, "variables": "",
+                                    "bytes_in": 0})
+        for k in ("requests", "failed", "offline", "points", "bytes_in"):
             line[k] += int(r.get(k) or 0)
         line["calls"] += float(r.get("calls") or 0)
         line["variables"] = r.get("variables") or line["variables"]
@@ -50,17 +51,18 @@ def report(rows: list[dict] | None, today: date, app: dict[str, int] | None = No
         lines.append("No call lines yet (they start with the first run after decision 0069).")
     else:
         lines += [
-            "| Service | Category | Part | Job | Calls | Requests | Failed | Points | 7-day avg calls | Variables |",
-            "|---|---|---|---|---:|---:|---:|---:|---:|---|",
+            "| Service | Category | Part | Job | Calls | Requests | MB in | Failed | Points | 7-day avg calls | Variables |",
+            "|---|---|---|---|---:|---:|---:|---:|---:|---:|---|",
         ]
         keys = sorted(set(day) | set(week), key=lambda k: (k[0], -(day.get(k) or {}).get("calls", 0), -(day.get(k) or {}).get("requests", 0), k))
         for key in keys:
-            d = day.get(key) or {"requests": 0, "failed": 0, "offline": 0, "points": 0, "calls": 0.0, "variables": ""}
+            d = day.get(key) or {"requests": 0, "failed": 0, "offline": 0, "points": 0, "calls": 0.0, "variables": "",
+                                 "bytes_in": 0}
             w = week.get(key) or {"calls": 0.0, "variables": ""}
             failed = f"{d['failed']}" + (f" ({d['offline']} offline)" if d["offline"] else "")
             variables = (d["variables"] or w["variables"]).replace(",", ", ")
             lines.append(
-                f"| {key[0]} | {key[1]} | {key[2]} | {key[3]} | {d['calls']:,.1f} | {d['requests']:,} | {failed} | "
+                f"| {key[0]} | {key[1]} | {key[2]} | {key[3]} | {d['calls']:,.1f} | {d['requests']:,} | {_mb(d['bytes_in'])} | {failed} | "
                 f"{d['points']:,} | {w['calls'] / days_seen:,.1f} | {variables} |"
             )
         om = [v for k, v in day.items() if k[0] == "open-meteo"]
@@ -69,6 +71,7 @@ def report(rows: list[dict] | None, today: date, app: dict[str, int] | None = No
             used = sum(v["calls"] for k, v in day.items() if k[0] == "open-meteo" and k[2] == "used")
             lines += ["", f"Open-Meteo: {total:,.1f} calls, {used / total:.0%} for used clubs and lakes." if total else ""]
         lines += ["", "Calls are Open-Meteo's own count (1 per point and 10 variables); other services have requests only. "
+                  "MB in: what the answers brought, as it crossed the network (lines from before the byte count show 0). "
                   "\"offline\": failed while the Pi's network was down."]
     if app is not None:
         lines += ["", f"### App side, {yesterday.isoformat()}", "", "| Kind | Requests |", "|---|---:|"]
@@ -76,6 +79,10 @@ def report(rows: list[dict] | None, today: date, app: dict[str, int] | None = No
     else:
         lines += ["", "App side: could not be read (CLOUDFLARE_API_TOKEN with zone analytics, CLOUDFLARE_ZONE_ID)."]
     return "\n".join(lines)
+
+
+def _mb(n: int) -> str:
+    return f"{n / 1e6:,.1f}"
 
 
 def summary(rows: list[dict] | None, today: date, now: datetime, app: dict[str, int] | None = None) -> dict:
@@ -88,8 +95,9 @@ def summary(rows: list[dict] | None, today: date, now: datetime, app: dict[str, 
     day = _sum(_day(call_log.summary_lines(rows), yesterday))
     services: dict[str, dict] = {}
     for (service, _category, _part, _job), v in day.items():
-        s = services.setdefault(service, {"key": service, "calls": 0.0, "requests": 0, "failed": 0})
+        s = services.setdefault(service, {"key": service, "calls": 0.0, "requests": 0, "failed": 0, "bytes_in": 0})
         s["calls"] += v["calls"]
+        s["bytes_in"] += v["bytes_in"]
         s["requests"] += v["requests"]
         s["failed"] += v["failed"]
     body["services"] = [{**s, "calls": round(s["calls"], 1)} for s in sorted(services.values(), key=lambda s: (-s["calls"], -s["requests"]))]
@@ -113,6 +121,8 @@ def summary(rows: list[dict] | None, today: date, now: datetime, app: dict[str, 
 
 def app_post(app: dict[str, int], day: date) -> dict:
     """The app side as call lines for the counter (job "app"), sent once a day; sent again, not added twice."""
-    lines = [{"service": "rowfrog-api", "category": kind, "part": "all", "requests": n, "failed": 0,
-              "offline": 0, "points": 0, "calls": 0.0, "variables": ""} for kind, n in sorted(app.items()) if n]
+    # The monitor page is not our API: its own service, so it never adds to rowfrog-api's figures.
+    lines = [{"service": "monitor" if kind == "monitor" else "rowfrog-api", "category": "page" if kind == "monitor" else kind,
+              "part": "all", "requests": n, "failed": 0, "offline": 0, "points": 0, "calls": 0.0, "variables": ""}
+             for kind, n in sorted(app.items()) if n]
     return {"run": f"app-{day.isoformat()}", "job": "app", "day": day.isoformat(), "lines": lines}

@@ -1216,3 +1216,23 @@ def test_files_gone_since_the_last_run_are_listed_for_the_last_copy(tmp_path):
 
 def test_no_deleted_files_list_without_a_state_folder(tmp_path):
     assert publish.record_deleted_files(tmp_path, None) is None
+
+
+def test_uploads_to_r2_land_on_call_lines_by_kind(tmp_path, monkeypatch):
+    # Decision 0098: each file put online is one R2 write; the call lines say which kind of file.
+    from rowfrog import call_log
+
+    rclone = tmp_path / "bin" / "rclone"  # a stand-in that only says it worked
+    rclone.parent.mkdir()
+    rclone.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(0)\n")
+    rclone.chmod(0o755)
+    monkeypatch.setattr(call_log, "LOG", call_log.Log())
+    out = tmp_path / "v1"
+    uploader = publish.Uploader(out, f"{rclone} copy {{files}} r2:x/v1/", every=60)
+    monkeypatch.setattr(publish, "UPLOADER", uploader)
+    publish.write(out / "clubs" / "a" / "forecast", {"x": 1})
+    publish.write(out / "lakes" / "b" / "view", {"y": 2})
+    uploader.close()
+    lines = {(l["service"], l["category"]): l for l in call_log.current_rows()}
+    assert lines[("r2", "club-forecast")]["requests"] == 1
+    assert lines[("r2", "lake-view")]["bytes_out"] == (out / "lakes" / "b" / "view").stat().st_size

@@ -80,6 +80,12 @@ RULES: dict[str, tuple[tuple[str, str], ...]] = {
         ("maps.dwd.de/geoserver/dwd/wms", "radar"),
         ("maps.dwd.de/geoserver/dwd/ows", "warnings"),
         ("/weather/alerts/", "warnings"),
+        # Model files (weather/nwp/v1/m/<model>/), one category per model: the DWD ladder's
+        # store, visibility and the ICON-D2 maps all read them.
+        ("/weather/nwp/v1/m/icon-d2-ruc/", "icon-d2-ruc"),
+        ("/weather/nwp/v1/m/icon-d2/", "icon-d2"),
+        ("/weather/nwp/v1/m/icon-eu/", "icon-eu"),
+        ("/weather/nwp/v1/m/icon/", "icon-global"),
         ("/weather/nwp/", "weather-maps"),
         ("/climate_environment/", "observations"),
     ),
@@ -156,11 +162,14 @@ class Line:
     points: int = 0
     calls: float = 0.0
     variables: set[str] = field(default_factory=set)
+    bytes_in: int = 0   # received: answer headers and body as they cross the network (source_status)
+    bytes_out: int = 0  # sent: request line, headers and body
     reasons: Counter = field(default_factory=Counter)  # failed requests by reason (only in the run's info)
 
     def body(self) -> dict:
         return {"requests": self.requests, "failed": self.failed, "points": self.points,
-                "calls": round(self.calls, 2), "variables": ",".join(sorted(self.variables))}
+                "calls": round(self.calls, 2), "variables": ",".join(sorted(self.variables)),
+                "bytes_in": self.bytes_in, "bytes_out": self.bytes_out}
 
 
 class Log:
@@ -181,6 +190,17 @@ class Log:
             line.points += points
             line.calls += calls
             line.variables.update(variables)
+
+    def counter(self, service: str, category: str, part_: str):
+        """A function that adds (received, sent) bytes to this line (source_status's byte counter)."""
+        key = (service, category, part_)
+
+        def count(received: int | None = None, sent: int | None = None) -> None:
+            with self.lock:
+                line = self.lines.setdefault(key, Line())
+                line.bytes_in += int(received or 0)
+                line.bytes_out += int(sent or 0)
+        return count
 
     def rows(self) -> list[dict]:
         with self.lock:
@@ -224,12 +244,12 @@ def _failed(response, error) -> bool:
     return error is not None or source_status.status_failed(response.status_code)
 
 
-def listen(source: str, request, response=None, error=None) -> None:
+def listen(source: str, request, response=None, error=None):
     """source_status's hook calls this for every outside request (also on worker processes,
-    which never send: see finish)."""
+    which never send: see finish). Returns the line's byte counter."""
     log = LOG
     if log is None:
-        return
+        return None
     service = SERVICE_NAMES.get(source, source)
     where = _PART.get()
     failed = _failed(response, error)
@@ -237,13 +257,14 @@ def listen(source: str, request, response=None, error=None) -> None:
         else source_status.reason_for_status(response.status_code)
     host, path = request.url.host, request.url.path
     if source != "openmeteo":
-        log.add(service, category_for(source, host, path), where, failed=failed, reason=reason)
-        return
+        category = category_for(source, host, path)
+        log.add(service, category, where, failed=failed, reason=reason)
+        return log.counter(service, category, where)
     params = _params(request)
     category = open_meteo_category(host, path, params)
     if category == "model-run-check":
         log.add(service, category, where, failed=failed, reason=reason)
-        return
+        return log.counter(service, category, where)
     from .sources import open_meteo  # here: open_meteo imports nothing from this module
 
     names = [v for v in (params.get("hourly") or params.get("daily") or "").split(",") if v]
@@ -259,6 +280,40 @@ def listen(source: str, request, response=None, error=None) -> None:
         log.add(service, "sleet", where, requests=0, points=points, calls=weight - without, variables=sleet)
     else:
         log.add(service, category, where, failed=failed, points=points, calls=weight, variables=names, reason=reason)
+    return log.counter(service, category, where)  # Schneeregen's extra variables ride in the same answer
+
+
+# Kind of a file we put online (relative to the site's v1 folder), the app side's kinds
+# (cloudflare_usage.APP_PATHS) where they match: (test, category), the first match wins.
+UPLOAD_KINDS: tuple[tuple, ...] = (
+    (lambda p: p.startswith("clubs/") and "/models/" in p, "club-models"),
+    (lambda p: p.startswith("clubs/") and p.endswith("/forecast"), "club-forecast"),
+    (lambda p: p.startswith("lakes/") and p.endswith("/view"), "lake-view"),
+    (lambda p: p.startswith("maps/"), "maps"),
+    (lambda p: p.endswith((".jpg", ".jpeg", ".png", "/satellite")), "pictures"),
+    (lambda p: p.startswith("status/"), "status"),
+)
+
+
+def upload_kind(name: str) -> str:
+    for test, category in UPLOAD_KINDS:
+        if test(name):
+            return category
+    return "other-files"
+
+
+def uploaded(names: list[str], sizes: dict[str, int], ok: bool, reason: str = "") -> None:
+    """One upload batch to R2 (rclone, not httpx): a line per kind of file, a request per file
+    (each file is one write, a class A operation at R2) and the bytes of the files sent."""
+    log = LOG
+    if log is None or not names:
+        return
+    where = _PART.get()
+    for name in names:
+        category = upload_kind(name)
+        log.add("r2", category, where, failed=not ok, reason=reason)
+        if ok:
+            log.counter("r2", category, where)(None, sizes.get(name, 0))
 
 
 def limit_hit(service: str = "open-meteo") -> None:
@@ -521,8 +576,9 @@ def summary_lines(rows: list[dict]) -> list[dict]:
         key = (r["day"], r["job"], r["service"], r["category"], r["part"])
         line = out.setdefault(key, {"day": r["day"], "job": r["job"], "service": r["service"],
                                     "category": r["category"], "part": r["part"], "requests": 0, "failed": 0,
-                                    "offline": 0, "points": 0, "calls": 0.0, "variables": ""})
-        for k in ("requests", "failed", "offline", "points"):
+                                    "offline": 0, "points": 0, "calls": 0.0, "variables": "",
+                                    "bytes_in": 0, "bytes_out": 0})
+        for k in ("requests", "failed", "offline", "points", "bytes_in", "bytes_out"):
             line[k] += int(r.get(k) or 0)
         line["calls"] += float(r.get("calls") or 0)
         line["variables"] = r.get("variables") or line["variables"]

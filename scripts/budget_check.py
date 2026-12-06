@@ -13,19 +13,25 @@ exits with 2 when something needs attention (warning or alert), else 0.
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from rowfrog import call_costs, call_log, cloudflare_usage, limits, published_sizes, source_status, usage
+from rowfrog import call_costs, call_log, cloudflare_usage, limits, published_sizes, source_status, timing, usage
 
 
 def main() -> int:
     # What the requests say about each service (sources-status.json, only where SOURCES_STATUS is set: the Pi).
     source_status.start("budget-check")
     call_log.start("budget-check")
+    # Wall, CPU, peak memory and disk per run, one row in timing/budget-check_YYYY-MM.csv next to
+    # sources-status.json (the Pi), as the forecast run's timing rows (decision 0098).
+    recorder = source_status.RECORDER
+    timing.start("budget-check", recorder.path.parent / "timing" if recorder else None)
+    atexit.register(timing.finish)
     out = Path(sys.argv[1])
     now = datetime.now(timezone.utc)
     today = now.date()

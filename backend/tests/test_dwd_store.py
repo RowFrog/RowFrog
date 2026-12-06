@@ -47,11 +47,20 @@ class FakeDWD:
         return httpx.Response(200, content=value_of(var, run, step).tobytes())
 
 
+class FrozenClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return (T0 + timedelta(hours=1)).astimezone(tz) if tz else (T0 + timedelta(hours=1)).replace(tzinfo=None)
+
+
 @pytest.fixture(autouse=True)
 def store(tmp_path, monkeypatch):
     monkeypatch.setenv("RW_DWD_STORE_DIR", str(tmp_path))
     monkeypatch.delenv("RW_DWD_STORE", raising=False)
     monkeypatch.setattr(icon_native, "values", lambda data: np.frombuffer(data, dtype=np.float32).copy())
+    # The store's clock stands an hour after T0: without it the runs the fake serves fall out of
+    # MAX_AGE a day after T0 and the tests fail by the calendar alone (6 Dec 2026).
+    monkeypatch.setattr(ds, "datetime", FrozenClock)
     ds._grids.clear()
     ds._sizes.clear()
     ds.totals = ds.Stats()

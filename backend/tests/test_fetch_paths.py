@@ -215,7 +215,7 @@ def test_cloudflare_app_requests_look_up_the_zone(token):
     answers = {"zones": {"result": [{"id": "z1"}]}, "httpRequestsAdaptiveGroups": {"data": zone}}
     got = cf.app_requests(date(2026, 11, 29), client=_cloudflare(answers, seen))
     assert got == {"club-forecast": 4, "club-models": 1, "lake-view": 2, "maps": 0, "pictures": 0,
-                   "status": 0, "other-files": 1, "backend": 2}
+                   "status": 0, "other-files": 1, "backend": 2, "monitor": 0}
     assert seen[0].url.params["name"] == "rowfrog.com"
     assert json.loads(seen[1].content)["variables"] == {"z": "z1", "s": "2026-11-29T00:00:00Z", "e": "2026-11-30T00:00:00Z"}
 
