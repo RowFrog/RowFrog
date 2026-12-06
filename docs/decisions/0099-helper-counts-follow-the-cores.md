@@ -10,9 +10,9 @@ With cores = `os.process_cpu_count()`:
 
 | Setting | Default | 2 cores | 4 cores (Pi) | 8 cores |
 |---|---|---|---|---|
-| Club and lake-view helpers (`CLUB_WORKERS`, `LAKE_VIEW_WORKERS`) | cores − 1, at least 1 | 1 | 3 | 7 |
+| Club and lake-view helpers (`CLUB_WORKERS`, `LAKE_VIEW_WORKERS`) | cores − 1, at least 1 | 1 | 3 (the Pi sets 4) | 7 |
 | Club builds in the publishing process only | below 40 clubs (`CLUB_POOL_FROM`, was 30) | | | |
-| Map helpers (`MAP_WORKERS`) | cores − 1, at least 1 | 1 | 3 | 7 |
+| Map helpers (`MAP_WORKERS`) | cores − 1, at least 1 | 1 | 3 (the Pi sets 4) | 7 |
 | Map steps in the publishing process only | below 10 steps (`MAP_POOL_FROM`, was 2) | | | |
 | DWD decode threads (`RW_DWD_DECODE_THREADS`, new) | cores, at most 4 | 2 | 4 | 4 |
 
@@ -30,7 +30,7 @@ Pi run study 5 (6 Dec 2026) simulated machines with 2, 4 and 8 cores, each Pytho
 
 Cores − 1 was within 3 % of the best on every machine; more helpers than cores was always slower (2 cores, 8 helpers: 348 / 431 s). Below about 40 clubs one process was as fast or faster on every machine (10 clubs, 8 cores: 49 s alone, 53 s with 2 helpers). Map steps: below 10 steps one process was faster (8 cores, 5 steps: 5.8 s alone, 7.6 s with 4 helpers; 10 steps: 11.4 s alone, 7.9 s with 7). Decoding DWD files on threads (eccodes releases the GIL): a ladder first fill on 4 cores 373 s with 1 thread, 258 s with 4; 2 cores gain up to 2 threads; on 8 cores 4 threads 223 s, 8 threads 221 s for 14 MB more memory.
 
-On the Pi the helpers go from 4 to 3, which measured within 2 % (180 vs 181 s, 220 vs 216 s) and leaves one core for downloads and decoding.
+On the Pi's 4 cores, 3 and 4 helpers measured within 2 % (180 vs 181 s old setup, 220 vs 216 s ladder). The owner keeps 4 there (6 Dec 2026): the Pi's run script sets `CLUB_WORKERS`, `LAKE_VIEW_WORKERS` and `MAP_WORKERS` to 4, so on the Pi only the decode threads (1 to 4) and the points where helpers start (40 clubs, 10 map steps) change.
 
 ## Turned down
 

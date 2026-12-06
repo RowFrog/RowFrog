@@ -1825,8 +1825,8 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
 
 def lake_view_workers() -> int:
     """Processes for the lake views and club builds: they are pure calculation (about 4 s each on
-    the Raspberry Pi 4, Nov 2026). Default cores - 1 (decision 0099: 3 on the Pi), so one core
-    stays with the main thread. LAKE_VIEW_WORKERS=1 builds them one after another in this
+    the Raspberry Pi 4, Nov 2026). Default cores - 1 (decision 0099), so one core stays with the
+    main thread; the Pi's run script sets 4. LAKE_VIEW_WORKERS=1 builds them one after another in this
     process, as before."""
     try:
         return max(1, int(os.environ["LAKE_VIEW_WORKERS"]))
