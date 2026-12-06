@@ -118,3 +118,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 96 | 2026-12-05 | [Trial: club forecasts from DWD's own model runs, one model after the other](0096-dwd-ladder-trial.md) |
 | 97 | 2026-12-05 | [Start-up and return timings go into the diagnosis log](0097-start-up-timings-in-the-diagnosis-log.md) |
 | 98 | 2026-12-06 | [Call lines carry their bytes; DWD model files by model; R2 uploads by kind](0098-call-lines-carry-bytes-and-dwd-models.md) |
+| 99 | 2026-12-06 | [Timing files start with `date, utc_offset` in lower case](0099-timing-files-lower-case-first-columns.md) |

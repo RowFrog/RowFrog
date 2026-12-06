@@ -55,7 +55,7 @@ def test_one_csv_row_per_run_and_an_items_file(run, tmp_path):
     assert len(files) == 1
     rows = list(csv.DictReader(files[0].open()))
     assert len(rows) == 2
-    assert rows[0]["Date"] and rows[0]["UTC_Offset"].count(":") == 1
+    assert rows[0]["date"] and rows[0]["utc_offset"].count(":") == 1
     assert rows[0]["pictures_s"] != "" and rows[0]["club_builds_s"] == ""
     items = list((tmp_path / "timing").glob("items-publish-*.csv"))
     assert items
@@ -121,3 +121,16 @@ def test_trace_items_carry_their_start_so_requests_can_be_matched_to_a_club(tmp_
     item = next(r for r in rows if r[0] == "item")
     assert item[1:3] == ["club inputs", "club-a"] and float(item[3]) == pytest.approx(10.0)
     assert float(item[3]) <= float(request[3]) <= float(item[3]) + float(item[4])
+
+
+def test_an_old_upper_case_header_is_renamed_in_place(run, tmp_path):
+    timing.finish()
+    month = next((tmp_path / "timing").glob("timing_*.csv"))
+    head, _, rest = month.read_text().partition("\n")
+    month.write_text(head.replace("date,utc_offset", "Date,UTC_Offset", 1) + "\n" + rest)
+    timing.start("publish", tmp_path / "timing")
+    timing.finish()
+    files = sorted((tmp_path / "timing").glob("timing_*.csv"))
+    assert files == [month]
+    rows = list(csv.DictReader(month.open()))
+    assert len(rows) == 2 and all(r["date"] and r["utc_offset"] for r in rows)
