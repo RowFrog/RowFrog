@@ -1951,7 +1951,7 @@ def inputs_line() -> str:
 CLUB_POOL_FROM = 40
 # Clubs whose inputs load side by side. Most of their time is waiting for answers (PEGELONLINE,
 # GeoSphere, BAFU, DWD); on the simulated Pi with the 29 Nov 17:00 run's answer times, 4 cut that
-# wait from 47 to 26 s and 8 only to 21 s (decision 0080). GKD still gets one request at a time.
+# wait from 47 to 26 s and 8 only to 21 s (decision 0080). GKD still gets one request at a time (GKD_AT_ONCE in sources/gkd.py).
 CLUB_INPUTS_AT_ONCE = 4
 
 

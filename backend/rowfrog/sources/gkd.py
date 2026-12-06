@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import os
 import re
 import weakref
 from dataclasses import dataclass
@@ -73,11 +74,20 @@ def latest(page: str, now: datetime, max_age: timedelta = MAX_AGE) -> WaterTempe
 
 # GKD's firewall turns requests away now and then (about 4 % of the Pi's runs, 23-29 Nov 2026),
 # so even when several clubs load side by side, GKD gets one request at a time (owner 29 Nov 2026).
-_one_request: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+# GKD_AT_ONCE=2 lets two go at once, for a trial on the Pi (owner 6 Dec 2026): compare the
+# firewall rejects and the club inputs' wait with the days before.
+def at_once() -> int:
+    try:
+        return max(1, int(os.environ.get("GKD_AT_ONCE", "1")))
+    except ValueError:
+        return 1
+
+
+_gates: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()
 
 
 async def _page(client: httpx.AsyncClient, station: str, kind: str = "lake", url: str = PAGE_URL) -> str:
-    async with _one_request.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+    async with _gates.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(at_once())):
         return await _get_page(client, station, kind, url)
 
 
