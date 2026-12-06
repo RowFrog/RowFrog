@@ -72,7 +72,7 @@ import httpx
 from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, file_schema, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, cores, file_schema, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -1824,13 +1824,14 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
 
 
 def lake_view_workers() -> int:
-    """Processes for the lake views: they are pure calculation (about 4 s each on
-    the Raspberry Pi 4, Nov 2026), so they run on all cores. LAKE_VIEW_WORKERS=1
-    builds them one after another in this process, as before."""
+    """Processes for the lake views and club builds: they are pure calculation (about 4 s each on
+    the Raspberry Pi 4, Nov 2026). Default one per core, none on 2 cores or
+    fewer (decision 0099). LAKE_VIEW_WORKERS=1 builds them one after another in this
+    process, as before."""
     try:
         return max(1, int(os.environ["LAKE_VIEW_WORKERS"]))
     except (KeyError, ValueError):
-        return min(4, os.cpu_count() or 1)
+        return cores.helpers()
 
 
 def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
@@ -1912,8 +1913,10 @@ def inputs_line() -> str:
             f"{' (changed: ' + changed + ')' if changed else ''}")
 
 
-# The fewest clubs for which club_forecasts starts worker processes.
-CLUB_POOL_FROM = 30
+# The fewest clubs for which club_forecasts starts worker processes. Below it the main thread is
+# as fast or faster on 2, 4 and 8 cores (Pi run study 5, 6 Dec 2026: 10 clubs 49 s alone vs 53-59 s
+# with 2 helpers; at 40 clubs all within 6 %; decision 0099).
+CLUB_POOL_FROM = 40
 # Clubs whose inputs load side by side. Most of their time is waiting for answers (PEGELONLINE,
 # GeoSphere, BAFU, DWD); on the simulated Pi with the 29 Nov 17:00 run's answer times, 4 cut that
 # wait from 47 to 26 s and 8 only to 21 s (decision 0080). GKD still gets one request at a time.
