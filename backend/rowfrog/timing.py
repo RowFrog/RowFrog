@@ -12,7 +12,7 @@ and, at level 2 (the default), the slowest items of each kind (club builds, lake
 map steps, pictures, ...) and per-source answer times (p50, p95, max). The numbers also
 go to files next to the job's state (TIMING_DIR, else <state folder>/timing):
 
-- timing_YYYY-MM.csv: one row per run (Date local, UTC_Offset, then one column per
+- timing_YYYY-MM.csv: one row per run (date local, utc_offset, then one column per
   value), the way the Pi's own monitors keep their data, for charts and a Pi tile;
 - items-<UTC>.csv: one row per item of one run (kind, id, seconds, CPU seconds, units),
   so a single club or lake can be followed across runs; kept ITEMS_DAYS days;
@@ -271,7 +271,7 @@ class Timing:
     def _row(self, clubs: str) -> tuple[list[str], list[str]]:
         local = self.started_at.astimezone()
         offset = local.strftime("%z")
-        head = ["Date", "UTC_Offset", "run_utc", "job", "clubs", "wall_s", "cpu_main_s", "cpu_helpers_s",
+        head = ["date", "utc_offset", "run_utc", "job", "clubs", "wall_s", "cpu_main_s", "cpu_helpers_s",
                 "peak_main_mb", "peak_helpers_mb", "disk_read_mb", "disk_written_mb"]
         row = [local.strftime("%Y-%m-%d %H:%M:%S"), f"{offset[:3]}:{offset[3:]}", _utc(self.started_at), self.job, clubs]
         row += [f"{self.values.get(k, 0):.1f}" for k in ("wall", "cpu_main", "cpu_helpers", "peak_main_mb",
@@ -361,6 +361,22 @@ def _utc(t: datetime) -> str:
     return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+# Before 6 Dec 2026 the first two columns were "Date, UTC_Offset"; the Pi monitors and
+# RowFrog now write them in lower case (shared plan, pick N2b). A file of this month
+# whose other columns match gets its header line rewritten once, instead of a new file.
+OLD_FIRST = ["Date", "UTC_Offset"]
+
+
+def _rename_first_columns(path: Path, head: list[str]) -> None:
+    text = path.read_text(encoding="utf-8")
+    rest = text.split("\n", 1)[1] if "\n" in text else ""
+    buf = io.StringIO()
+    csv.writer(buf).writerow(head)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(buf.getvalue() + rest, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def _matching(path: Path, head: list[str]) -> Path:
     """`path`, or a numbered one beside it when the file's columns differ (a code update in mid-month)."""
     n = 1
@@ -372,6 +388,9 @@ def _matching(path: Path, head: list[str]) -> Path:
         except OSError:
             first = []
         if first == head:
+            return candidate
+        if first[:2] == OLD_FIRST and first[2:] == head[2:]:
+            _rename_first_columns(candidate, head)
             return candidate
         n += 1
         candidate = path.with_name(f"{path.stem}.{n}{path.suffix}")
