@@ -142,14 +142,14 @@ test("/calls adds one run's lines by category, and a run sent twice only once", 
   const run = { run: "publish-20261128T120000Z-1", job: "publish", day: today(), lines: [LINE, { ...LINE, category: "sleet", requests: 0, calls: 1.2, variables: "rain,snowfall" }] };
   assert.equal((await post(run)).status, 200);
   assert.deepEqual(await (await post(run)).json(), { ok: true, again: true });
-  const next = { ...run, run: "publish-20261128T123000Z-1", lines: [{ ...LINE, failed: 1, offline: 1, variables: "" }, { service: "dwd", category: "radar", part: "all", requests: 10, failed: 0, points: 0, calls: 0 }] };
+  const next = { ...run, run: "publish-20261128T123000Z-1", lines: [{ ...LINE, failed: 1, offline: 1, variables: "" }, { service: "dwd", category: "radar", part: "all", requests: 10, failed: 0, points: 0, calls: 0, bytes_in: 5000, bytes_out: 300 }] };
   assert.equal((await post(next)).status, 200);
   const { days, rows } = await (await get("/calls", { key: KEY })).json();
   assert.equal(days, 35);
   assert.deepEqual(rows, [
-    { day: today(), job: "publish", service: "dwd", category: "radar", part: "all", requests: 10, failed: 0, offline: 0, points: 0, calls: 0, variables: "" },
-    { day: today(), job: "publish", service: "open-meteo", category: "club-48h", part: "used", requests: 4, failed: 1, offline: 1, points: 120, calls: 168, variables: "cape,temperature_2m" },
-    { day: today(), job: "publish", service: "open-meteo", category: "sleet", part: "used", requests: 0, failed: 0, offline: 0, points: 60, calls: 1.2, variables: "rain,snowfall" },
+    { day: today(), job: "publish", service: "dwd", category: "radar", part: "all", requests: 10, failed: 0, offline: 0, points: 0, calls: 0, variables: "", bytes_in: 5000, bytes_out: 300 },
+    { day: today(), job: "publish", service: "open-meteo", category: "club-48h", part: "used", requests: 4, failed: 1, offline: 1, points: 120, calls: 168, variables: "cape,temperature_2m", bytes_in: 0, bytes_out: 0 },
+    { day: today(), job: "publish", service: "open-meteo", category: "sleet", part: "used", requests: 0, failed: 0, offline: 0, points: 60, calls: 1.2, variables: "rain,snowfall", bytes_in: 0, bytes_out: 0 },
   ]);
   assert.equal((await get("/calls", { key: "wrong" })).status, 401);
 });
@@ -187,7 +187,7 @@ test("the daily clean-up keeps loads, totals, lines and reports 25 months, runs 
   const old = ago(DETAIL_DAYS + 1), kept = ago(DETAIL_DAYS - 1);
   env.DB.db.exec(`INSERT INTO hits VALUES ('${old}', 'club', 'a', 1), ('${kept}', 'club', 'b', 1);
                   INSERT INTO budget VALUES ('${old}', 'open-meteo', 'publish', 1), ('${kept}', 'open-meteo', 'publish', 2);
-                  INSERT INTO calls VALUES ('${old}', 'publish', 'dwd', 'radar', 'all', 1, 0, 0, 0, 0, ''), ('${kept}', 'publish', 'dwd', 'radar', 'all', 2, 0, 0, 0, 0, '');
+                  INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables) VALUES ('${old}', 'publish', 'dwd', 'radar', 'all', 1, 0, 0, 0, 0, ''), ('${kept}', 'publish', 'dwd', 'radar', 'all', 2, 0, 0, 0, 0, '');
                   INSERT INTO reports VALUES ('${old}', 'budget', 't', '{}', ''), ('${kept}', 'budget', 't', '{}', '');
                   INSERT INTO call_runs VALUES ('a', '${ago(121)}'), ('b', '${ago(119)}');
                   INSERT INTO runs VALUES ('a', '${ago(121)}', 'publish', 't', 1, 'ok', 'ok', '{}', '[]'), ('b', '${ago(119)}', 'publish', 't', 1, 'ok', 'ok', '{}', '[]')`);
@@ -204,16 +204,16 @@ test("the daily clean-up adds up this and last month's lines into monthly totals
   const now = new Date();
   const month = now.toISOString().slice(0, 7);
   const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)).toISOString().slice(0, 10);
-  env.DB.db.exec(`INSERT INTO calls VALUES ('${month}-01', 'publish', 'open-meteo', 'club-48h', 'used', 2, 1, 0, 40, 56, ''),
-                    ('${month}-02', 'publish', 'open-meteo', 'club-48h', 'used', 3, 0, 0, 60, 84, ''),
-                    ('${lastMonth}', 'publish', 'open-meteo', 'club-48h', 'used', 1, 0, 0, 10, 14, '');
-                  INSERT INTO call_months VALUES ('2020-01', 'publish', 'dwd', 'radar', 'all', 9, 0, 0, 0, 0, 31)`);
+  env.DB.db.exec(`INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables, bytes_in) VALUES ('${month}-01', 'publish', 'open-meteo', 'club-48h', 'used', 2, 1, 0, 40, 56, '', 1000),
+                    ('${month}-02', 'publish', 'open-meteo', 'club-48h', 'used', 3, 0, 0, 60, 84, '', 2000),
+                    ('${lastMonth}', 'publish', 'open-meteo', 'club-48h', 'used', 1, 0, 0, 10, 14, '', 0);
+                  INSERT INTO call_months (month, job, service, category, part, requests, failed, offline, points, calls, days) VALUES ('2020-01', 'publish', 'dwd', 'radar', 'all', 9, 0, 0, 0, 0, 31)`);
   await worker.scheduled({}, env);
-  const rows = env.DB.rows("SELECT month, requests, failed, points, calls, days FROM call_months ORDER BY month");
+  const rows = env.DB.rows("SELECT month, requests, failed, points, calls, days, bytes_in FROM call_months ORDER BY month");
   assert.deepEqual(rows, [
-    { month: "2020-01", requests: 9, failed: 0, points: 0, calls: 0, days: 31 },
-    { month: lastMonth.slice(0, 7), requests: 1, failed: 0, points: 10, calls: 14, days: 1 },
-    { month, requests: 5, failed: 1, points: 60, calls: 140, days: 2 },
+    { month: "2020-01", requests: 9, failed: 0, points: 0, calls: 0, days: 31, bytes_in: 0 },
+    { month: lastMonth.slice(0, 7), requests: 1, failed: 0, points: 10, calls: 14, days: 1, bytes_in: 0 },
+    { month, requests: 5, failed: 1, points: 60, calls: 140, days: 2, bytes_in: 3000 },
   ]);
 });
 

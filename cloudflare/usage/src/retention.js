@@ -25,8 +25,8 @@ export function monthTotals(env, now = Date.now()) {
         "FROM places WHERE day >= ? GROUP BY substr(day, 1, 7), kind, id"
     ).bind(since),
     env.DB.prepare(
-      "INSERT OR REPLACE INTO call_months (month, job, service, category, part, requests, failed, offline, points, calls, days) " +
-        "SELECT substr(day, 1, 7), job, service, category, part, SUM(requests), SUM(failed), SUM(offline), MAX(points), SUM(calls), COUNT(*) " +
+      "INSERT OR REPLACE INTO call_months (month, job, service, category, part, requests, failed, offline, points, calls, days, bytes_in, bytes_out) " +
+        "SELECT substr(day, 1, 7), job, service, category, part, SUM(requests), SUM(failed), SUM(offline), MAX(points), SUM(calls), COUNT(*), SUM(bytes_in), SUM(bytes_out) " +
         "FROM calls WHERE day >= ? GROUP BY substr(day, 1, 7), job, service, category, part"
     ).bind(since),
   ];
