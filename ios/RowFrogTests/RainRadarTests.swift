@@ -9,6 +9,15 @@ final class RainRadarTests: XCTestCase {
         return RainRadar(reference: start, steps: steps)
     }
 
+    /// DWD gives the rain of 5 minutes; 0.487 mm is drawn yellow (5-7.5 mm/h) on its map.
+    func testReadingIsPerHour() throws {
+        let body = #"{"features":[{"properties":{"RV_ANALYSIS":0.487,"TIME":"2026-12-06T18:50:00Z","REFERENCE_TIME":"2026-12-06T18:50:00Z"}}]}"#
+        let reading = try RadarClient.reading(from: Data(body.utf8))
+        XCTAssertEqual(reading.step.mmPerHour, 5.844, accuracy: 0.0001)
+        let dry = #"{"features":[{"properties":{"RV_ANALYSIS":-0.0003,"TIME":"2026-12-06T18:50:00Z","REFERENCE_TIME":"2026-12-06T18:50:00Z"}}]}"#
+        XCTAssertEqual(try RadarClient.reading(from: Data(dry.utf8)).step.mmPerHour, 0)
+    }
+
     func testDry() {
         XCTAssertNil(radar([0, 0, 0.05, 0]).firstRain)
         XCTAssertEqual(radar([0, 0, 0.05, 0]).summary, "No rain in the next 2 hours")

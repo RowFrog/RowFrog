@@ -12,6 +12,10 @@ struct RadarClient {
     static let isoTime = ISO8601DateFormatter()
 
     static let wms = URL(string: "https://maps.dwd.de/geoserver/dwd/wms")!
+    /// DWD's RV value at a point is the rain of the 5 minutes up to its time, in mm
+    /// (the layer's description says mm/h, but only its map colours are per hour;
+    /// checked 6 Dec 2026 against DWD's hourly RS product). Times 12 is mm per hour.
+    static let perHour = 60.0 / 5
     /// A reading that has not answered within 20 seconds counts as failed, so the
     /// rain tile says so instead of waiting a minute. DWD usually answers in one or
     /// two, but on some evenings its server takes over 10 (11 Nov 2026: the first
@@ -64,13 +68,18 @@ struct RadarClient {
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw URLError(.badServerResponse)
         }
+        return try Self.reading(from: data)
+    }
+
+    /// One GetFeatureInfo answer as a step in mm per hour, and the radar picture it belongs to.
+    static func reading(from data: Data) throws -> (step: RadarStep, reference: Date) {
         guard let props = try JSONDecoder().decode(FeatureInfo.self, from: data).features.first?.properties,
             let at = RadarClient.isoTime.date(from: props.time),
             let reference = RadarClient.isoTime.date(from: props.reference)
         else {
             throw URLError(.cannotParseResponse)
         }
-        return (RadarStep(time: at, mmPerHour: max(0, props.value ?? 0)), reference)
+        return (RadarStep(time: at, mmPerHour: max(0, props.value ?? 0) * perHour), reference)
     }
 
     private struct FeatureInfo: Decodable {
