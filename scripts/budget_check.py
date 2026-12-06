@@ -77,8 +77,8 @@ def main() -> int:
     # The same report for the Costs page (api.rowfrog.com/costs): limits next to the calls, kept 120 days.
     if rows is not None:
         usage.report_budget({"kind": "budget", "day": today.isoformat(), "time": summary_data["time"], "summary": summary_data, "markdown": text})
-    # For the Pi's RowFrog tile, next to budget-latest.json (written whole).
-    write_json(out.parent / "call-costs-latest.json", call_costs.summary(lines, today, now, app))
+    # For the Pi's RowFrog tile, next to budget_latest.json (written whole; decision 0100).
+    write_json(out.parent / "call_costs_latest.json", call_costs.summary(lines, today, now, app))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:

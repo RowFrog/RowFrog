@@ -409,3 +409,16 @@ def test_an_upload_batch_is_a_line_per_kind(monkeypatch):
     assert lines[("r2", "club-forecast")] == {**lines[("r2", "club-forecast")], "requests": 2, "failed": 0, "bytes_out": 150}
     assert lines[("r2", "lake-view")]["bytes_out"] == 3000
     assert lines[("r2", "maps")]["failed"] == 1 and lines[("r2", "maps")]["bytes_out"] == 0
+
+
+def test_services_state_path_takes_the_new_name_first(tmp_path, monkeypatch):
+    """Decision 0100: services_state.json first, the old services-state.json until the Pi project renames it."""
+    monkeypatch.delenv("SERVICES_STATE", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    folder = tmp_path / "data" / "connection"
+    assert call_log.services_state_path() == folder / "services_state.json"
+    folder.mkdir(parents=True)
+    (folder / "services-state.json").write_text("{}")
+    assert call_log.services_state_path() == folder / "services-state.json"
+    (folder / "services_state.json").write_text("{}")
+    assert call_log.services_state_path() == folder / "services_state.json"

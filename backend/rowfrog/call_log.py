@@ -366,10 +366,21 @@ def archive_folder(base: Path) -> Path:
     return base.parent.parent / "archive"  # STATE/call_log -> ../archive next to STATE
 
 
+def services_state_path() -> Path:
+    """The connection monitor's state file: SERVICES_STATE when set, else services_state.json in
+    ~/data/connection, or its old name services-state.json until the Pi project's rename (its step 3)."""
+    configured = os.environ.get("SERVICES_STATE")
+    if configured:
+        return Path(configured).expanduser()
+    folder = Path("~/data/connection").expanduser()
+    new = folder / "services_state.json"
+    return new if new.exists() or not (folder / "services-state.json").exists() else folder / "services-state.json"
+
+
 def net_state(now: datetime) -> str | None:
     """The Pi's connection monitor's view of the network ("down" or "lan") when it is at most 10 minutes old.
     Only those two of its own probes are used; "ok" and "partial" (a service down) say nothing new."""
-    path = Path(os.environ.get("SERVICES_STATE", "~/data/connection/services-state.json")).expanduser()
+    path = services_state_path()
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
         state = str(body.get("state", "")).lower()
@@ -384,7 +395,7 @@ def net_state(now: datetime) -> str | None:
 def services_state(now: datetime) -> str:
     """The connection monitor's whole state for the run's info: ok, partial, lan, down;
     "old" when its file is more than 10 minutes old, "none" without the file."""
-    path = Path(os.environ.get("SERVICES_STATE", "~/data/connection/services-state.json")).expanduser()
+    path = services_state_path()
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
         state = re.sub(r"[^a-z]", "", str(body.get("state", "")).lower())[:12] or "none"

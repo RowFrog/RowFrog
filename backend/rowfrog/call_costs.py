@@ -3,8 +3,8 @@
 scripts/budget_check.py reads the usage counter's call lines (usage.calls(),
 written by call_log.py) and the app side (cloudflare_usage.app_requests), and
 this module turns them into a Markdown table for the report and a small JSON
-summary for the Pi's RowFrog tile (call-costs-latest.json next to
-budget-latest.json). The tile reads only this summary, never the raw lines,
+summary for the Pi's RowFrog tile (call_costs_latest.json next to
+budget_latest.json). The tile reads only this summary, never the raw lines,
 so their format can change.
 """
 
@@ -86,7 +86,7 @@ def _mb(n: int) -> str:
 
 
 def summary(rows: list[dict] | None, today: date, now: datetime, app: dict[str, int] | None = None) -> dict:
-    """call-costs-latest.json: yesterday's calls per service, Open-Meteo's top categories and used share."""
+    """call_costs_latest.json: yesterday's calls per service, Open-Meteo's top categories and used share."""
     yesterday = today - timedelta(days=1)
     body: dict = {"version": VERSION, "time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                   "day": yesterday.isoformat(), "ok": rows is not None, "services": [], "open_meteo": None, "app": app}
