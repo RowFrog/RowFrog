@@ -22,6 +22,21 @@ export const RADAR_CREDIT = key("Radar: Deutscher Wetterdienst (DWD), CC BY 4.0"
 const iso = (ms) => new Date(ms).toISOString().replace(".000", "");
 
 const READ_TIMEOUT = 20000;
+/**
+ * DWD's RV value at a point is the rain of the 5 minutes up to its time, in mm (the layer's
+ * description says mm/h, but only its map colours are per hour; checked 6 Dec 2026 against
+ * DWD's hourly RS product). Times 12 is mm per hour (RadarClient.perHour).
+ */
+export const PER_HOUR = 60 / 5;
+
+/** One GetFeatureInfo answer: { time, mm (per hour), reference } (times in ms). */
+export function parseReading(body) {
+  const props = body?.features?.[0]?.properties;
+  const at = Date.parse(props?.TIME);
+  const reference = Date.parse(props?.REFERENCE_TIME);
+  if (!props || Number.isNaN(at) || Number.isNaN(reference)) throw new Error("radar");
+  return { time: at, mm: Math.max(0, props.RV_ANALYSIS ?? 0) * PER_HOUR, reference };
+}
 
 async function reading(point, at) {
   const d = 0.01;
@@ -35,11 +50,7 @@ async function reading(point, at) {
   // A reading that has not answered within 10 seconds counts as failed (RadarClient.session).
   const response = await fetch(`${DWD_WMS}?${query}`, { signal: AbortSignal.timeout(READ_TIMEOUT) });
   if (!response.ok) throw new Error(`radar ${response.status}`);
-  const props = (await response.json()).features?.[0]?.properties;
-  const at2 = Date.parse(props?.TIME);
-  const reference = Date.parse(props?.REFERENCE_TIME);
-  if (!props || Number.isNaN(at2) || Number.isNaN(reference)) throw new Error("radar");
-  return { time: at2, mm: Math.max(0, props.RV_ANALYSIS ?? 0), reference };
+  return parseReading(await response.json());
 }
 
 /** Now and every 15 minutes up to two hours ahead: { reference, steps: [{ time, mm }] } (times in ms). */

@@ -30,12 +30,18 @@ def test_no_rain_comes_back_as_zero():
     assert (at, mm, reference) == (REFERENCE, 0.0, REFERENCE)
 
 
+def test_a_reading_is_rain_of_5_minutes_given_per_hour():
+    # 0.487 mm in 5 minutes: DWD's map draws it yellow (5-7.5 mm/h), checked 6 Dec 2026.
+    _, mm, _ = dwd_radar.parse_reading(answer(REFERENCE, 0.487))
+    assert mm == pytest.approx(5.844)
+
+
 def test_nowcast_reads_two_hours_from_the_reference():
     def handler(request: httpx.Request) -> httpx.Response:
         time = request.url.params.get("TIME")
         at = datetime.fromisoformat(time.replace("Z", "+00:00")) if time else REFERENCE
         # Rain from 30 minutes after the latest picture.
-        return httpx.Response(200, json=answer(at, 1.5 if at >= REFERENCE + timedelta(minutes=30) else None))
+        return httpx.Response(200, json=answer(at, 0.125 if at >= REFERENCE + timedelta(minutes=30) else None))
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -45,7 +51,7 @@ def test_nowcast_reads_two_hours_from_the_reference():
     assert block["reference"] == REFERENCE.isoformat()
     assert len(block["steps"]) == 9
     assert block["steps"][0] == {"time": REFERENCE.isoformat(), "mmPerHour": 0.0}
-    assert block["steps"][2]["mmPerHour"] == 1.5
+    assert block["steps"][2]["mmPerHour"] == 1.5  # 0.125 mm in 5 minutes
     assert block["steps"][-1]["time"] == (REFERENCE + timedelta(hours=2)).isoformat()
 
 
@@ -184,11 +190,12 @@ def test_the_file_gives_the_wms_block(composite):
     mrc = blocks["mrc"]
     assert mrc["reference"] == REFERENCE.isoformat()
     assert [s["time"] for s in mrc["steps"]] == [(REFERENCE + timedelta(minutes=m)).isoformat() for m in range(0, 121, 15)]
-    # 32-bit as DWD's WMS: raw 6 is 0.004999999888241291 there, 0.0 after rounding to 2 digits.
+    # 32-bit as DWD's WMS (raw 6 is 0.004999999888241291 mm in 5 minutes), then per hour.
     np = pytest.importorskip("numpy")
     gain, offset = np.float32(0.000999999931780621), np.float32(-0.000999999931780621)
-    assert [s["mmPerHour"] for s in mrc["steps"]] == [round(float(np.float32(6 + m) * gain + offset), 2) for m in range(0, 121, 15)]
-    assert mrc["steps"][0]["mmPerHour"] == 0.0  # where 64-bit floats would give 0.01
+    expected = [round(float(np.float32(6 + m) * gain + offset) * dwd_radar.PER_HOUR, 2) for m in range(0, 121, 15)]
+    assert [s["mmPerHour"] for s in mrc["steps"]] == expected
+    assert mrc["steps"][0]["mmPerHour"] == 0.06
     assert all(s["mmPerHour"] == 0.0 for s in blocks["edge"]["steps"])  # no data counts as no rain, as from the WMS
 
 

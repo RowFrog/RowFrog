@@ -22,6 +22,13 @@ number, and one radar picture for every step. The values are the WMS's to the
 digit (compared on 29 Nov 2026, 300 of 300 readings). If the file can't be had
 or read, the clubs are read from the WMS as before.
 
+Unit: both give the rain of the 5 minutes that end at the step's time, in mm
+(the file's quantity is ACRR, from 5 minutes before to the time; DWD's hourly
+RS product of the same nowcast is the sum of 12 of them, checked 6 Dec 2026
+on all 748 rainy cells). The WMS's description says "mm/h", but only its map
+colours are in mm/h. So every value is multiplied by 12 (PER_HOUR) here, and
+the forecast file's mmPerHour is rain per hour like the model's.
+
 Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 """
 
@@ -52,6 +59,9 @@ READING_ERRORS = (httpx.HTTPError, OSError, KeyError, IndexError, ValueError)
 FILE_URL = "https://opendata.dwd.de/weather/radar/composite/rv/composite_rv_LATEST.tar"
 # The data set inside each HDF5 file of the tar, as GDAL names it.
 FILE_DATA = "//dataset1/data1/data"
+
+# DWD's RV value is the rain of 5 minutes; times 12 is the rain per hour.
+PER_HOUR = 60 / 5
 
 requests_made = 0
 
@@ -86,7 +96,7 @@ def parse_reading(body: dict) -> tuple[datetime, float, datetime]:
     """(time, mm per hour, reference time) from one GetFeatureInfo answer."""
     props = body["features"][0]["properties"]
     value = props.get("RV_ANALYSIS")
-    return _parse_time(props["TIME"]), max(0.0, value or 0.0), _parse_time(props["REFERENCE_TIME"])
+    return _parse_time(props["TIME"]), max(0.0, value or 0.0) * PER_HOUR, _parse_time(props["REFERENCE_TIME"])
 
 
 async def _reading(client: httpx.AsyncClient, lat: float, lon: float, time: datetime | None) -> tuple[datetime, float, datetime]:
@@ -188,7 +198,7 @@ def read_composite(content: bytes, points: dict[str, tuple[float, float]]) -> di
             values[minutes] = step
     blocks = {}
     for i, club_id in enumerate(points):
-        steps = [(reference + timedelta(minutes=m), max(0.0, values[m][i])) for m in sorted(wanted)]
+        steps = [(reference + timedelta(minutes=m), max(0.0, values[m][i]) * PER_HOUR) for m in sorted(wanted)]
         blocks[club_id] = {
             "reference": reference.isoformat(),
             "steps": [{"time": at.isoformat(), "mmPerHour": round(mm, 2)} for at, mm in steps],

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ahead, rainOutlook, rainLines, skyNow, radarSummary, radarFrames, radarRegion, nearestFrame, radarCovers, radarTitleMark, radarStatus } from "../public/app/radar.js";
+import { parseReading, ahead, rainOutlook, rainLines, skyNow, radarSummary, radarFrames, radarRegion, nearestFrame, radarCovers, radarTitleMark, radarStatus } from "../public/app/radar.js";
 import { conditionData, conditionDetail } from "../public/app/values.js";
 import { time } from "../public/app/shared.js";
 
@@ -8,6 +8,15 @@ const MIN = 60000;
 const now = Math.floor(Date.now() / (5 * MIN)) * 5 * MIN;
 const radar = (values) => ({ reference: now, steps: values.map((mm, i) => ({ time: now + i * 15 * MIN, mm })) });
 const hour = (offset, mm = 0, code = 0) => ({ time: new Date(Math.floor(now / 3600000) * 3600000 + offset * 3600000).toISOString(), precipitationMm: mm, weatherCode: code });
+
+test("a radar reading is DWD's rain of 5 minutes, given per hour", () => {
+  // 0.487 mm in 5 minutes: DWD's map draws it yellow (5-7.5 mm/h), checked 6 Dec 2026.
+  const body = (v) => ({ features: [{ properties: { RV_ANALYSIS: v, TIME: "2026-12-06T18:50:00Z", REFERENCE_TIME: "2026-12-06T18:50:00Z" } }] });
+  assert.ok(Math.abs(parseReading(body(0.487)).mm - 5.844) < 1e-9);
+  assert.equal(parseReading(body(-0.0003)).mm, 0);
+  assert.equal(parseReading(body(null)).time, Date.parse("2026-12-06T18:50:00Z"));
+  assert.throws(() => parseReading({ features: [] }));
+});
 
 test("the radar ahead of a moment keeps at least half an hour", () => {
   const r = radar([0, 0, 0, 0, 0, 0, 0, 0, 0]);
