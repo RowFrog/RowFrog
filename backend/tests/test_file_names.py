@@ -25,6 +25,9 @@ def old_state(base):
     make(state / "lake-grids" / "ammersee.pickle")
     make(state / "dwd-ladder" / "compare-2026-12.jsonl")
     make(state / "copernicus-deferred.json", "{}\n")
+    make(state / "site-files.txt.gz")
+    make(state / "deleted-files.txt")
+    make(state / "publish-weather.pickle")
     make(state / "timing" / "timing_2026-11.csv", "Date,UTC_Offset,run_utc\n2026-11-01 10:00:00,+01:00,x\n")
     make(state / "timing" / "timing_2026-12.2.csv", "Date,UTC_Offset,run_utc,more\n1,2,3,4\n")
     make(state / "timing" / "model-check_2026-12.csv", "Date,UTC_Offset,run_utc\n1,2,3\n")
@@ -48,6 +51,9 @@ def test_every_old_name_moves_once_and_headers_go_lower_case(tmp_path):
         "state/lake_grids/ammersee.pickle",
         "state/dwd_ladder/compare_2026-12.jsonl",
         "state/copernicus_deferred.json",
+        "state/site_files.txt.gz",
+        "state/deleted_files.txt",
+        "state/publish_weather.pickle",
         "state/timing/publish_2026-11.csv",
         "state/timing/publish_2026-12.2.csv",
         "state/timing/model_check_2026-12.csv",
@@ -73,7 +79,7 @@ def test_the_links_go_after_30_days(tmp_path):
     assert json.loads((state / file_names.RECORD).read_text())
     assert file_names.migrate_state(state, state / "sources_status.json", NOW + timedelta(days=29)) == []
     lines = file_names.migrate_state(state, state / "sources_status.json", NOW + timedelta(days=30))
-    assert lines == ["  file names: 4 links under the old names removed after 30 days"]
+    assert lines == ["  file names: 5 links under the old names removed after 30 days"]
     assert not (state / "call-log").exists() and (state / "call_log" / "2026-12-05.jsonl").exists()
     assert not (state / file_names.RECORD).exists()
 
@@ -95,15 +101,18 @@ def test_a_folder_already_started_under_the_new_name_is_joined(tmp_path):
 
 
 def test_the_model_check_store(tmp_path):
+    # The store is a git clone that commits all it holds: no link, no lock or record file in it.
+    tmp_path = tmp_path / "model_check_store"
     make(tmp_path / "summary-history.jsonl", "{}\n")
     make(tmp_path / "measured" / "gkd" / "water-16005701.csv")
     make(tmp_path / "measured" / "gkd" / "wind_200057.csv")
     make(tmp_path / "forecasts" / "2026" / "12" / "06-04-app.csv.gz")
     make(tmp_path / "forecasts" / "2026" / "12" / "06-04.csv.gz")
     file_names.migrate_store(tmp_path, NOW)
-    assert (tmp_path / "summary_history.jsonl").is_file() and (tmp_path / "summary-history.jsonl").is_symlink()
+    assert (tmp_path / "summary_history.jsonl").is_file() and not (tmp_path / "summary-history.jsonl").exists()
     assert sorted(p.name for p in (tmp_path / "measured" / "gkd").iterdir()) == ["water_16005701.csv", "wind_200057.csv"]
     assert sorted(p.name for p in (tmp_path / "forecasts" / "2026" / "12").iterdir()) == ["06-04.csv.gz", "06-04_app.csv.gz"]
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".")]
 
 
 def test_a_missing_folder_is_left_alone(tmp_path):

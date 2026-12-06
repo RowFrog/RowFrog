@@ -8,7 +8,9 @@ months included, the first time a job starts after the update:
 - state folder: sources-status.json -> sources_status.json, call-log/ -> call_log/,
   water-log/ -> water_log/ (satellite-water-* -> satellite_water_*, station-water-* ->
   station_water_*), call_log/places-YYYY-MM-DD.json -> places_YYYY-MM-DD.json, lake-grids/ -> lake_grids/, dwd-ladder/ -> dwd_ladder/ (compare-* ->
-  compare_*), copernicus-deferred.json -> copernicus_deferred.json;
+  compare_*), copernicus-deferred.json, site-files.txt.gz, deleted-files.txt and
+  publish-weather.pickle -> copernicus_deferred.json, site_files.txt.gz, deleted_files.txt,
+  publish_weather.pickle;
 - timing/: timing_YYYY-MM.csv -> publish_YYYY-MM.csv, <job-name>_YYYY-MM.csv ->
   <job_name>_YYYY-MM.csv, items-/trace-<job>-<UTC> -> items_/trace_<job>_<UTC>, and the
   header `Date, UTC_Offset` -> `date, utc_offset` in every month;
@@ -18,8 +20,8 @@ months included, the first time a job starts after the update:
   forecasts/YYYY/MM/DD-HH-app.csv.gz -> DD-HH_app.csv.gz.
 
 Where something outside RowFrog may still read the old name (the Pi's connection monitor and
-script folder: sources-status.json, call-log/, water-log/, dwd-ladder/,
-summary-history.jsonl), a link with the old name is left for LINK_DAYS days, then removed by
+script folder: sources-status.json, call-log/, water-log/, dwd-ladder/, deleted-files.txt),
+a link with the old name is left for LINK_DAYS days, then removed by
 the first job run after that. Each step looks only at what is still there under an old name,
 so running it again changes nothing. A failure is printed and never stops a job.
 """
@@ -46,7 +48,12 @@ STATE_FOLDERS = (  # old, new, leave a link
     ("lake-grids", "lake_grids", False),
     ("dwd-ladder", "dwd_ladder", True),
 )
-STATE_FILES = (("copernicus-deferred.json", "copernicus_deferred.json", False),)
+STATE_FILES = (
+    ("copernicus-deferred.json", "copernicus_deferred.json", False),
+    ("site-files.txt.gz", "site_files.txt.gz", False),
+    ("deleted-files.txt", "deleted_files.txt", True),       # the Pi's script folder deletes on R2 by this list
+    ("publish-weather.pickle", "publish_weather.pickle", False),
+)
 MONTH_FILE = re.compile(r"^([a-z][a-z0-9-]*)_(\d{4}-\d{2})((?:\.\d+)?\.csv)$")
 RUN_FILE = re.compile(r"^(items|trace)-(.+)-(\d{8}T\d{4}Z)\.(csv|tsv)$")
 
@@ -58,8 +65,10 @@ def migrate_state(state: Path, status: Path | None = None, now: datetime | None 
 
 
 def migrate_store(store: Path, now: datetime | None = None) -> list[str]:
-    """Moves the files of the model check's store."""
-    return _guarded(store, lambda done: _store(store, done), now)
+    """Moves the files of the model check's store. The store is a git clone (branch model-check) that
+    commits everything in it, so nothing of this module's own is kept there: the lock sits beside
+    the store and no links are made (the Pi's script folder reads both names of summary_history)."""
+    return _guarded(store, lambda done: _store(store, done), now, lock_dir=store.parent)
 
 
 def rename_first_columns(path: Path, head: list[str]) -> None:
@@ -108,7 +117,7 @@ def _state(state: Path, status: Path | None, done: _Done) -> None:
 
 
 def _store(store: Path, done: _Done) -> None:
-    _move(store / "summary-history.jsonl", store / "summary_history.jsonl", True, done)
+    _move(store / "summary-history.jsonl", store / "summary_history.jsonl", False, done)
     _rename_in(store / "measured" / "gkd", lambda n: re.sub(r"^([a-z]+)-(.+\.csv)$", r"\1_\2", n), done)
     forecasts = store / "forecasts"
     if forecasts.is_dir():
@@ -176,12 +185,12 @@ def _rename_in(folder: Path, rename, done: _Done) -> None:
 # ---- bookkeeping ----------------------------------------------------------------------------
 
 
-def _guarded(folder: Path, step, now: datetime | None) -> list[str]:
+def _guarded(folder: Path, step, now: datetime | None, lock_dir: Path | None = None) -> list[str]:
     now = now or datetime.now(timezone.utc)
     if not folder.is_dir():
         return []
     try:
-        with open(folder / ".file-names.lock", "a") as lock:
+        with open((lock_dir or folder) / f".file-names-{folder.name}.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             done = _Done()
             step(done)
