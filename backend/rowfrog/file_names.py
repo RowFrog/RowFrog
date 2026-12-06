@@ -14,7 +14,8 @@ months included, the first time a job starts after the update:
   header `Date, UTC_Offset` -> `date, utc_offset` in every month;
 - archive/<year>/: call-log-YYYY-MM.jsonl.gz -> call_log_YYYY-MM.jsonl.gz;
 - the model check's store: summary-history.jsonl -> summary_history.jsonl,
-  measured/gkd/<kind>-<station>.csv -> <kind>_<station>.csv.
+  measured/gkd/<kind>-<station>.csv -> <kind>_<station>.csv,
+  forecasts/YYYY/MM/DD-HH-app.csv.gz -> DD-HH_app.csv.gz.
 
 Where something outside RowFrog may still read the old name (the Pi's connection monitor and
 script folder: sources-status.json, call-log/, water-log/, dwd-ladder/,
@@ -109,6 +110,10 @@ def _state(state: Path, status: Path | None, done: _Done) -> None:
 def _store(store: Path, done: _Done) -> None:
     _move(store / "summary-history.jsonl", store / "summary_history.jsonl", True, done)
     _rename_in(store / "measured" / "gkd", lambda n: re.sub(r"^([a-z]+)-(.+\.csv)$", r"\1_\2", n), done)
+    forecasts = store / "forecasts"
+    if forecasts.is_dir():
+        for month in sorted(p for p in forecasts.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]") if p.is_dir()):
+            _rename_in(month, lambda n: re.sub(r"^(\d{2}-\d{2})-app\.csv\.gz$", r"\1_app.csv.gz", n), done)
 
 
 def _timing_name(name: str) -> str:
