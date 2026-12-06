@@ -72,7 +72,7 @@ import httpx
 from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import api, call_log, file_names, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
@@ -394,7 +394,7 @@ class State:
     def weather_path(self) -> Path:
         """The weather parts (clubs, lakes, ice temperatures, outlooks, models, club runs) live in their own file next to the state file."""
         assert self.path
-        return self.path.with_name(f"{self.path.stem}-weather{self.path.suffix}")
+        return self.path.with_name(f"{self.path.stem}_weather{self.path.suffix}")
 
     def _load(self, path: Path) -> dict:
         """The saved state as one dict: today's two files, or the single file of before."""
@@ -462,7 +462,7 @@ class State:
             self._written["rest"] = rest_print
 
 
-# The state file's layout: 2 = the small rest in --state, the weather parts in <stem>-weather<suffix>.
+# The state file's layout: 2 = the small rest in --state, the weather parts in <stem>_weather<suffix>.
 STATE_FORMAT = 2
 # How the state files are packed: "gzip1" (default), "lzma0" or "none"; reading takes any of them.
 STATE_PACK = os.environ.get("STATE_PACK", "gzip1")
@@ -1816,16 +1816,16 @@ def start_uploader(out: Path) -> Uploader | None:
         return None
 
 
-SITE_FILES = "site-files.txt.gz"
-DELETED_FILES = "deleted-files.txt"
+SITE_FILES = "site_files.txt.gz"
+DELETED_FILES = "deleted_files.txt"
 
 
 def record_deleted_files(out: Path, folder: Path | None) -> int | None:
     """Writes which published files are gone since the last run, for the Pi's last copy to R2.
 
     Every file under `out` is listed (paths relative to it) and kept next to the state
-    (site-files.txt.gz, about 15 KB). The paths in the last run's list that are not on disk
-    any more go to deleted-files.txt, one per line (an empty file: nothing gone). That
+    (site_files.txt.gz, about 15 KB). The paths in the last run's list that are not on disk
+    any more go to deleted_files.txt, one per line (an empty file: nothing gone). That
     covers every way a file goes, whichever part of the publisher removed it. The Pi can
     then delete just those on R2 instead of comparing the whole site (decision 0081).
     The file only ever names the gap between two runs: when a run skips its last copy,
@@ -2264,6 +2264,11 @@ def main() -> int:
     parser.add_argument("--state", type=Path, help="file that keeps forecasts between runs")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
+    if args.state:
+        # The first run after the switch to the lower-case names (decision 0100) moves the old files
+        # before anything reads them, the state's weather part included.
+        for line in file_names.migrate_state(args.state.parent, source_status.status_path(args.state.parent)):
+            print(line)
     # Where the run's time goes (timing.py): files next to the state, or TIMING_DIR.
     timing.start("publish", args.state.parent / "timing" if args.state else None)
     with timing.step("start-up"):
@@ -2315,7 +2320,7 @@ def main() -> int:
             call_log.run_info(uploads={"sent": UPLOADER.sent, "batches": UPLOADER.batches,
                                        "failed": len(dict.fromkeys(UPLOADER.failed))})
             UPLOADER = None
-        # Files gone since the last run (deleted-files.txt next to the state, decision 0081).
+        # Files gone since the last run (deleted_files.txt next to the state, decision 0081).
         deleted = record_deleted_files(args.out, args.state.parent if args.state else None)
         if deleted is not None:
             call_log.run_info(deleted_files=deleted)

@@ -1216,7 +1216,7 @@ def test_the_state_is_two_packed_files_and_unchanged_weather_is_not_written_agai
     state = _small_state(path)
     state.save()
     assert [name for name, _ in publish.STATE_WRITES] == ["weather", "rest"]
-    assert path.read_bytes()[:2] == b"\x1f\x8b" and (tmp_path / "publish-weather.pickle").exists()
+    assert path.read_bytes()[:2] == b"\x1f\x8b" and (tmp_path / "publish_weather.pickle").exists()
     state.save()  # nothing changed: nothing written
     assert len(publish.STATE_WRITES) == 2
     again = publish.State(path)
@@ -1243,7 +1243,7 @@ def test_a_state_of_the_single_file_before_is_read_and_then_split(tmp_path):
     assert "a" in state.clubs and state.warn_cells["a"][1] == 7
     state.save()
     split = publish.State(path)
-    assert "a" in split.clubs and split.warn_cells["a"][1] == 7 and (tmp_path / "publish-weather.pickle").exists()
+    assert "a" in split.clubs and split.warn_cells["a"][1] == 7 and (tmp_path / "publish_weather.pickle").exists()
 
 
 def test_a_save_cut_off_halfway_leaves_the_last_whole_file(tmp_path, monkeypatch):
@@ -1324,7 +1324,7 @@ def test_files_gone_since_the_last_run_are_listed_for_the_last_copy(tmp_path):
     for name in ("clubs/a/forecast", "clubs/b/forecast", "lakes/x/satellite-latest-tiles/0-0.jpg"):
         (site / name).parent.mkdir(parents=True, exist_ok=True)
         (site / name).write_text("{}")
-    # First run: no list from a last run, so no deleted-files.txt (the Pi then syncs in full).
+    # First run: no list from a last run, so no deleted_files.txt (the Pi then syncs in full).
     assert publish.record_deleted_files(site, state) is None
     assert not (state / publish.DELETED_FILES).exists()
     # Nothing gone: an empty list.
