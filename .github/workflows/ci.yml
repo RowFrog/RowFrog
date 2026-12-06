@@ -262,15 +262,17 @@ jobs:
           # starts that migration again, so there is no second boot here.
           xcrun simctl boot "$DEVICE" || true
           if ! perl -e 'alarm 600; exec @ARGV' xcrun simctl bootstatus "$DEVICE" -b; then
-            echo "The simulator did not finish booting in 10 minutes."
+            echo "The simulator did not finish booting in 10 minutes." | tee unit-tests.log
             exit 1
           fi
+          # The log goes to the known-flake labels below (plan row 27).
+          set -o pipefail
           xcodebuild test-without-building \
             -project RowFrog.xcodeproj \
             -scheme RowFrog \
             -destination "id=$DEVICE" \
             "${COVERAGE[@]}" \
-            -only-testing:RowFrogTests
+            -only-testing:RowFrogTests 2>&1 | tee unit-tests.log
       - name: Run the UI tests (taps in the app)
         # A hung UI test step once held the newest-Xcode job for 35 minutes
         # (#255). Four tap tests take up to about 18 minutes on the Intel runners,
@@ -321,6 +323,11 @@ jobs:
       - name: UI test times in the run summary
         if: always()
         run: python3 ../scripts/ui_test_times.py ui-tests.log "${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
+      # Each failure labelled as a known flake (testdata/known-flakes.json) or
+      # NEW, so a red job shows at once whether it is new (plan row 27).
+      - name: Known flakes in the run summary
+        if: failure()
+        run: python3 ../scripts/known_flakes.py "${{ matrix.name }}" unit-tests.log ui-tests.log | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Coverage in the run summary
         if: always() && matrix.decides
         run: |
