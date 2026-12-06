@@ -44,6 +44,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
+from .. import cores
 from . import icon_native
 from .icon_native import Grid
 
@@ -290,8 +291,10 @@ def _pick(stored_cells: np.ndarray, values: np.ndarray, cell_ids: np.ndarray) ->
 # without the start-up cost of helper processes (about 4-5 s Pi CPU each). Checked 5 Dec 2026
 # (eccodes 2.50): 30 rounds of 32 ICON global and RUC files on 8 threads, values identical to
 # one at a time; 64 files 0.71 s -> 0.18 s wall on 4 cores, same CPU.
+# Default: the usable cores, at most 4 (decision 0099, Pi run study 5: a ladder first fill on the
+# simulated Pi 373 s with 1 thread, 258 s with 4; 8 threads on 8 cores no faster than 4).
 # RW_DWD_DECODE_THREADS=1 decodes one file at a time as before.
-DECODE_THREADS = max(1, int(os.environ.get("RW_DWD_DECODE_THREADS") or (os.process_cpu_count() or 1)))
+DECODE_THREADS = max(1, int(os.environ.get("RW_DWD_DECODE_THREADS") or cores.decode_threads()))
 _decode_lock = threading.BoundedSemaphore(DECODE_THREADS)
 
 
