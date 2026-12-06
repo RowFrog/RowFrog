@@ -5,12 +5,22 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      info_runners:
+        # The Apple Silicon probe (plan row 26, owner OK 2026-12-04) runs the two
+        # info jobs on arm64 runners; apple-silicon-probe.yml starts it.
+        description: "Runners for the Xcode 26 and iOS 18 info jobs"
+        type: choice
+        options: [intel, arm]
+        default: intel
 
 # A newer push to the same PR cancels the run still going for the older one
 # (382 CI runs in 3 days, Oct 2026), so the macOS runners are free sooner.
 # Runs on main always finish.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A started run (the Apple Silicon probe) has a group of its own, so it never
+  # pushes a waiting run on main out of the queue, nor the other way round.
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'workflow_dispatch' && '-dispatch' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -199,12 +209,12 @@ jobs:
             decides: true
             unit_minutes: 20
           - name: Xcode 26
-            runner: macos-26-intel
+            runner: ${{ inputs.info_runners == 'arm' && 'macos-26' || 'macos-26-intel' }}
             ios: "26"
             decides: false
             unit_minutes: 30
           - name: iOS 18
-            runner: macos-15-intel
+            runner: ${{ inputs.info_runners == 'arm' && 'macos-15' || 'macos-15-intel' }}
             ios: "18"
             decides: false
             unit_minutes: 25
