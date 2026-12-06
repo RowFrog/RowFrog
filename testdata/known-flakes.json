@@ -1,0 +1,35 @@
+{
+  "description": "Known flaky iOS CI failures (plan row 27). scripts/known_flakes.py labels each failure in a job's logs as one of these, or as new. Add an entry when a flake is understood; remove it once its cause is fixed and it no longer shows. 'pattern' is a Python regex matched against each failure line.",
+  "flakes": [
+    {
+      "id": "ui-query-timeout",
+      "pattern": "Failed to get matching snapshots: Timed out while evaluating UI query",
+      "note": "The app's main thread stays busy and the UI query gives up (swipes, tour; mostly Intel runners). Rows 8, 24, 28.",
+      "seen": "SwipeTests on main 4 Dec (run 47358649592) and on #813 4 Dec"
+    },
+    {
+      "id": "launch-timeout",
+      "pattern": "Timed out while launching application",
+      "note": "The first launch after a cold boot outlasts Xcode's launch limit on the Intel runners (#287).",
+      "seen": "#810 Xcode 26, 4 Dec"
+    },
+    {
+      "id": "terminate-failed",
+      "pattern": "Failed to terminate com\\.rowfrog\\.RowFrog",
+      "note": "app.launch() could not stop the previous app instance.",
+      "seen": "SwipeTests 2 Dec (job 143653548829), TapTests on #813 4 Dec"
+    },
+    {
+      "id": "runner-not-started",
+      "pattern": "never finished bootstrapping",
+      "note": "The UI test runner died before any test started; the step tries once more on a fresh boot.",
+      "seen": "main after #238"
+    },
+    {
+      "id": "simulator-boot",
+      "pattern": "The simulator did not finish booting in 10 minutes",
+      "note": "The simulator stayed in 'Data Migration' (Intel runners, #838).",
+      "seen": "#824 Xcode 26, 5 Dec (5-minute limit then)"
+    }
+  ]
+}
