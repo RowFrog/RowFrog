@@ -71,7 +71,7 @@ def _hours(start: datetime, count: int) -> list[open_meteo.ForecastHour]:
 
 
 def _radar_answer(time: datetime, reference: datetime) -> dict:
-    mm = 1.2 if time >= reference + timedelta(minutes=45) else -0.0003
+    mm = 0.1 if time >= reference + timedelta(minutes=45) else -0.0003  # mm in 5 minutes: 1.2 mm/h
     return {
         "features": [
             {
