@@ -235,3 +235,31 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
     assert p.line("pegelonline").startswith("PEGELONLINE: 1 stations asked, 2 requests (at most 2 per station), 0 with a value,")
     assert b.line("bafu").startswith("BAFU: 0 stations asked, 0 requests")
     api.reset_water_counts()
+
+
+def test_gkd_pages_go_one_at_a_time_unless_gkd_at_once_says_more(monkeypatch):
+    # Owner 29 Nov 2026: one GKD request at a time; GKD_AT_ONCE=2 is the Pi trial of 6 Dec 2026.
+    import asyncio
+
+    busy, most = [0], [0]
+
+    async def slow(client, station, kind, url):
+        busy[0] += 1
+        most[0] = max(most[0], busy[0])
+        await asyncio.sleep(0.01)
+        busy[0] -= 1
+        return ""
+
+    monkeypatch.setattr(gkd, "_get_page", slow)
+
+    async def four_at_once():
+        await asyncio.gather(*(gkd._page(None, str(n)) for n in range(4)))
+
+    for setting, expected in ((None, 1), ("2", 2), ("0", 1), ("x", 1)):
+        if setting is None:
+            monkeypatch.delenv("GKD_AT_ONCE", raising=False)
+        else:
+            monkeypatch.setenv("GKD_AT_ONCE", setting)
+        most[0] = 0
+        asyncio.run(four_at_once())
+        assert most[0] == expected, setting
