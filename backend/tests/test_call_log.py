@@ -264,11 +264,15 @@ def test_app_side_from_cloudflare_analytics():
     answer = {"data": {"viewer": {"zones": [{
         "all": [{"count": 1100}], "v1": [{"count": 1000}], "club_forecast": [{"count": 150}],
         "club_models": [{"count": 30}], "lake_view": [{"count": 40}], "maps": [{"count": 600}],
-        "pictures": [{"count": 20}], "status": [{"count": 10}]}]}}}
+        "pictures": [{"count": 20}], "status": [{"count": 10}], "monitor": [{"count": 7}]}]}}}
     assert cloudflare_usage.app_kinds(answer) == {
         "club-forecast": 120, "club-models": 30, "lake-view": 40, "maps": 600, "pictures": 20,
-        "status": 10, "other-files": 180, "backend": 100}
+        "status": 10, "other-files": 180, "backend": 100, "monitor": 7}
     query = cloudflare_usage.app_query()
+    assert 'monitor: httpRequestsAdaptiveGroups' in query and 'clientRequestHTTPHost: "monitor.rowfrog.com"' in query
+    # The monitor page is its own service in the call lines, never part of rowfrog-api.
+    post = call_costs.app_post({"maps": 600, "monitor": 7}, date(2026, 11, 27))
+    assert {(l["service"], l["category"], l["requests"]) for l in post["lines"]} == {("rowfrog-api", "maps", 600), ("monitor", "page", 7)}
     assert 'clientRequestPath_like: "/v1/lakes/%/view"' in query and "zoneTag: $z" in query
     with pytest.raises(ValueError):
         cloudflare_usage.app_kinds({"errors": [{"message": "no access"}]})

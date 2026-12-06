@@ -121,6 +121,8 @@ def summary(rows: list[dict] | None, today: date, now: datetime, app: dict[str, 
 
 def app_post(app: dict[str, int], day: date) -> dict:
     """The app side as call lines for the counter (job "app"), sent once a day; sent again, not added twice."""
-    lines = [{"service": "rowfrog-api", "category": kind, "part": "all", "requests": n, "failed": 0,
-              "offline": 0, "points": 0, "calls": 0.0, "variables": ""} for kind, n in sorted(app.items()) if n]
+    # The monitor page is not our API: its own service, so it never adds to rowfrog-api's figures.
+    lines = [{"service": "monitor" if kind == "monitor" else "rowfrog-api", "category": "page" if kind == "monitor" else kind,
+              "part": "all", "requests": n, "failed": 0, "offline": 0, "points": 0, "calls": 0.0, "variables": ""}
+             for kind, n in sorted(app.items()) if n]
     return {"run": f"app-{day.isoformat()}", "job": "app", "day": day.isoformat(), "lines": lines}

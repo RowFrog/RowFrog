@@ -2,7 +2,7 @@
 
 - Date: 2026-12-06
 - Status: accepted (owner, 6 Dec 2026, project thread "Review the logging doc": "Generally agreed" to splitting DWD by kind and model)
-- Where: `backend/rowfrog/call_log.py` (`RULES["dwd"]`, `Line.bytes_in` / `bytes_out`, `Log.counter`, `upload_kind`, `uploaded`), `backend/rowfrog/source_status.py` (a listener may return a byte counter), `backend/rowfrog/call_costs.py` ("MB in" column), `scripts/publish_static.py` (`Uploader`), `scripts/model_check.py` and `scripts/budget_check.py` (`timing.start`).
+- Where: `backend/rowfrog/call_log.py` (`RULES["dwd"]`, `Line.bytes_in` / `bytes_out`, `Log.counter`, `upload_kind`, `uploaded`), `backend/rowfrog/source_status.py` (a listener may return a byte counter), `backend/rowfrog/call_costs.py` ("MB in" column), `scripts/publish_static.py` (`Uploader`), `scripts/model_check.py` and `scripts/budget_check.py` (`timing.start`), `backend/rowfrog/cloudflare_usage.py` (`MONITOR_HOST`).
 
 ## Decision
 
@@ -11,6 +11,7 @@
 - The budget check's "Calls by category" table gets an "MB in" column; `call-costs-latest.json` gets `bytes_in` per service.
 - The forecast run's uploads to R2 while it runs (`Uploader`, rclone) become call lines of service `r2`: one request per file (each file is one R2 write, a class A operation), the files' bytes as `bytes_out`, by kind of file as on the app side: `club-forecast`, `club-models`, `lake-view`, `maps`, `pictures`, `status`, `other-files`.
 - The model check, the GKD log and the budget check start `timing` as the forecast run does: one row per run (wall, CPU, peak memory, disk read and written, net per source) in `timing/<job>_YYYY-MM.csv` next to `sources-status.json` (the Pi only).
+- The budget check counts the requests to the Pi's monitor page (`monitor.rowfrog.com`, owner yes 6 Dec 2026) from Cloudflare's request analytics, as it does the app side: one daily line, service `monitor`, category `page`. The page gets no Worker in front just to count it, so it uses no Worker requests and no D1 writes beyond that line.
 - `sources-status.json` stays one `dwd` entry: it tells the Pi's connection monitor whether DWD answers.
 
 ## Why
