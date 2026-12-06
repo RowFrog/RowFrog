@@ -198,6 +198,7 @@ def test_steps_decoded_on_several_processes_write_the_same_files(tmp_path, dwd, 
     def files(folder):
         return {p.relative_to(folder): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
 
+    monkeypatch.setattr(maps, "MAP_POOL_FROM", 2)  # the test run has fewer steps than the Pi's
     monkeypatch.setenv("MAP_WORKERS", "1")
     maps.build(tmp_path / "one", [CLUB], now)
     monkeypatch.setenv("MAP_WORKERS", "2")
@@ -213,3 +214,17 @@ def test_steps_decoded_on_several_processes_write_the_same_files(tmp_path, dwd, 
     monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", BrokenPool)
     maps.build(tmp_path / "broken", [CLUB], now)
     assert files(tmp_path / "broken") == files(tmp_path / "one")
+
+
+def test_a_few_steps_are_decoded_without_helper_processes(monkeypatch):
+    # Decision 0099: below MAP_POOL_FROM steps one process is faster than starting helpers.
+    import concurrent.futures
+
+    class NoPool:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("no helper processes for a few steps")
+
+    monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", NoPool)
+    monkeypatch.setenv("MAP_WORKERS", "4")
+    monkeypatch.setattr(maps, "_step_cuts", lambda job: {"step": job})
+    assert maps._cuts_of_steps(list(range(maps.MAP_POOL_FROM - 1))) == [{"step": n} for n in range(maps.MAP_POOL_FROM - 1)]
