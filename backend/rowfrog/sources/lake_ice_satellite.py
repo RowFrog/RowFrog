@@ -25,6 +25,7 @@ Data: Copernicus Land Monitoring Service, free and open, credit "Copernicus".
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import os
@@ -181,9 +182,14 @@ def _lake_pixels(data, t, ring: list[tuple[float, float]]) -> tuple[list[int], b
     """The same as _lake_pixels_loop, with numpy: the same even-odd test as inside(),
     with the same arithmetic in the same order for every pixel centre, so the
     result is identical to the bit (tests/test_lake_ice_mask.py), only much faster."""
+    return _apply(data, _hit(data.shape, t, ring))
+
+
+def _hit(shape: tuple[int, int], t, ring: list[tuple[float, float]]):
+    """Which pixels of a window of this shape and transform lie inside the outline (the mask)."""
     import numpy as np
 
-    rows, cols = data.shape
+    rows, cols = shape
     vx = np.arange(cols, dtype=np.float64)[np.newaxis, :] + 0.5
     vy = np.arange(rows, dtype=np.float64)[:, np.newaxis] + 0.5
     sa, sb, sc, sd, se, sf = t[:6]
@@ -201,6 +207,14 @@ def _lake_pixels(data, t, ring: list[tuple[float, float]]) -> tuple[list[int], b
         ys, xs = y[crosses], x[crosses]
         # Only where the edge crosses the row, so yj - yi is never 0 here.
         hit[crosses] ^= xs < (xj - xi) * (ys - yi) / (yj - yi) + xi
+    return hit
+
+
+def _apply(data, hit) -> tuple[list[int], bytearray]:
+    """The values inside the mask, row by row, and the map with 0 outside it."""
+    import numpy as np
+
+    rows, cols = data.shape
     inner = data[hit]
     values = [int(v) for v in inner]
     classes = bytearray(rows * cols)
@@ -215,7 +229,36 @@ def _lake_pixels(data, t, ring: list[tuple[float, float]]) -> tuple[list[int], b
     return values, classes
 
 
-def _read(path: str, day: date, shores: dict[str, list[tuple[float, float]]]) -> dict[str, SatellitePass]:
+@dataclass
+class Kept:
+    """What earlier looks worked out, kept between runs (publish_static keeps it next to its state):
+    each lake's mask, under the window's grid and the outline it was made for, and the passes of the
+    files already read, under their product id and the outlines they were read with. A mask whose
+    grid or outline differs, or a file not read with these outlines, is simply worked out again."""
+
+    masks: dict[str, tuple[tuple, bytes]] = field(default_factory=dict)  # lake -> (key, packed mask)
+    reads: dict[str, tuple[str, dict[str, SatellitePass]]] = field(default_factory=dict)  # product -> (shores print, passes)
+
+
+def shores_print(shores: dict[str, list[tuple[float, float]]]) -> str:
+    return hashlib.blake2b(repr(sorted(shores.items())).encode(), digest_size=16).hexdigest()
+
+
+def _kept_hit(kept: Kept | None, lake_id: str, shape: tuple[int, int], t, ring: list[tuple[float, float]]):
+    import numpy as np
+
+    if kept is None:
+        return _hit(shape, t, ring)
+    key = (hashlib.blake2b(repr(ring).encode(), digest_size=16).hexdigest(), tuple(t)[:6], tuple(shape))
+    found = kept.masks.get(lake_id)
+    if found and found[0] == key:
+        return np.unpackbits(np.frombuffer(found[1], dtype=np.uint8), count=shape[0] * shape[1]).reshape(shape).astype(bool)
+    hit = _hit(shape, t, ring)
+    kept.masks[lake_id] = (key, np.packbits(hit).tobytes())
+    return hit
+
+
+def _read(path: str, day: date, shores: dict[str, list[tuple[float, float]]], kept: Kept | None = None) -> dict[str, SatellitePass]:
     import rasterio
     from rasterio.windows import from_bounds
 
@@ -229,8 +272,10 @@ def _read(path: str, day: date, shores: dict[str, list[tuple[float, float]]]) ->
             rows, cols = data.shape
             if os.environ.get("ROWFROG_ICE_MASK") == "loop":
                 values, classes = _lake_pixels_loop(data, t, ring)
-            else:
+            elif kept is None:
                 values, classes = _lake_pixels(data, t, ring)
+            else:
+                values, classes = _apply(data, _kept_hit(kept, lake_id, data.shape, t, ring))
             p = count(values, day)
             if p.pixels >= MIN_PIXELS:
                 west, north = t @ (0, 0)
@@ -241,24 +286,41 @@ def _read(path: str, day: date, shores: dict[str, list[tuple[float, float]]]) ->
     return found
 
 
-def fetch(shores: dict[str, list[tuple[float, float]]], today: date) -> dict[str, list[SatellitePass]]:
-    """Passes of the last days per lake (oldest first), for lakes whose outline `shores` gives in lon/lat."""
+def fetch(shores: dict[str, list[tuple[float, float]]], today: date, kept: Kept | None = None) -> dict[str, list[SatellitePass]]:
+    """Passes of the last days per lake (oldest first), for lakes whose outline `shores` gives in lon/lat.
+    With `kept`, a file read before with the same outlines is not downloaded again, masks are reused
+    where the grid and outline are the same, and `kept` is brought up to date (only today's files stay)."""
     if not configured() or not shores:
         return {}
     global requests_made
     passes: dict[str, list[SatellitePass]] = {}
+    shown = shores_print(shores)
     try:
         with httpx.Client() as client, tempfile.TemporaryDirectory() as folder:
             products = _products(client, today)
-            client.headers["Authorization"] = f"Bearer {_token(client)}"
-            requests_made += 2 + len(products)
+            requests_made += 1
+            if kept is not None:
+                ids = {p["Id"] for p in products}
+                kept.reads = {k: v for k, v in kept.reads.items() if k in ids}
+                kept.masks = {k: v for k, v in kept.masks.items() if k in shores}
             for product in products:
                 day = date.fromisoformat(product["ContentDate"]["Start"][:10])
-                resp = client.get(DOWNLOAD.format(id=product["Id"]), timeout=120, follow_redirects=True)
-                resp.raise_for_status()
-                path = os.path.join(folder, "lie.tif")
-                _write_tif(resp.content, path)
-                for lake_id, p in _read(path, day, shores).items():
+                earlier = kept.reads.get(product["Id"]) if kept is not None else None
+                if earlier and earlier[0] == shown:
+                    read = earlier[1]
+                else:
+                    if "Authorization" not in client.headers:
+                        client.headers["Authorization"] = f"Bearer {_token(client)}"
+                        requests_made += 1
+                    requests_made += 1
+                    resp = client.get(DOWNLOAD.format(id=product["Id"]), timeout=120, follow_redirects=True)
+                    resp.raise_for_status()
+                    path = os.path.join(folder, "lie.tif")
+                    _write_tif(resp.content, path)
+                    read = _read(path, day, shores, kept)
+                    if kept is not None:
+                        kept.reads[product["Id"]] = (shown, read)
+                for lake_id, p in read.items():
                     passes.setdefault(lake_id, []).append(p)
     except (httpx.HTTPError, OSError, KeyError, ValueError, StopIteration, zipfile.BadZipFile) as e:
         log.warning("Satellite lake ice unavailable: %r", e)
