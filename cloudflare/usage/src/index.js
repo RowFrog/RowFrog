@@ -263,7 +263,7 @@ async function api(request, env, url) {
   if (url.pathname === "/calls" && request.method === "GET") {
     const n = days(url, 35);
     const { results } = await env.DB.prepare(
-      "SELECT day, job, service, category, part, requests, failed, offline, points, calls, variables FROM calls WHERE day >= ? ORDER BY day, job, service, category, part"
+      "SELECT day, job, service, category, part, requests, failed, offline, points, calls, variables, bytes_in, bytes_out FROM calls WHERE day >= ? ORDER BY day, job, service, category, part"
     )
       .bind(day(-(n - 1)))
       .all();
@@ -284,11 +284,12 @@ async function api(request, env, url) {
     // One transaction: the lines and the run's mark together, or nothing.
     const statements = checked.lines.map((l) =>
       env.DB.prepare(
-        "INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables, bytes_in, bytes_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (day, job, service, category, part) DO UPDATE SET requests = requests + excluded.requests, " +
           "failed = failed + excluded.failed, offline = offline + excluded.offline, points = points + excluded.points, " +
-          "calls = calls + excluded.calls, variables = CASE WHEN excluded.variables = '' THEN variables ELSE excluded.variables END"
-      ).bind(checked.day, checked.job, l.service, l.category, l.part, l.requests, l.failed, l.offline, l.points, l.calls, l.variables)
+          "calls = calls + excluded.calls, variables = CASE WHEN excluded.variables = '' THEN variables ELSE excluded.variables END, " +
+          "bytes_in = bytes_in + excluded.bytes_in, bytes_out = bytes_out + excluded.bytes_out"
+      ).bind(checked.day, checked.job, l.service, l.category, l.part, l.requests, l.failed, l.offline, l.points, l.calls, l.variables, l.bytes_in, l.bytes_out)
     );
     statements.push(env.DB.prepare("INSERT INTO call_runs (run, day) VALUES (?, ?)").bind(checked.run, checked.day));
     const i = checked.info;
@@ -422,9 +423,11 @@ function callLines(body) {
     if (!l || !NAME.test(l.service || "") || !NAME.test(l.category || "") || !PARTS.has(l.part)) return "service, category and part needed";
     if (!whole(l.requests, 1e6) || !whole(l.failed, 1e6) || !whole(l.offline ?? 0, 1e6) || !whole(l.points, 1e8)) return "counts needed";
     if (!(typeof l.calls === "number" && l.calls >= 0 && l.calls < 1e7)) return "calls needed";
+    // Bytes (decision 0098): optional, lines from before them count 0; at most 1 TB a line.
+    if (!whole(l.bytes_in ?? 0, 1e12) || !whole(l.bytes_out ?? 0, 1e12)) return "bytes: whole numbers";
     const variables = l.variables ?? "";
     if (typeof variables !== "string" || !VARIABLES.test(variables)) return "variables: names with commas";
-    out.push({ ...l, offline: l.offline ?? 0, variables });
+    out.push({ ...l, offline: l.offline ?? 0, variables, bytes_in: l.bytes_in ?? 0, bytes_out: l.bytes_out ?? 0 });
   }
   let info = null;
   if (body.info !== undefined) {

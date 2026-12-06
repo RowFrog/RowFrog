@@ -42,6 +42,16 @@ export function fmt(n, d) {
   return Number(n || 0).toLocaleString("en", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
+// The app side's kind; the Pi's monitor page (its own service, decision 0098) by its address.
+export function appKind(line) {
+  return line.service === "monitor" ? "monitor.rowfrog.com" : line.category;
+}
+
+// Bytes as MB (1,000,000 bytes), one decimal; "–" when nothing was counted (lines from before decision 0098).
+export function mb(n) {
+  return n ? fmt(n / 1e6, 1) : "–";
+}
+
 export function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
@@ -118,8 +128,9 @@ export function sumLines(lines) {
   const by = new Map();
   for (const r of lines) {
     const k = [r.service, r.category, r.part, r.job].join("|");
-    const m = by.get(k) || { service: r.service, category: r.category, part: r.part, job: r.job, calls: 0, requests: 0, failed: 0, offline: 0, points: 0, vars: new Set() };
+    const m = by.get(k) || { service: r.service, category: r.category, part: r.part, job: r.job, calls: 0, requests: 0, failed: 0, offline: 0, points: 0, bytes_in: 0, bytes_out: 0, vars: new Set() };
     m.calls += r.calls || 0; m.requests += r.requests || 0; m.failed += r.failed || 0; m.offline += r.offline || 0;
+    m.bytes_in += r.bytes_in || 0; m.bytes_out += r.bytes_out || 0;
     m.points = Math.max(m.points, r.points || 0);
     for (const v of String(r.variables || "").split(",")) if (v) m.vars.add(v);
     by.set(k, m);
@@ -262,7 +273,7 @@ export function placeTotals(rows) {
   return t;
 }
 
-const HELPERS = [fmt, esc, addDays, daysBetween, minusYear, periodRange, compareRange, kindOf, filterLines, sumLines, groups,
+const HELPERS = [fmt, mb, appKind, esc, addDays, daysBetween, minusYear, periodRange, compareRange, kindOf, filterLines, sumLines, groups,
   dailyValues, limitBlock, monthPace, busiestHour, change, measuredAs, mdCell, mdTable, placeRows, placeTotals];
 
 // --- The page's own code (browser only) ------------------------------------------------------
@@ -462,12 +473,12 @@ function main() {
     const calls = (r) => (r.service === "open-meteo" || r.calls ? fmt(r.calls, 1) : "–");
     el("lines").innerHTML = rows.length
       ? "<tr><th>Service</th><th>Category</th><th>Part</th><th>Job</th><th class=n>Calls</th>" + (was ? "<th class=n>Before</th><th class=n>Change</th>" : "") +
-        "<th class=n>Requests</th><th class=n>Failed</th><th class=n>Points*</th><th>Variables</th></tr>" +
+        "<th class=n>Requests</th><th class=n>MB in</th><th class=n>MB out</th><th class=n>Failed</th><th class=n>Points*</th><th>Variables</th></tr>" +
         rows.map((r) => {
           const w = find(r);
           return "<tr><td>" + esc(r.service) + "</td><td>" + esc(r.category) + "</td><td>" + esc(r.part) + "</td><td>" + esc(r.job) + "</td><td class=n>" + calls(r) + "</td>" +
             (was ? "<td class=n>" + (w ? calls(w) : "–") + "</td><td class=n>" + (r.service === "open-meteo" || r.calls ? change(r.calls, w ? w.calls : 0) : change(r.requests, w ? w.requests : 0)) + "</td>" : "") +
-            "<td class=n>" + fmt(r.requests) + "</td><td class=n>" + fmt(r.failed) + (r.offline ? " (" + fmt(r.offline) + " offline)" : "") + "</td><td class=n>" + fmt(r.points) +
+            "<td class=n>" + fmt(r.requests) + "</td><td class=n>" + mb(r.bytes_in) + "</td><td class=n>" + mb(r.bytes_out) + "</td><td class=n>" + fmt(r.failed) + (r.offline ? " (" + fmt(r.offline) + " offline)" : "") + "</td><td class=n>" + fmt(r.points) +
             '</td><td class="vars">' + esc(r.variables.split(",").join(", ")) + "</td></tr>";
         }).join("")
       : '<tr><td class="muted">No lines with these filters.</td></tr>';
@@ -477,7 +488,7 @@ function main() {
   function renderApp() {
     const app = sumLines(data.lines.filter((r) => r.job === "app")).sort((a, b) => b.requests - a.requests);
     el("app").innerHTML = app.length
-      ? "<tr><th>Kind</th><th class=n>Requests</th></tr>" + app.map((r) => "<tr><td>" + esc(r.category) + "</td><td class=n>" + fmt(r.requests) + "</td></tr>").join("")
+      ? "<tr><th>Kind</th><th class=n>Requests</th></tr>" + app.map((r) => "<tr><td>" + esc(appKind(r)) + "</td><td class=n>" + fmt(r.requests) + "</td></tr>").join("")
       : '<tr><td class="muted">No app-side lines in this period (the budget check sends them for the day before).</td></tr>';
     return app;
   }
@@ -598,14 +609,14 @@ function main() {
     out.push("## Open-Meteo calls by group", "");
     out.push(v.groups.length ? mdTable(["Group", "Calls", "Share"], v.groups.map((g) => [g.name, fmt(g.calls, 1), fmt(100 * g.share) + " %"])) : "None.", "");
     out.push("## By category (points: the most on one day)", "");
-    out.push(mdTable(["Service", "Category", "Part", "Job", "Calls"].concat(v.compare ? ["Before", "Change"] : []).concat(["Requests", "Failed", "Points", "Variables"]),
+    out.push(mdTable(["Service", "Category", "Part", "Job", "Calls"].concat(v.compare ? ["Before", "Change"] : []).concat(["Requests", "MB in", "MB out", "Failed", "Points", "Variables"]),
       v.lines.map((r) => [r.service, r.category, r.part, r.job, r.service === "open-meteo" || r.calls ? fmt(r.calls, 1) : "–"]
         .concat(v.compare ? (r.service === "open-meteo" || r.calls
           ? [r.before ? fmt(r.before.calls, 1) : "–", change(r.calls, r.before ? r.before.calls : 0)]
           : ["–", change(r.requests, r.before ? r.before.requests : 0) + " (requests)"]) : [])
-        .concat([fmt(r.requests), fmt(r.failed), fmt(r.points), r.variables.split(",").join(", ")]))), "");
-    out.push("## App side (requests to api.rowfrog.com by kind)", "");
-    out.push(v.app.length ? mdTable(["Kind", "Requests"], v.app.map((r) => [r.category, fmt(r.requests)])) : "None.", "");
+        .concat([fmt(r.requests), mb(r.bytes_in), mb(r.bytes_out), fmt(r.failed), fmt(r.points), r.variables.split(",").join(", ")]))), "");
+    out.push("## App side (requests to api.rowfrog.com by kind, and the Pi's monitor page)", "");
+    out.push(v.app.length ? mdTable(["Kind", "Requests"], v.app.map((r) => [appKind(r), fmt(r.requests)])) : "None.", "");
     out.push("## Job runs", "");
     if (!v.runs.rows.length) out.push("None.", "");
     else if (!v.runs.perDay) out.push(mdTable(["Start", "Job", "Minutes", "Status", "Network", "Clubs fresh/kept/none", "Lakes fresh/kept/none", "Open-Meteo calls", "Failed"], v.runs.rows.map((x) => [x.when, x.job, x.min, x.status, x.net, x.clubs, x.lakes, x.om, fmt(x.failed)])), "");
@@ -627,7 +638,7 @@ function main() {
 
   function csv() {
     if (!view) return "";
-    const head = ["service", "category", "part", "job", "calls", "requests", "failed", "offline", "points", "variables"];
+    const head = ["service", "category", "part", "job", "calls", "requests", "bytes_in", "bytes_out", "failed", "offline", "points", "variables"];
     const cell = (x) => { const s = String(x === undefined ? "" : x); return /[",\n]/.test(s) ? '"' + s.split('"').join('""') + '"' : s; };
     return [head.join(",")].concat(view.lines.map((r) => head.map((k) => cell(r[k])).join(","))).join("\n") + "\n";
   }
@@ -777,7 +788,7 @@ const BODY = `
 <div id="place-one"></div>
 <div class="wrap"><table id="places"></table></div>
 </details>
-<h2>App side (requests to api.rowfrog.com by kind)</h2>
+<h2>App side (requests to api.rowfrog.com by kind, and the Pi's monitor page)</h2>
 <div class="wrap"><table id="app"></table></div>
 <h2>Job runs</h2>
 <p id="runs-note" class="muted"></p>

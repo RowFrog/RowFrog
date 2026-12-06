@@ -41,7 +41,7 @@ async function get(path, headers = {}) {
 }
 
 test("with a valid Access token the page and its data are served", async () => {
-  env.DB.db.exec(`INSERT INTO calls VALUES ('${today()}', 'publish', 'open-meteo', 'club-48h', 'used', 4, 0, 0, 40, 56, 'cape');
+  env.DB.db.exec(`INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables) VALUES ('${today()}', 'publish', 'open-meteo', 'club-48h', 'used', 4, 0, 0, 40, 56, 'cape');
                   INSERT INTO budget VALUES ('${today()}', 'open-meteo', 'publish', 56);
                   INSERT INTO reports VALUES ('${today()}', 'budget', '2026-11-29T06:10:25Z', '{"level":"ok","services":[]}', '# Usage limits');
                   INSERT INTO runs VALUES ('publish-1', '${today()}', 'publish', '2026-11-29T09:30:00Z', 76, 'ok', 'ok', '{"views":4}', '[]')`);
@@ -89,9 +89,9 @@ test("until Access is set up the page does not exist", async () => {
 
 test("a period over 93 days gets its lines per month; months without day lines come from the monthly totals", async () => {
   const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
-  env.DB.db.exec(`INSERT INTO calls VALUES ('${day(1)}', 'publish', 'open-meteo', 'club-48h', 'used', 4, 0, 0, 40, 56, 'cape'),
+  env.DB.db.exec(`INSERT INTO calls (day, job, service, category, part, requests, failed, offline, points, calls, variables) VALUES ('${day(1)}', 'publish', 'open-meteo', 'club-48h', 'used', 4, 0, 0, 40, 56, 'cape'),
                     ('${day(2)}', 'publish', 'open-meteo', 'club-48h', 'used', 2, 1, 0, 60, 30, 'cape');
-                  INSERT INTO call_months VALUES ('2020-01', 'publish', 'dwd', 'radar', 'all', 9, 0, 0, 0, 0, 31)`);
+                  INSERT INTO call_months (month, job, service, category, part, requests, failed, offline, points, calls, days) VALUES ('2020-01', 'publish', 'dwd', 'radar', 'all', 9, 0, 0, 0, 0, 31)`);
   const auth = { "cf-access-jwt-assertion": await token() };
   const data = await (await get(`/costs/data?from=2020-01-01&to=${today()}`, auth)).json();
   assert.equal(data.grain, "month");
