@@ -63,3 +63,19 @@ def test_main_reads_the_logs_and_prints_nothing_when_green(tmp_path, capsys):
     ui.write_text("Test Case '-[RowFrogUITests.TapTests testTour]' passed (98.3 seconds).\n")
     assert flakes_mod.main(["ios", str(ui)]) == 0
     assert capsys.readouterr().out == ""
+
+
+BUILD_LOG = """\
+/Users/runner/work/RowFrog/RowFrog/ios/RowFrog/Views/ChartCard.swift:88:14: error: value of optional type 'Double?' must be unwrapped
+/Users/runner/work/RowFrog/RowFrog/ios/RowFrog/Views/ChartCard.swift:88:14: error: value of optional type 'Double?' must be unwrapped
+** TEST BUILD FAILED **
+"""
+
+
+def test_a_compile_error_is_named_as_such_not_as_a_new_flake():
+    flakes = flakes_mod.load()
+    found = flakes_mod.failures(BUILD_LOG, flakes)
+    assert found == [("ChartCard.swift:88", "compile error: value of optional type 'Double?' must be unwrapped")]
+    lines = flakes_mod.report("ios (Xcode 26)", found, flakes)
+    assert lines[0] == "### Failures: ios (Xcode 26): COMPILE ERROR (1), the build failed on this SDK"
+    assert any("| ChartCard.swift:88 | **compile error** |" in line for line in lines)
