@@ -391,7 +391,7 @@ export function overlaySvg(lake, shot, clubId, w, hgt, screen = null) {
     const ice = meta.ice.bbox;
     const [x0, y0] = pt(ice[0], ice[3]);
     const [x1, y1] = pt(ice[2], ice[1]);
-    parts.push(`<image href="${fileUrl(lake, meta.ice.image, meta.ice.date)}" x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`);
+    parts.push(`<image href="${fileUrl(lake, meta.ice.image, addressDay(meta.ice))}" x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`);
   }
   const hour = view?.hours?.length ? view.hours[hourIndex(view)] : null;
   const fill = ["light", "waves"].find((x) => on.has(x));

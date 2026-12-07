@@ -428,7 +428,7 @@ struct SatelliteImage: View {
     @ViewBuilder
     private var iceOverlay: some View {
         if layers.on.contains(.ice), let ice = picture.ice, let box = picture.bbox, box.count == 4, ice.bbox.count == 4,
-            let url = store.url(lakeID, file: ice.image, date: ice.date)
+            let url = store.url(lakeID, file: ice.image, date: ice.addressDay)
         {
             GeometryReader { geo in
                 let w = geo.size.width, h = geo.size.height

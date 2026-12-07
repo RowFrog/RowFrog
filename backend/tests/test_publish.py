@@ -867,6 +867,64 @@ def test_picture_version_changes_when_the_same_day_is_drawn_again(tmp_path, monk
     assert "gap" not in again["latest"]
 
 
+def test_tiles_follow_a_picture_drawn_again(tmp_path, monkeypatch):
+    # 7 Dec 2026: when a day's picture is drawn again, its 10 m tiles are drawn again
+    # too, so the full view never shows another drawing than the card.
+    rendered = []
+    content = {"now": b"first"}
+    fake_render(monkeypatch, lambda client, bbox, w, h, day: rendered.append((w, h)) or content["now"])
+    monkeypatch.setattr(publish, "sharp_tiles_left", 1000)
+    ring = [(11.0, 48.0), (11.4, 48.0), (11.4, 48.17), (11.0, 48.17)]
+    day = sentinel2.Pass(date(2026, 12, 4), 1.0)
+    body = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    tiles = body["sharp"]["rows"] * body["sharp"]["columns"]
+    assert len(rendered) == 1 + tiles
+    # Looked at again with the picture in place: nothing drawn.
+    body = publish._picture_meta(None, tmp_path, ring, body, day, None)
+    assert len(rendered) == 1 + tiles
+    # The picture file went missing: drawn again, and its tiles with it.
+    (tmp_path / "satellite-latest.jpg").unlink()
+    content["now"] = b"second"
+    again = publish._picture_meta(None, tmp_path, ring, body, day, None)
+    assert len(rendered) == 2 * (1 + tiles)
+    assert again["latest"]["v"] != body["latest"]["v"]
+    assert (tmp_path / "satellite-latest-tiles" / "0-0.jpg").read_bytes() == b"second"
+
+
+def test_same_drawing_keeps_only_files_of_that_drawing():
+    entry = {"date": "2026-12-04", "v": "bbbbbbbb"}
+    assert publish._same_drawing({"date": "2026-12-04", "v": "bbbbbbbb"}, entry)
+    assert publish._same_drawing({"date": "2026-12-04", "v": "aaaaaaaa"}, entry) is None
+    assert publish._same_drawing({"date": "2026-12-03", "v": "bbbbbbbb"}, entry) is None
+    assert publish._same_drawing({"date": "2026-12-04"}, entry), "an entry from before the mark: same day, same drawing"
+    assert publish._same_drawing(None, entry) is None
+
+
+def test_club_cloud_is_measured_again_for_a_new_drawing(monkeypatch):
+    asked = []
+    monkeypatch.setattr(sentinel2, "cloud_on", lambda client, ring, day: asked.append(day) or 0.5)
+    areas = {"club": [(11.0, 48.0), (11.01, 48.0), (11.01, 48.01)]}
+    old = {"date": "2026-12-04", "v": "aaaaaaaa", "clubCloud": {"club": 1.0}}
+    same = {"date": "2026-12-04", "v": "aaaaaaaa"}
+    publish._club_cloud(None, same, areas, old)
+    assert same["clubCloud"] == {"club": 1.0} and asked == []
+    new = {"date": "2026-12-04", "v": "bbbbbbbb"}
+    publish._club_cloud(None, new, areas, old)
+    assert new["clubCloud"] == {"club": 0.5} and len(asked) == 1
+
+
+def test_ice_map_carries_a_content_mark(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    today = date(2026, 12, 7)
+    found = SimpleNamespace(day=today, seen_share=1.0, ice_share=0.3, bbox=(11.0, 48.0, 11.1, 48.1))
+    monkeypatch.setitem(publish.api.prepared.satellite_ice, "see", [found])
+    monkeypatch.setattr(publish.lake_ice_satellite, "png", lambda p: b"ice-one")
+    publish.publish_ice_map(tmp_path, ["see"], today)
+    meta = publish._read_json(tmp_path / "lakes" / "see" / "satellite")
+    assert meta["ice"]["image"] == "ice.png" and len(meta["ice"]["v"]) == 8
+
+
 def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
     # Pi speed-up, Nov 2026: club forecasts are built in worker processes, a lake's clubs together,
     # while the next lake's inputs load; the bodies must be the API's own answer.
