@@ -1906,7 +1906,7 @@ function legendSheet() {
   return `<h3>${h(layerTitle)}</h3><ul class="legend">
       ${colours}
       ${kind === "red" ? row(stripeSwatch("red", fall), t("Grey squares with red stripes: the whole lake is red (official warning or darkness), see the panel.")) : ""}
-      ${kind === "amber" ? row(stripeSwatch("amber", fall), t("Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. The squares keep their own colours.")) : ""}</ul>
+      ${kind === "amber" ? row(stripeSwatch("amber", fall), t("Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. An official warning turns green squares amber; before sunset they keep their own colours.")) : ""}</ul>
     <h3>${h(t("On the map"))}</h3><ul class="legend">
       ${row(`<span class="club-mark own"></span>`, t("The club of this page"))}
       ${row(`<span class="club-mark"></span>`, t("Other clubs on the lake"))}
@@ -1927,7 +1927,7 @@ function aboutSheet() {
     ? `<p>${h(t("The view shows your club's stretch of the river: to the next weir or lock each way, or where a bigger river joins, else about 12 km upstream and 8 km downstream (10 km each way on canals). Markers show where it ends. It opens on the 10 km around your club."))}</p>`
     : "";
   return `${river}<p>${h(t("The lake is divided into small squares. For each square and hour, the app takes the wind from the nearest forecast point and works out the waves from how much open water the wind has crossed to get there."))}</p>
-    <p>${h(t("Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares. Cold water draws the shore blue and adds the life-jacket badge to the panel."))}</p>
+    <p>${h(t("Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares, and an amber official warning also turns every green square amber. Cold water draws the shore blue and adds the life-jacket badge to the panel."))}</p>
     <p>${h(t("Waves are an estimate: there are no wave measurements on these lakes, and shelter from steep shores or currents is not taken into account."))}</p>
     <h3>${h(t("Data"))}</h3>
     ${(page.view.attribution ?? []).map((a) => `<p class="sub small">${h(t(a))}</p>`).join("")}`;

@@ -456,8 +456,8 @@ enum German {
             "Gelbe Streifen: Der ganze See ist gerade gelb (letzte Stunde vor Sonnenuntergang, amtliche Warnung).",
         "Grey squares with red stripes: the whole lake is red (official warning or darkness), see the panel.":
             "Graue Felder mit roten Streifen: Der ganze See ist rot (amtliche Warnung oder Dunkelheit), siehe unten.",
-        "Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. The squares keep their own colours.":
-            "Gelbe Streifen: Der ganze See ist gelb (letzte Stunde vor Sonnenuntergang, amtliche Warnung), siehe unten. Die Felder behalten ihre eigenen Farben.",
+        "Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. An official warning turns green squares amber; before sunset they keep their own colours.":
+            "Gelbe Streifen: Der ganze See ist gelb (letzte Stunde vor Sonnenuntergang, amtliche Warnung), siehe unten. Eine amtliche Warnung macht grüne Felder gelb; vor Sonnenuntergang behalten sie ihre eigenen Farben.",
         "On the map": "Auf der Karte",
         "Other clubs on the lake": "Andere Vereine am See",
         "Wind: points where the wind blows to; longer arrows mean stronger wind. Between the forecast points the wind is estimated from the nearest ones. On land the arrows show the weather map's wind forecast for each place.":
@@ -819,6 +819,8 @@ enum German {
         "Map of %@ coloured by the rowing light": "Karte von %@, gefärbt nach der Ruderampel",
         "Now, %@ to %@": "Jetzt, %@ bis %@",
         "Calmest %@, roughest %@": "Am ruhigsten %@, am rauesten %@",
+        "%@ %@, good to row elsewhere": "%@ %@, sonst gut zum Rudern",
+        "%@ %@, row with care elsewhere": "%@ %@, sonst mit Vorsicht rudern",
         "Good to row on the whole lake": "Auf dem ganzen See gut zum Rudern",
         "Row with care on the whole lake": "Auf dem ganzen See mit Vorsicht rudern",
         "Stay ashore on the whole lake": "Auf dem ganzen See nicht rudern",
@@ -853,8 +855,8 @@ enum German {
         "Tap the water to see the conditions there.": "Tippe aufs Wasser, um die Bedingungen dort zu sehen.",
         "The lake is divided into small squares. For each square and hour, the app takes the wind from the nearest forecast point and works out the waves from how much open water the wind has crossed to get there.":
             "Der See ist in kleine Quadrate eingeteilt. Für jedes Quadrat und jede Stunde nimmt die App den Wind vom nächsten Vorhersagepunkt und berechnet die Wellen daraus, wie viel offenes Wasser der Wind bis dorthin überquert hat.",
-        "Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares. Cold water draws the shore blue and adds the life-jacket badge to the panel.":
-            "Jedes Quadrat bekommt dieselbe Ruderampel wie eine Vereinsseite, aus Wind, Böen, Wellen, Nebel und Gewitterrisiko an diesem Quadrat. Amtliche Warnungen, Dunkelheit und kaltes Wasser gelten für den ganzen See und stehen im Feld unter der Karte. Machen sie den ganzen See rot, werden die Quadrate grau mit roten Streifen; in der letzten Stunde vor Sonnenuntergang und bei einer gelben amtlichen Warnung liegen hellere gelbe Streifen über den Quadraten. Bei kaltem Wasser wird das Ufer blau, und im Feld darunter erscheint das Rettungswesten-Zeichen.",
+        "Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares, and an amber official warning also turns every green square amber. Cold water draws the shore blue and adds the life-jacket badge to the panel.":
+            "Jedes Quadrat bekommt dieselbe Ruderampel wie eine Vereinsseite, aus Wind, Böen, Wellen, Nebel und Gewitterrisiko an diesem Quadrat. Amtliche Warnungen, Dunkelheit und kaltes Wasser gelten für den ganzen See und stehen im Feld unter der Karte. Machen sie den ganzen See rot, werden die Quadrate grau mit roten Streifen; in der letzten Stunde vor Sonnenuntergang und bei einer gelben amtlichen Warnung liegen hellere gelbe Streifen über den Quadraten, und eine gelbe amtliche Warnung macht zudem jedes grüne Quadrat gelb. Bei kaltem Wasser wird das Ufer blau, und im Feld darunter erscheint das Rettungswesten-Zeichen.",
         "Waves are an estimate: there are no wave measurements on these lakes, and shelter from steep shores or currents is not taken into account.":
             "Die Wellen sind eine Schätzung: Auf diesen Seen gibt es keine Wellenmessungen, und Schutz durch steile Ufer oder Strömungen wird nicht berücksichtigt.",
         "North": "Norden",

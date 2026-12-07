@@ -69,11 +69,30 @@ export function windAt(view, hour, at, i) {
   return blendWind(interpolation(view).weightsAt(at), hour.wind, near);
 }
 
+/** Official warnings: a DWD lake (storm or strong-wind) or weather warning (LakeWide.warningNames). */
+const WARNING_REASONS = ["lake_warning", "lake_strong_wind", "weather_warning"];
+
+/**
+ * The least light every square and part gets this hour (LakeWide.floor): amber under an amber official warning,
+ * as it holds for the whole lake (owner, 7 Dec 2026). Sunset and cold water leave the squares their own colours.
+ */
+export function warningFloor(lakeWide) {
+  return lakeWide?.light === "amber" && (lakeWide.reasons ?? []).some((r) => r.light === "amber" && WARNING_REASONS.includes(r.condition))
+    ? "amber" : "green";
+}
+
+/** The hour with every square and part raised to its whole-lake floor (LakeHour.applyWarningFloor). */
+function withWarningFloor(hour) {
+  const least = warningFloor(hour.lakeWide);
+  if (least === "green") return hour;
+  return { ...hour, lights: hour.lights.map((l) => worse(l, least)), zones: hour.zones.map((z) => ({ ...z, light: worse(z.light, least) })) };
+}
+
 /** The view as the backend sends it, with each hour's lights as a list (one digit per cell). */
 export function decodeView(raw) {
   return {
     ...raw,
-    hours: raw.hours.map((hour) => ({
+    hours: raw.hours.map((hour) => withWarningFloor({
       ...hour,
       // Files written before Nov 2026's millimetres (kept lakes until the next all-clubs run) have whole centimetres.
       wavesMm: hour.wavesMm ?? (hour.wavesCm ?? []).map((cm) => cm * 10),
@@ -155,12 +174,12 @@ export function applyLakeLimits(view, limits, standard) {
         if (z < zoneLights.length) zoneLights[z] = worse(zoneLights[z], l);
         return l;
       });
-      return {
+      return withWarningFloor({
         ...hour,
         lakeWide: { light: reasons.reduce((w, r) => worse(w, r.light), "green"), reasons },
         lights,
         zones: hour.zones.map((z, i) => ({ ...z, light: zoneLights[i] })),
-      };
+      });
     }),
   };
 }
@@ -298,7 +317,21 @@ export function headline(view, hour, limits = null) {
     }
     return [all[worst[1].light]];
   }
+  // "Roughest" only when wind or waves make the worst part worse; fog or a thunderstorm is named instead (app
+  // LakeView.calmCause; owner's MRC 1880 shot, 7 Dec 2026: "roughest in the north" with fog there and 1-2 cm waves).
+  const cause = limits ? calmCause(view, hour, view.zones.indexOf(worst[0]), worst[1].light, limits) : null;
+  if (cause) return [best[1].light === "green" ? key("%@ %@, good to row elsewhere") : key("%@ %@, row with care elsewhere"), cause, zonePhrase(worst[0])];
   return [key("Calmest %@, roughest %@"), zonePhrase(best[0]), zonePhrase(worst[0])];
+}
+
+/** What makes a part `lit` when its wind and waves don't: "Fog", or the strongest other reason; null when wind or waves do. */
+function calmCause(view, hour, zone, lit, limits) {
+  if (lit === "green" || zone < 0) return null;
+  const r = zoneValues(view, hour, zone, limits);
+  if (!r || RANK[worse(r.waves.light, r.wind.light)] >= RANK[lit]) return null;
+  if (r.visibility?.light === lit) return key("Fog");
+  if (r.extra?.light === lit) return EXTRA_NAMES[r.extra.kind];
+  return null;
 }
 
 /** Weakest and strongest mean wind over the lake, the strongest gust and the mean direction. */

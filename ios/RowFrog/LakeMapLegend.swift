@@ -36,7 +36,7 @@ struct LakeMapLegend: View {
                         row(
                             StripeSwatch(color: .orange, fall: stripesFall),
                             tr(
-                                "Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. The squares keep their own colours."
+                                "Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. An official warning turns green squares amber; before sunset they keep their own colours."
                             ))
                     }
                 }
