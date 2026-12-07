@@ -45,6 +45,11 @@ struct SatellitePicture: Decodable, Hashable {
         /// West, south, east, north.
         let bbox: [Double]
         let image: String
+        /// A short mark of ice.png's content (always that name), as Shot.v.
+        var v: String?
+
+        /// The day for the map's address, with its content mark where there is one.
+        var addressDay: String { v.map { "\(date)-\($0)" } ?? date }
     }
 
     /// Big lakes in use: the picture at Sentinel-2's own 10 m, as tiles over
@@ -364,7 +369,7 @@ final class SatellitePictureStore {
 
     /// Caches/Satellite/<lake>-<file>-<day>-<frame>, a tile's as
     /// <lake>-<folder>-<row>-<col>.jpg-<day>-<frame>; the system may clear it when space runs low.
-    private static func cacheFile(for url: URL) -> URL {
+    static func cacheFile(for url: URL) -> URL {
         let folder = URL.cachesDirectory.appending(path: "Satellite", directoryHint: .isDirectory)
         let path = url.pathComponents
         let parts = path[((path.lastIndex(of: "lakes") ?? path.count - 3) + 1)...].joined(separator: "-")

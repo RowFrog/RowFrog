@@ -1216,6 +1216,7 @@ def publish_ice_map(out: Path, lake_ids: list[str], today: date) -> None:
             "bbox": [round(v, 5) for v in newest.bbox],
             "image": "ice.png",
             "attribution": "Copernicus Land Monitoring Service, Lake Ice Extent",
+            "v": _picture_version(png_path),  # always ice.png: the apps add the mark to its address
         }
         write(meta_path, meta)
 
@@ -1366,7 +1367,7 @@ def _club_cloud(client, entry: dict, areas: dict, old_entry: dict | None) -> Non
     """
     if not areas:
         return
-    kept = (old_entry or {}).get("clubCloud", {}) if (old_entry or {}).get("date") == entry["date"] else {}
+    kept = (_same_drawing(old_entry, entry) or {}).get("clubCloud", {})
     found = {k: v for k, v in kept.items() if k in areas}
     for club_id, ring in sorted(areas.items()):
         if club_id in found:
@@ -1406,6 +1407,20 @@ def _picture_version(path: Path) -> str:
     a grey strip, the published one had none). The apps add "v" to the address.
     """
     return hashlib.sha1(path.read_bytes()).hexdigest()[:8]
+
+
+def _same_drawing(before: dict | None, entry: dict) -> dict | None:
+    """`before` when it describes the same drawing of the pass as `entry`, else None.
+
+    Files made from a picture (the 10 m tiles, the overview, the cloud around each
+    club) are kept only with the drawing they were made from: when the day's picture
+    was drawn again, they are made again too, so the full view and the card never
+    show two drawings (7 Dec 2026, after the Außenalster 4 Dec mix-up). An entry from
+    before the mark ("v") counts as the same drawing when its day is.
+    """
+    if not before or before.get("date") != entry.get("date"):
+        return None
+    return before if before.get("v", entry.get("v")) == entry.get("v") else None
 
 
 def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostly_clear=None, sharp_ok: bool = True) -> dict:
@@ -1457,7 +1472,7 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
         entry["v"] = _picture_version(path)
         if sharp:
             same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
-            entry.update(_sharp(client, folder, kind, bbox, sharp, found.day, before, same))
+            entry.update(_sharp(client, folder, kind, bbox, sharp, found.day, _same_drawing(before, entry), same))
         body[kind] = entry
     clear_day = (body.get("clearest") or {}).get("date", "")
     if mostly_clear and latest and mostly_clear.day != latest.day and mostly_clear.day.isoformat() > clear_day:
@@ -1478,7 +1493,7 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
                 entry["gap"] = gap
         entry["v"] = _picture_version(path)
         if sharp:
-            entry.update(_sharp(client, folder, "mostly-clear", bbox, sharp, mostly_clear.day, before))
+            entry.update(_sharp(client, folder, "mostly-clear", bbox, sharp, mostly_clear.day, _same_drawing(before, entry)))
         body["mostlyClear"] = entry
     shown = (body.get("latest"), body.get("mostlyClear"), body.get("clearest"))
     years = sorted({e["date"][:4] for e in shown if e})
