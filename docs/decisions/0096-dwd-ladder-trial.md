@@ -1,7 +1,7 @@
 # 0096. Trial: club forecasts from DWD's own model runs, one model after the other
 
 - Date: 2026-12-05
-- Status: trial, phase 1 (owner, 5 Dec 2026, project thread; data plan https://claude.ai/artifact/TqorsuDC6Zz3MgrE29hRaH). If it does not work as intended (models, Pi CPU or network), the fallback is "option 1": DWD to 78 h, Open-Meteo after.
+- Status: trial, phase 2 since 7 Dec 2026 (club weather from the ladder by default); phase 1 shadow 5-7 Dec (owner, 5 Dec 2026, project thread; data plan https://claude.ai/artifact/TqorsuDC6Zz3MgrE29hRaH). If it does not work as intended (models, Pi CPU or network), the fallback is "option 1": DWD to 78 h, Open-Meteo after.
 - Where: `backend/rowfrog/sources/dwd_ladder.py`, the run store `dwd_store.py` (#839), `scripts/publish_static.py` (`dwd_ladder_shadow`, step "dwd ladder").
 
 ## Decision
@@ -21,7 +21,7 @@ The rows are built the way Open-Meteo sends them and go through `open_meteo.pars
 
 **Phase 1 (this change): shadow only.** At the end of each publish run on the Pi the ladder is built for every club point and compared with the Open-Meteo forecasts the app shows (0–78 h) and the used clubs' outlooks (to 168 h), per lead band (0–27, 27–48, 48–78, 78–120, 120–168 h). Nothing the app reads changes. `RW_DWD_LADDER=off` switches it off (tests, GitHub backup workflow). `RW_DWD_LADDER_BUDGET_S` (default 420) caps the seconds of downloads per publish run; the rest comes in the next one.
 
-**Phase 2** (owner, 5 Dec 2026: switch after 2 days of shadow, about Mon 7 Dec): `RW_DWD_LADDER=on`. The ladder is built before the club weather; every club whose launch point has all 78 hours from a model takes them in every run, without an Open-Meteo call (`weatherRun.model` "ICON-D2-RUC"). A club with any hour missing goes to Open-Meteo as before. The used clubs' outlooks take the ladder's 168 hours, the 24 hours before now from the last outlook, and UV from one small Open-Meteo call (DWD has none). A falling weather code in an hour without rain becomes the cloud code, as Open-Meteo does. Lakes, the model picker and the ice estimate stay on Open-Meteo. The code is in from #846 on; the switch itself is a one-line change of the default (or the Pi's setting).
+**Phase 2** (owner, 5 Dec 2026: switch after 2 days of shadow, about Mon 7 Dec): `RW_DWD_LADDER=on`. The ladder is built before the club weather; every club whose launch point has all 78 hours from a model takes them in every run, without an Open-Meteo call (`weatherRun.model` "ICON-D2-RUC"). A club with any hour missing goes to Open-Meteo as before. The used clubs' outlooks take the ladder's 168 hours, the 24 hours before now from the last outlook, and UV from one small Open-Meteo call (DWD has none). A falling weather code in an hour without rain becomes the cloud code, as Open-Meteo does. Lakes, the model picker and the ice estimate stay on Open-Meteo. The code is in from #846 on; the default became `on` on 7 Dec 2026. `RW_DWD_LADDER=shadow` (or `off`) on the Pi goes back to Open-Meteo for the club weather without a code change. In `on` the Open-Meteo comparison file is no longer written, because Open-Meteo is not fetched for those clubs.
 
 ## What the trial measures
 
