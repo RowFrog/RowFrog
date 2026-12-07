@@ -233,6 +233,8 @@ struct RootView: View {
         let ids = locations.saved.map(\.id)
         let first = showingList || !ids.contains(selection) ? ids : [selection]
         await forecasts.refreshOnReturn(first: first, then: ids)
+        // Satellite lists older than half an hour are asked for again (stale copies audit, finding 5).
+        await SatellitePictureStore.shared.refreshOnReturn()
     }
 
     /// What the club page in front shows, for the start-up timings (StartTimes).

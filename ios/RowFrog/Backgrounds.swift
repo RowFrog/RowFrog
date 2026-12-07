@@ -51,6 +51,23 @@ enum BackgroundLibrary {
         (focuses.object(forKey: image)?.cgPointValue).map { UnitPoint(x: $0.x, y: $0.y) }
     }
 
+    /// Each club's own picture object over a lake's satellite picture (the same pixels,
+    /// no copy), with that club's place as its focus. The focus is kept per picture
+    /// object, so clubs on one lake sharing one object all got the first club's place
+    /// (7 Dec 2026, stale copies audit, finding 4). Made again for a new picture or a moved launch point.
+    private static var clubCopies: [String: (source: UIImage, point: Coordinate?, copy: UIImage)] = [:]
+
+    static func clubCopy(of image: UIImage, club: String, point: Coordinate?, box: [Double]?) -> UIImage {
+        if let kept = clubCopies[club], kept.source === image, kept.point == point { return kept.copy }
+        let copy = image.cgImage.map { UIImage(cgImage: $0, scale: image.scale, orientation: image.imageOrientation) } ?? image
+        // The picture covers its box north up, so the club's place in it follows from its launch point.
+        if let point, let spot = place(of: point, in: box) {
+            focuses.setObject(NSValue(cgPoint: spot), forKey: copy)
+        }
+        clubCopies[club] = (image, point, copy)
+        return copy
+    }
+
     /// The picture for a choice, or nil for "no picture" or a missing file.
     /// The satellite picture is the club's lake's (the home base's without a
     /// club) and nil until it has loaded. Thumbnails are scaled down for the picker's grid.
@@ -154,13 +171,7 @@ enum BackgroundLibrary {
             return MainActor.assumeIsolated {
                 let store = SatellitePictureStore.shared
                 guard let image = store.backgroundImage(lake) else { return nil }
-                // The picture covers its box north up, so the club's place in it follows from its launch point.
-                if focuses.object(forKey: image) == nil, let point = pointByClub[club],
-                    let spot = place(of: point, in: store.pictures[lake]?.bbox)
-                {
-                    focuses.setObject(NSValue(cgPoint: spot), forKey: image)
-                }
-                return image
+                return clubCopy(of: image, club: club, point: pointByClub[club], box: store.pictures[lake]?.bbox)
             }
         #endif
     }

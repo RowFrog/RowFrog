@@ -75,6 +75,23 @@ enum WidgetBridge {
     /// and blurred once when the setting says so. Only for clubs whose widgets
     /// show a picture, or whose widget asked for one in its own settings.
     /// Nothing while no widget is on the home or lock screen.
+    /// What the club page's satellite picture is made from: its address and the club's
+    /// launch point, once the picture is loaded; nil while it is not (then the widget
+    /// keeps its copy and asks again on the next publish).
+    @MainActor
+    static func satelliteSource(_ club: Club, lakes: [String: Lake]) async -> String? {
+        guard let lake = lakes[club.id]?.id else { return nil }
+        let store = SatellitePictureStore.shared
+        await store.load(lake)
+        guard let url = store.backgroundURL(lake), await store.image(url) != nil else { return nil }
+        return satelliteKey(url: url, point: club.launchPoint)
+    }
+
+    /// The widget's source key part for a satellite picture: changes with a new picture or a moved launch point.
+    static func satelliteKey(url: URL, point: Coordinate) -> String {
+        "\(url.absoluteString)|\(point.lat),\(point.lon)"
+    }
+
     @MainActor
     static func preparePictures(_ locations: LocationStore) async {
         guard let folder = WidgetPictures.folder, await hasWidgets() else { return }
@@ -91,8 +108,14 @@ enum WidgetBridge {
             if case let .picture(own) = background { choice = own }
             if background.usesPicture && background != .satellite || wanted(.picture) {
                 // "focus|": made once again after the update, so the club's place gets saved too.
-                let key = "focus|\(choice.rawValue)|\(settings.blurWidgetPicture)"
-                if key != shared.string(forKey: WidgetPictures.sourceKey(club.id, .picture)),
+                var key = "focus|\(choice.rawValue)|\(settings.blurWidgetPicture)"
+                // The satellite picture changes with each new pass, so its key names the picture's
+                // address (day and content mark) and the club's launch point; before 7 Dec 2026 the
+                // widget kept its first copy for good (stale copies audit, finding 3).
+                // While the picture is not loaded yet, the widget keeps its copy until the next publish.
+                let source = choice == .satellite ? await satelliteSource(club, lakes: locations.lakesByClub) : nil
+                if let source { key += "|\(source)" }
+                if choice != .satellite || source != nil, key != shared.string(forKey: WidgetPictures.sourceKey(club.id, .picture)),
                     let image = BackgroundLibrary.image(for: choice, clubID: club.id)
                 {
                     changed = write(image, to: WidgetPictures.file(club.id, .picture)) || changed

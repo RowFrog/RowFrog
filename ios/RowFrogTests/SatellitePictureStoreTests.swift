@@ -55,4 +55,33 @@ final class SatellitePictureStoreTests: XCTestCase {
         let ice = try APIClient.decoder.decode(SatellitePicture.IceMap.self, from: Data(json.utf8))
         XCTAssertEqual(ice.addressDay, "2026-12-07-cccccccc")
     }
+
+    // Finding 5: the lists are asked for again when the app comes back, not only once per launch.
+
+    func testListsOlderThanHalfAnHourAreAskedForAgain() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let fetchedAt = [
+            "fresh": now.addingTimeInterval(-10 * 60),
+            "old": now.addingTimeInterval(-31 * 60),
+            "edge": now.addingTimeInterval(-SatellitePictureStore.refreshAfter),
+        ]
+        let due = SatellitePictureStore.due(loaded: ["fresh", "old", "edge", "keptOnly"], fetchedAt: fetchedAt, now: now)
+        XCTAssertEqual(due, ["edge", "keptOnly", "old"], "a list only from the kept copy was never fetched")
+    }
+
+    func testNothingLoadedNothingAskedFor() {
+        XCTAssertEqual(store.lakesToRefresh(), [])
+    }
+
+    // Finding 3: the widget's copy of the club page's satellite picture follows a new picture.
+
+    func testWidgetKeyChangesWithANewPictureOrAMovedLaunchPoint() throws {
+        let point = Coordinate(lat: 53.57, lon: 10.0)
+        let first = try XCTUnwrap(URL(string: "https://example.org/lakes/aussenalster/satellite-latest.jpg?d=2026-12-04-aaaaaaaa"))
+        let again = try XCTUnwrap(URL(string: "https://example.org/lakes/aussenalster/satellite-latest.jpg?d=2026-12-04-bbbbbbbb"))
+        let key = WidgetBridge.satelliteKey(url: first, point: point)
+        XCTAssertEqual(key, WidgetBridge.satelliteKey(url: first, point: point))
+        XCTAssertNotEqual(key, WidgetBridge.satelliteKey(url: again, point: point))
+        XCTAssertNotEqual(key, WidgetBridge.satelliteKey(url: first, point: Coordinate(lat: 53.58, lon: 10.0)))
+    }
 }
