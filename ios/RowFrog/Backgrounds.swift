@@ -45,7 +45,10 @@ enum BackgroundLibrary {
     /// Where in a picture its middle should be on screen, as a fraction of its
     /// width and height; nil for the picture's own middle. Kept for the
     /// satellite pictures (the club), held only as long as the picture is.
-    private static let focuses = NSMapTable<UIImage, NSValue>.weakToStrongObjects()
+    /// Keyed by the picture object itself, not by equality: UIImage counts two objects
+    /// over the same pixels as equal, so the clubs' own copies (clubCopy) shared one focus.
+    private static let focuses = NSMapTable<UIImage, NSValue>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
 
     static func focus(of image: UIImage) -> UnitPoint? {
         (focuses.object(forKey: image)?.cgPointValue).map { UnitPoint(x: $0.x, y: $0.y) }
