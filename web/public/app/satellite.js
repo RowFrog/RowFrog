@@ -130,7 +130,7 @@ export function frameKey(meta) {
 export const addressDay = (shot) => (shot.v ? `${shot.date}-${shot.v}` : shot.date);
 
 /** A file's address; the day it shows and the picture's frame (as the app's `d` and `f`) keep kept copies and caches from showing an older one under the same name. */
-function fileUrl(lake, file, date) {
+export function fileUrl(lake, file, date) {
   const query = new URLSearchParams();
   if (date) query.set("d", date);
   const frame = frameKey(lake.meta);

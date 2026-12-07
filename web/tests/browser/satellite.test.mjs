@@ -210,3 +210,16 @@ test("phone: the lake map opens on the street map, dark in dark mode, and the gl
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("the satellite background names the drawing it shows, as the card (the app's backgroundURL, #880)", async () => {
+  const { page, errors, context } = await openIn(LAYOUTS[0], visitor({ "rf.background": "satellite" }));
+  const meta = { ...META, clearest: { ...META.clearest, v: "ab12cd34" } };
+  await context.route((url) => url.pathname.endsWith("/satellite"), (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(meta) }));
+  await context.route((url) => /\.jpg$/.test(url.pathname), (route) => route.fulfill({ contentType: "image/png", body: PNG }));
+  await page.goto(`${base}/app/#/club/${club.id}`);
+  await page.locator("#page-picture").waitFor({ state: "attached" });
+  const picture = await page.evaluate(() => document.querySelector("#page-picture").style.backgroundImage);
+  assert.match(picture, /\/lakes\/[^/]+\/clearest\.jpg\?d=2026-10-27-ab12cd34/, "the day and content mark: a pass drawn again gets a new address");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
