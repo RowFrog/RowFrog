@@ -1209,6 +1209,8 @@ def publish_ice_map(out: Path, lake_ids: list[str], today: date) -> None:
         png_path = out / "lakes" / lake_id / "ice.png"
         png_path.parent.mkdir(parents=True, exist_ok=True)
         png_path.write_bytes(image)
+        _upload(png_path)
+        _upload_waiting()  # the map first, then the file that names it
         meta["ice"] = {
             "date": newest.day.isoformat(),
             "seenShare": round(newest.seen_share, 2),
@@ -1291,6 +1293,7 @@ def publish_pictures(
                 continue
             timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_spent - units)
             body.update(checkedAt=now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
+            _upload_waiting()  # the pictures first, then the file that names them
             write(meta_path, body)
             shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
             print(f"  picture {lake_id}: latest {shown['latest']}, clearest {shown['clearest']}")
@@ -1409,6 +1412,23 @@ def _picture_version(path: Path) -> str:
     return hashlib.sha1(path.read_bytes()).hexdigest()[:8]
 
 
+def _upload(path: Path) -> None:
+    """Sends a picture file written outside write() during the run (PUBLISH_UPLOAD), like the maps.
+
+    Before 7 Dec 2026 satellite pictures, tiles, overviews and ice.png reached R2 only
+    with the Pi's daily full copy, while the satellite file naming them went up at
+    once: phones then kept an older picture under the new day's address.
+    """
+    if UPLOADER is not None:
+        UPLOADER.add(path)
+
+
+def _upload_waiting() -> None:
+    """Sends what is waiting now, so pictures are online before the file that names them."""
+    if UPLOADER is not None:
+        UPLOADER.send()
+
+
 def _same_drawing(before: dict | None, entry: dict) -> dict | None:
     """`before` when it describes the same drawing of the pass as `entry`, else None.
 
@@ -1462,11 +1482,13 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
                 entry["gap"] = before["gap"]  # already there
         elif kind == "clearest" and latest is not None and found.day == latest.day:
             path.write_bytes((folder / "satellite-latest.jpg").read_bytes())  # the same pass
+            _upload(path)
             if body["latest"].get("gap"):
                 entry["gap"] = body["latest"]["gap"]
         else:
             data, gap = sentinel2.picture(client, bbox, width, height, found.day)
             path.write_bytes(data)
+            _upload(path)
             if gap:
                 entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
         entry["v"] = _picture_version(path)
@@ -1489,6 +1511,7 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
         else:
             data, gap = sentinel2.picture(client, bbox, width, height, mostly_clear.day)
             path.write_bytes(data)
+            _upload(path)
             if gap:
                 entry["gap"] = gap
         entry["v"] = _picture_version(path)
@@ -1551,8 +1574,11 @@ def _sharp(client, folder: Path, kind: str, bbox, size, day, before: dict | None
         else:
             data = sentinel2.jpeg(client, bbox, *overview, day)
         (folder / fields["overview"]).write_bytes(data)
+        _upload(folder / fields["overview"])
     shutil.rmtree(folder / tiles_dir, ignore_errors=True)
     new.rename(folder / tiles_dir)
+    for tile in sorted((folder / tiles_dir).iterdir()):
+        _upload(tile)
     return fields
 
 
