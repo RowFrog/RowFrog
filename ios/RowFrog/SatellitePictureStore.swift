@@ -207,7 +207,30 @@ final class SatellitePictureStore {
         await fetch(lakeID)
     }
 
+    /// When each lake's list last came from the server (refreshOnReturn).
+    @ObservationIgnored private var fetchedAt: [String: Date] = [:]
+    /// A list older than this is asked for again when the app comes back.
+    static let refreshAfter: TimeInterval = 30 * 60
+
+    /// Back in the app: lists older than `refreshAfter` are asked for again, so a new
+    /// pass (or a picture drawn again) shows without a pull to refresh. Before 7 Dec 2026
+    /// a list loaded once per app process (stale copies audit, finding 5).
+    func refreshOnReturn(now: Date = .now) async {
+        for lakeID in lakesToRefresh(now: now) { await fetch(lakeID) }
+    }
+
+    /// The loaded lakes whose list is older than `refreshAfter`.
+    func lakesToRefresh(now: Date = .now) -> [String] {
+        Self.due(loaded: states.keys.filter { states[$0]?.value != nil }, fetchedAt: fetchedAt, now: now)
+    }
+
+    /// Of the loaded lakes, those last fetched `refreshAfter` or longer ago (or never: a kept copy only).
+    static func due(loaded: [String], fetchedAt: [String: Date], now: Date) -> [String] {
+        loaded.filter { now.timeIntervalSince(fetchedAt[$0] ?? .distantPast) >= refreshAfter }.sorted()
+    }
+
     private func fetch(_ lakeID: String) async {
+        fetchedAt[lakeID] = .now
         states[lakeID] = .started(from: states[lakeID])
         do {
             let picture = try await api.satellitePicture(lakeID: lakeID)
@@ -339,15 +362,21 @@ final class SatellitePictureStore {
         return image
     }
 
+    /// The address of the picture a background shows (`backgroundImage`): the clearest
+    /// pass, else the mostly clear or latest one; nil until the lake's list has loaded.
+    /// It names the drawing (day and content mark), so the widget knows when to remake its copy.
+    func backgroundURL(_ lakeID: String) -> URL? {
+        guard let picture = pictures[lakeID], let shot = picture.clearest ?? picture.mostlyClear ?? picture.latest else { return nil }
+        return url(lakeID, file: shot.image, date: shot.addressDay)
+    }
+
     /// The picture for a background: the clearest pass (else the mostly clear
     /// or latest one). Until the lake's list has loaded, the copy kept from an
     /// earlier run, so a background shows at once. Starts the loading when
     /// needed; views that call this redraw once the picture is in.
     func backgroundImage(_ lakeID: String) -> UIImage? {
-        if let picture = pictures[lakeID] {
-            guard let shot = picture.clearest ?? picture.mostlyClear ?? picture.latest,
-                let url = url(lakeID, file: shot.image, date: shot.addressDay)
-            else { return nil }
+        if pictures[lakeID] != nil {
+            guard let url = backgroundURL(lakeID) else { return nil }
             if let image = images[url] { return image }
             Task { await image(url) }
             return nil
