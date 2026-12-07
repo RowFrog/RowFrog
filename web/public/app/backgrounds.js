@@ -5,9 +5,10 @@
 
 import { t } from "./i18n.js";
 import { icon } from "./icons.js";
-import { API, key } from "./logic.js";
+import { key } from "./logic.js";
 import { store, h, load, save, getJSON, setTitle, footerLinks, openSheet, savingData, dot, lightTitle, degrees, wind, waves, conditionIcon } from "./shared.js";
 import { tip, wireTips } from "./tour.js";
+import { fileUrl, addressDay } from "./satellite.js";
 
 /** The pictures that come with the app, in its order (BackgroundLibrary.samples). */
 export const SAMPLES = [
@@ -149,7 +150,9 @@ async function satellitePicture(clubId) {
     const focus = at && box?.length === 4 && box[2] > box[0] && box[3] > box[1] && meta.width > 0 && meta.height > 0
       ? { x: clamp01((at.lon - box[0]) / (box[2] - box[0])), y: clamp01((box[3] - at.lat) / (box[3] - box[1])), width: meta.width, height: meta.height }
       : null;
-    return { url: `${API}/lakes/${encodeURIComponent(place)}/${encodeURIComponent(shot.image)}`, focus };
+    // The card's address, with the day, content mark and frame (the app's backgroundURL, #880): a pass drawn
+    // again gets a new address, so no kept copy of the older drawing shows behind the page.
+    return { url: fileUrl({ lakeId: place, meta }, shot.image, addressDay(shot)), focus };
   }
   return null;
 }
