@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import sys
+import types
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -923,6 +924,52 @@ def test_ice_map_carries_a_content_mark(tmp_path, monkeypatch):
     publish.publish_ice_map(tmp_path, ["see"], today)
     meta = publish._read_json(tmp_path / "lakes" / "see" / "satellite")
     assert meta["ice"]["image"] == "ice.png" and len(meta["ice"]["v"]) == 8
+
+
+class _OrderRecorder:
+    """A stand-in uploader that notes each file handed to it and each send, in order."""
+
+    def __init__(self, out):
+        self.out, self.steps = out, []
+
+    def add(self, path):
+        self.steps.append(path.relative_to(self.out).as_posix())
+
+    def send(self):
+        self.steps.append("SEND")
+
+
+def test_pictures_go_online_before_the_satellite_file_that_names_them(tmp_path, monkeypatch):
+    # 7 Dec 2026: pictures reached R2 only with the Pi's daily full copy while the satellite
+    # file went up at once, so phones kept an older picture under the new day's address.
+    out = tmp_path / "v1"
+    recorder = _OrderRecorder(out)
+    monkeypatch.setattr(publish, "UPLOADER", recorder)
+    monkeypatch.setattr(publish, "DEFERRED_PICTURES", None)
+    fake_render(monkeypatch, lambda client, bbox, w, h, day: b"jpg")
+    monkeypatch.setattr(sentinel2, "client", lambda: types.SimpleNamespace(close=lambda: None))
+    day = sentinel2.Pass(date(2026, 12, 4), 1.0)
+    clear = sentinel2.Pass(date(2026, 11, 24), 0.0)
+    monkeypatch.setattr(sentinel2, "cloud_by_day", lambda client, ring, start, end: [])
+    monkeypatch.setattr(sentinel2, "choose", lambda passes: (day, None, clear))
+    ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
+    publish.publish_pictures(out, ["see"], set(), datetime(2026, 12, 7, 0, 30, tzinfo=timezone.utc), places={"see": [ring]})
+    steps = recorder.steps
+    assert "lakes/see/satellite-latest.jpg" in steps and "lakes/see/satellite-clearest.jpg" in steps
+    send = steps.index("SEND")
+    assert steps.index("lakes/see/satellite-latest.jpg") < send < steps.index("lakes/see/satellite")
+
+
+def test_ice_map_goes_online_before_the_satellite_file(tmp_path, monkeypatch):
+    out = tmp_path / "v1"
+    recorder = _OrderRecorder(out)
+    monkeypatch.setattr(publish, "UPLOADER", recorder)
+    today = date(2026, 12, 7)
+    found = types.SimpleNamespace(day=today, seen_share=1.0, ice_share=0.3, bbox=(11.0, 48.0, 11.1, 48.1))
+    monkeypatch.setitem(publish.api.prepared.satellite_ice, "see", [found])
+    monkeypatch.setattr(publish.lake_ice_satellite, "png", lambda p: b"ice")
+    publish.publish_ice_map(out, ["see"], today)
+    assert recorder.steps == ["lakes/see/ice.png", "SEND", "lakes/see/satellite"]
 
 
 def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
