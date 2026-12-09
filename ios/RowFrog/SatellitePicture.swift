@@ -489,8 +489,8 @@ struct SatelliteOverlay: View {
     @MainActor private func colourImage(_ view: LakeView?) -> CGImage? {
         guard let view, !view.hours.isEmpty, layers.contains(where: \.colorsWater) else { return nil }
         if let ready = LakeRaster.cached(view, hour: view.hours[view.hourIndex()], layer: colourLayer) { return ready }
-        guard let colours, colours.lakeID == view.lakeId, colours.layer == colourLayer,
-              colours.drawnFor == LakeRaster.drawnFor(view.hours[view.hourIndex()], layer: colourLayer) else { return nil }
+        let drawnFor = LakeRaster.drawnFor(view.hours[view.hourIndex()], layer: colourLayer)
+        guard let colours, colours.lakeID == view.lakeId, colours.layer == colourLayer, colours.drawnFor == drawnFor else { return nil }
         return colours.image
     }
 
