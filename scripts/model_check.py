@@ -50,7 +50,7 @@ def main() -> None:
     parser.add_argument("--app-dir", type=Path, default=os.environ.get("RW_APP_DIR") or None)
     parser.add_argument("--gkd", choices=["run", "skip", "only"], default="run")
     args = parser.parse_args()
-    # The first run after the switch to the lower-case names moves the store's old files (decision 0099).
+    # The first run after the switch to the lower-case names moves the store's old files (decision 0100).
     for line in file_names.migrate_store(args.data_dir):
         print(line)
 

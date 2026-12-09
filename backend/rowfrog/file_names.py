@@ -1,4 +1,4 @@
-"""One-time move of the Pi's RowFrog files to the lower-case names (decision 0099, 6 Dec 2026).
+"""One-time move of the Pi's RowFrog files to the lower-case names (decision 0100, 6 Dec 2026).
 
 The shared Pi and RowFrog plan (picks N2 B, N2b, N3 A) gives every data file one style: lower
 case, words joined by "_", monthly files as <kind>_YYYY-MM.csv, and time series starting with

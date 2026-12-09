@@ -1,4 +1,4 @@
-# 0099. The Pi's RowFrog files get lower-case names, old months included
+# 0100. The Pi's RowFrog files get lower-case names, old months included
 
 - Date: 2026-12-06
 - Status: accepted (owner, 6 Dec 2026: shared Pi and RowFrog plan, picks N2 B and N2b "lower case everywhere, RowFrog included (date, utc_offset)"; in the project thread "Review the logging doc": "Rename the earlier months as well … I want a clean setup for all files, regardless if old or new", and "Agreed to all of them, do so")

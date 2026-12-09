@@ -384,7 +384,7 @@ def start(job: str, default_dir: Path | None = None, expect: dict[str, int | Non
     path = status_path(default_dir)
     if path is None:
         return None
-    # The first run after the switch to the lower-case names moves the old files (decision 0099).
+    # The first run after the switch to the lower-case names moves the old files (decision 0100).
     from rowfrog import file_names
 
     for line in file_names.migrate_state(path.parent, path):
