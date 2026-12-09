@@ -90,4 +90,22 @@ extension ClubForecast {
             from: hour.time, days: days, floor: DaylightRule.weather(hour),
             before: DaylightRule.weather(near(-3600)), after: DaylightRule.weather(near(3600)))
     }
+
+    /// The first moment from `date` on at which the 48-hour table's dot is no longer red, read
+    /// as its dots are (half and half, pick B): the sunrise when the weather lets you row then,
+    /// else the later hour. Nil when the table stays red to its end. The night's sun line says
+    /// "Rowing again from" this time, so it never promises the sunrise above red hours (owner, 1 Dec 2026).
+    func firstNotRed(from date: Date) -> Date? {
+        for hour in hours.sorted(by: { $0.time < $1.time }) where hour.time.addingTimeInterval(3600) > date {
+            if let halves = dotHalves(for: hour) {
+                if halves.start != .red { return Swift.max(hour.time, date) }
+                if halves.end != .red, let change = DaylightRule.parts(from: hour.time, days: daylight ?? []).last?.from {
+                    return Swift.max(change, date)
+                }
+            } else if hour.light != .red {
+                return Swift.max(hour.time, date)
+            }
+        }
+        return nil
+    }
 }

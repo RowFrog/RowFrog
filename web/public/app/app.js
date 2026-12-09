@@ -19,7 +19,7 @@ import {
   applyAppearance, unitId, setUnit, TIME_FORMATS, DATE_FORMATS, dateText, dataSaving, clubNameHtml, refreshSavedClubs, refreshFailure, markIcon, closeX, keptForecast } from "./shared.js";
 import {
   isStale, shownLight, nowHour, nextHours, UNITS, compass, searchClubs, town, localDay, SKY_TITLES, skyIcon, REASONS,
-  lightFor, reasonCondition, feelsLikeNote, pressureChange, pressureTrend, estimatedWater, iceOff, ICE_TITLES, iceValue, sunState,
+  lightFor, reasonCondition, feelsLikeNote, pressureChange, pressureTrend, estimatedWater, iceOff, ICE_TITLES, iceValue, sunState, firstNotRed,
   coldWaterKit, place, GROUPS, BOAT_TYPES, BOAT_CLASSES, LIMITS, isGroup, standardLimit, applyLimits, steadierBoat, COLD,
   waterForHour, key, nightParts, nightSummary, sky, hourHalves, sunDaysOf, nearbyCondition, shownReasons, shownWind, shownWaveHeightM, shownVisibilityM,
   forecastStatus, coarserModel, endsAtSunrise, loadable, shoreLightsState, daylightAt, warningGroups, dataTime,
@@ -1780,7 +1780,7 @@ function nowCard(forecast, hour, { stale = false, at = null, radar = null, radar
       <small class="sub">${h(iceLine === t("Bays and harbours first") ? t("Bays first") : iceLine)}</small></p>` : ""}
     ${sun ? `<p class="daylight" data-top="daylight" data-order="all" role="button" tabindex="0" aria-description="${h(t("Opens sunrise, sunset and daylight"))}">${sun.up
       ? `${sunPath(sun.sunrise, sun.sunset, at ?? new Date(), 44, 22)}<span class="sunline" aria-label="${h(t("Rowing until sunset at %@, %@ left", time(sun.sunset), timeLeft(at ?? new Date(), sun.sunset)))}"><span class="nowrap">${h(t("Rowing until"))} <span class="sunsym">${icon("sunset")}</span><span class="${sunCause}">${h(time(sun.sunset))}</span></span> · <span class="nowrap${sunCause ? ` ${sunCause}` : ""}">${h(t("%@ left", timeLeft(at ?? new Date(), sun.sunset)))}</span></span>`
-      : `<span class="moon">${icon("moon-star")}</span><span class="sunline" aria-label="${h(t("Rowing again from sunrise at %@", time(sun.sunrise)))}">${h(t("Rowing again from"))} <span class="sunsym">${icon("sunrise")}</span><span class="${sunCause}">${h(time(sun.sunrise))}</span></span>`}<span class="chev">${icon("chevron-right")}</span></p>` : ""}
+      : `<span class="moon">${icon("moon-star")}</span>${nightSunLine(forecast, sun, at ?? new Date(), sunCause)}`}<span class="chev">${icon("chevron-right")}</span></p>` : ""}
     ${combined ? `${peeks(forecast, hour).map((c) => peekLine(c, forecast, hour, radar)).join("")}</div>
     <div class="tt-open"><div class="tiles">${TILE_ORDER.map((c) => conditionTile(c, forecast, hour, radar, radarState)).join("")}</div></div>
     ${allValuesButton()}` : ""}
@@ -2313,6 +2313,23 @@ function conditionTile(condition, forecast, hour, radar = null, radarState = nul
 }
 
 
+/**
+ * The night's sun line: "Rowing again from" the first time the 48-hour table is no longer red, the
+ * sunrise or a later hour when the weather keeps it red; "Sunrise" alone when it stays red to the
+ * table's end (owner, 1 Dec 2026; NowCard.daylightLine).
+ */
+function nightSunLine(forecast, sun, now, sunCause) {
+  const back = firstNotRed(forecast, now);
+  if (back != null && Math.abs(back - sun.sunrise.getTime()) < 60e3) {
+    return `<span class="sunline" aria-label="${h(t("Rowing again from sunrise at %@", time(sun.sunrise)))}">${h(t("Rowing again from"))} <span class="sunsym">${icon("sunrise")}</span><span class="${sunCause}">${h(time(sun.sunrise))}</span></span>`;
+  }
+  if (back != null) {
+    const when = localDay(back) === localDay(sun.sunrise) ? time(new Date(back)) : dayTime(new Date(back));
+    return `<span class="sunline" aria-label="${h(t("Rowing again from %@, sunrise at %@", when, time(sun.sunrise)))}">${h(t("Rowing again from"))} ${h(when)}</span>`;
+  }
+  return `<span class="sunline" aria-label="${h(t("Sunrise %@", time(sun.sunrise)))}">${h(t("Sunrise"))} <span class="sunsym">${icon("sunrise")}</span><span class="${sunCause}">${h(time(sun.sunrise))}</span></span>`;
+}
+
 /** True for the hour running at `now` (LocationPageView.isRunning). */
 export const isRunning = (hour, now = new Date()) => {
   const start = new Date(hour.time).getTime();
@@ -2343,11 +2360,13 @@ function hourlyCard(forecast, now, stale) {
       lastDay = day;
     }
     const fog = lightFor(x, ["fog"]);
-    const halves = hourHalves(forecast, x, stale);
+    // The hour running now says "Now" (HourRow.isNow, decision 0039) and shows the light of this
+    // minute, as the top tile does, not the strictest minute of its hour (owner, 1 Dec 2026).
+    const running = isRunning(x, now);
+    if (running) x = nowHour(forecast, now);
+    const halves = running ? null : hourHalves(forecast, x, stale);
     const coarser = coarserModel(forecast, x) ? "≈" : "";
     const sentence = hourSentence(x, stale, halves) + (coarser ? `, ${t("coarser model")}` : "");
-    // The hour running now says "Now" (HourRow.isNow, decision 0039).
-    const running = isRunning(x, now);
     const label = running ? t("Now, %@ to %@", time(x.time), time(new Date(new Date(x.time).getTime() + 3600e3))) + sentence.slice(time(x.time).length) : sentence;
     return `${header}<button class="hrow ${x.sunUp === false ? "night" : ""} ${later(x)}" data-hour="${h(x.time)}" aria-label="${h(label)}">
       <span>${h(running ? t("Now") : coarser + time(x.time))}</span><span>${dot(x.light, 12, stale, halves)}</span><span>${skySymbol(x)}</span>
