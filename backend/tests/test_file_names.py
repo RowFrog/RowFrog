@@ -1,4 +1,4 @@
-"""The one-time move to the lower-case file names (rowfrog.file_names, decision 0099)."""
+"""The one-time move to the lower-case file names (rowfrog.file_names, decision 0100)."""
 
 import json
 from datetime import datetime, timedelta, timezone
