@@ -1918,21 +1918,55 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
         print("Weather maps: no newer ICON-D2 run")
 
 
+# Lakes whose view inputs load side by side. Loading is mostly waiting for answers (the lake's
+# DWD warnings, its water reading); one after another, a slow DWD morning made the 9 Dec 2026
+# 07:00 lake reload take 877 s for this step. The owner agreed 4 on 6 Dec 2026 (decision 0104) (Pi run study 5:
+# 1,996 -> 361 s simulated); LAKE_INPUTS_AT_ONCE=1 loads them one after another, as before.
+# Shared loaders (warning areas, lake warnings, stations) still send one request (api.py).
+LAKE_INPUTS_AT_ONCE = 4
+
+
+def lake_inputs_at_once() -> int:
+    try:
+        return max(1, int(os.environ.get("LAKE_INPUTS_AT_ONCE", LAKE_INPUTS_AT_ONCE)))
+    except ValueError:
+        return LAKE_INPUTS_AT_ONCE
+
+
+def lake_view_inputs(lake_ids: list[str]) -> list[tuple]:
+    """Each lake's view inputs (api.lake_view_inputs), in the order of `lake_ids`, at most
+    lake_inputs_at_once() loading at a time in one event loop. A lake that fails is left out
+    with a line saying why; the others go on."""
+
+    async def one(lake_id: str, gate: asyncio.Semaphore):
+        async with gate:
+            started = time.monotonic()
+            try:
+                return await api.lake_view_inputs(lake_id)
+            except HTTPException as e:
+                print(f"  lake view {lake_id}: HTTP {e.status_code} {str(e.detail)[:120]}")
+            except Exception as e:
+                print(f"  lake view {lake_id}: {type(e).__name__}: {e}")
+            finally:
+                timing.item("lake view inputs", lake_id, time.monotonic() - started)
+            return None
+
+    async def all_lakes():
+        gate = asyncio.Semaphore(lake_inputs_at_once())
+        return await asyncio.gather(*(one(lake_id, gate) for lake_id in lake_ids))
+
+    if not lake_ids:
+        return []
+    return [x for x in asyncio.run(all_lakes()) if x is not None]
+
+
 def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
                weather_at: dict[str, datetime] | None = None) -> int:
     """Writes the lake views and returns how many. Their weather, water and warnings
     are loaded here first (network, shared caches); the building runs in `workers` processes.
     `weather_at`: when each lake's weather came from Open-Meteo, written as the view's
     "weatherAt" so the app can tell an old forecast in a newly written file."""
-    inputs = []
-    for lake_id in lake_ids:
-        try:
-            with timing.timed_item("lake view inputs", lake_id):
-                inputs.append(asyncio.run(api.lake_view_inputs(lake_id)))
-        except HTTPException as e:
-            print(f"  lake view {lake_id}: HTTP {e.status_code} {str(e.detail)[:120]}")
-        except Exception as e:
-            print(f"  lake view {lake_id}: {type(e).__name__}: {e}")
+    inputs = lake_view_inputs(lake_ids)
     # Pure calculation (about 4 s each on the Raspberry Pi 4, Nov 2026); LAKE_VIEW_WORKERS=1 builds them here.
     workers = workers or helper_plan.count("lake views", len(inputs), 2, "LAKE_VIEW_WORKERS")
     views = done = 0
