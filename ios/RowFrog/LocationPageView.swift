@@ -42,6 +42,8 @@ struct LocationPageView: View {
     @State private var showSatelliteTip = false
     /// Heights of the map cards when last shown, kept for their stand-ins.
     @State private var mapHeights: [PageCard: CGFloat] = [:]
+    /// The launch's first frame is on screen: from then on every card is built (FirstFrameCards).
+    @State private var firstFrameSeen = FirstFrameCards.drawn
 
     /// "Model run 06 UTC · updated 10:01": the weather model run by its usual name (the hour
     /// it started, in UTC, as forecasters call it) and when the server last built the file.
@@ -210,11 +212,15 @@ struct LocationPageView: View {
                                     // The page's end goes into the shorter column too, and the maps
                                     // there grow, so both columns end level (BalancedColumns).
                                     BalancedColumns(columns: shownColumns, tallestCard: geometry.size.height - 32) {
-                                        ForEach(cards) { pageCard($0, forecast: forecast, now: now, twoColumns: true) }
+                                        ForEach(cards) {
+                                            pageCard($0, forecast: forecast, now: now, twoColumns: true, columns: columns, screenHeight: geometry.size.height)
+                                        }
                                         pageEnd(forecast)
                                     }
                                 } else {
-                                    ForEach(cards) { pageCard($0, forecast: forecast, now: now, twoColumns: false) }
+                                    ForEach(cards) {
+                                        pageCard($0, forecast: forecast, now: now, twoColumns: false, columns: columns, screenHeight: geometry.size.height)
+                                    }
                                 }
                             }
                             // The satellite card is empty until its picture has loaded, and an
@@ -235,6 +241,8 @@ struct LocationPageView: View {
                             LoadingCards(cards: AppSettings.shared.pageCards(for: club.id))
                         }
                     }
+                    // The cards' places inside the page, kept for the next start's first frame.
+                    .coordinateSpace(.named(FirstFrameCards.space))
                     .padding(.horizontal)
                     .padding(.bottom, 24)
                     // Screenshot hook: `-RWScrollTo bottom` scrolls to the page's end.
@@ -311,6 +319,17 @@ struct LocationPageView: View {
                 .tipVisibility(hourViewTip, $showHourViewTip)
                 .sheet(isPresented: $arranging) { ArrangePageSheet(club: club) }
                 .coordinateSpace(.named(CardSpots.space))
+                // Once the launch's first frame is on screen, the held cards are built. A short timer, not
+                // the next turn of the main queue, which can still come before the frame is handed over.
+                .onAppear {
+                    guard !firstFrameSeen else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+                        MainActor.assumeIsolated {
+                            FirstFrameCards.firstFrameDrawn()
+                            firstFrameSeen = true
+                        }
+                    }
+                }
                 // A resize changes the count once it rests, keeping the top card where it was.
                 .task(id: countWidth) {
                     guard let shown = columnCount else {
@@ -386,17 +405,44 @@ struct LocationPageView: View {
     /// part of a page. The swipe paging keeps the neighbouring pages ready, so
     /// they draw these only on the page in front; elsewhere an empty stand-in of
     /// the same height keeps the page's length and scroll place.
-    private func pageCard(_ card: PageCard, forecast: ClubForecast, now: ForecastHour, twoColumns: Bool) -> some View {
-        drawnCard(card, forecast: forecast, now: now, twoColumns: twoColumns)
+    private func pageCard(
+        _ card: PageCard, forecast: ClubForecast, now: ForecastHour, twoColumns: Bool, columns: Int, screenHeight: CGFloat
+    ) -> some View {
+        heldOrDrawnCard(card, forecast: forecast, now: now, twoColumns: twoColumns, columns: columns, screenHeight: screenHeight)
             // Into a plain store, not the view's state: scrolling redraws nothing.
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(CardSpots.space))
             } action: { [cardSpots] in
                 cardSpots.frames[card] = $0
             }
+            // Its place inside the page, for the next start's first frame (FirstFrameCards).
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named(FirstFrameCards.space))
+            } action: { [clubID = club.id] in
+                FirstFrameCards.note(card, at: $0, club: clubID, columns: columns)
+            }
             // Set again outside that modifier, so the columns surely read them (BalancedColumns).
             .layoutValue(key: ColumnFiller.self, value: card == .lakeView || card == .launchPoint)
             .layoutValue(key: ColumnSortHeight.self, value: card == .hourly && hourlyOpen ? foldedHourlyHeight : nil)
+    }
+
+    /// Until the launch's first frame is on screen, a card out of sight holds its place with empty
+    /// space of its last height (FirstFrameCards, decision 0102); then it is built.
+    @ViewBuilder
+    private func heldOrDrawnCard(
+        _ card: PageCard, forecast: ClubForecast, now: ForecastHour, twoColumns: Bool, columns: Int, screenHeight: CGFloat
+    ) -> some View {
+        if !firstFrameSeen,
+            let hold = FirstFrameCards.holdHeight(
+                for: card, club: club.id, columns: columns, inFront: isCurrentPage, screenHeight: screenHeight)
+        {
+            Color.clear
+                .frame(height: hold)
+                .layoutValue(key: ColumnFiller.self, value: card == .lakeView || card == .launchPoint)
+                .accessibilityHidden(true)
+        } else {
+            drawnCard(card, forecast: forecast, now: now, twoColumns: twoColumns)
+        }
     }
 
     @ViewBuilder

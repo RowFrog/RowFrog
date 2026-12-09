@@ -186,6 +186,8 @@ struct RootView: View {
         // Only on leaving, not on every pull-down of Control Center or the app switcher.
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
+                // Where the cards were, for the next start's first frame (decision 0102).
+                FirstFrameCards.save()
                 WidgetBridge.publish(locations)
                 QuickActions.publish(locations)
                 wasInBackground = true
