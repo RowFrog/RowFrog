@@ -121,3 +121,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 98 | 2026-12-06 | [Call lines carry their bytes; DWD model files by model; R2 uploads by kind](0098-call-lines-carry-bytes-and-dwd-models.md) |
 | 99 | 2026-12-06 | [Helper and thread counts follow the machine's cores](0099-helper-counts-follow-the-cores.md) |
 | 101 | 2026-12-06 | [Helpers by the work expected, as a switchable trial](0101-helpers-by-expected-work.md) |
+| 102 | 2026-12-09 | [A fresh start's first frame builds only what is on screen](0102-first-frame-builds-what-is-on-screen.md) |
