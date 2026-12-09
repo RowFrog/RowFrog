@@ -123,3 +123,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 100 | 2026-12-06 | [The Pi's RowFrog files get lower-case names, old months included](0100-lower-case-file-names-on-the-pi.md) |
 | 101 | 2026-12-06 | [Helpers by the work expected, as a switchable trial](0101-helpers-by-expected-work.md) |
 | 102 | 2026-12-09 | [A fresh start's first frame builds only what is on screen](0102-first-frame-builds-what-is-on-screen.md) |
+| 104 | 2026-12-09 | [Lake view inputs load side by side](0104-lake-inputs-side-by-side.md) |

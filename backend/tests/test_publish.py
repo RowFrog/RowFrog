@@ -1375,3 +1375,43 @@ def test_the_helper_history_is_kept_in_the_state(tmp_path, monkeypatch):
     publish.State(tmp_path / "state.pickle")
     assert publish.helper_plan.HISTORY == {"items": {"club builds · all clubs · ladder on": [0.3]},
                                            "start": {"club builds": [2.5]}}
+
+
+def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
+    # Pi speed-up, 9 Dec 2026 (decision 0104): LAKE_INPUTS_AT_ONCE lakes' view inputs load side by
+    # side; the result keeps the order asked, a failing lake is left out, and 1 is one after another.
+    from fastapi import HTTPException
+
+    from rowfrog import api
+
+    running = {"now": 0, "most": 0}
+
+    async def fake_inputs(lake_id):
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        try:
+            await asyncio.sleep(0.01 if lake_id != "b" else 0.03)  # "b" answers last
+            if lake_id == "bad":
+                raise HTTPException(status_code=404, detail="no outline for this lake")
+            if lake_id == "boom":
+                raise RuntimeError("SSL record layer failure")
+            return (lake_id, "inputs")
+        finally:
+            running["now"] -= 1
+
+    monkeypatch.setattr(api, "lake_view_inputs", fake_inputs)
+    lakes = ["a", "b", "bad", "c", "boom", "d", "e", "f"]
+    want = [(x, "inputs") for x in ("a", "b", "c", "d", "e", "f")]
+
+    assert publish.lake_inputs_at_once() == 4
+    assert publish.lake_view_inputs(lakes) == want
+    assert running["most"] == 4
+
+    running["most"] = 0
+    monkeypatch.setenv("LAKE_INPUTS_AT_ONCE", "1")
+    assert publish.lake_view_inputs(lakes) == want
+    assert running["most"] == 1
+
+    monkeypatch.setenv("LAKE_INPUTS_AT_ONCE", "many")
+    assert publish.lake_inputs_at_once() == 4
+    assert publish.lake_view_inputs([]) == []
