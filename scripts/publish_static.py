@@ -2368,6 +2368,12 @@ def main() -> int:
         timing.value("copernicus_units_reported", sentinel2.PACER.reported)
         timing.line(outage.line() or "  outage: rule off")
         helper_plan.to_timing()
+        try:
+            from rowfrog.sources import icon_d2_maps as maps_parts
+
+            maps_parts.to_timing()
+        except ImportError:  # without the satellite extra there are no maps
+            pass
         timing.finish(args.clubs)
         outage.stop()
 

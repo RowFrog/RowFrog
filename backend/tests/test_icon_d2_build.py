@@ -228,3 +228,31 @@ def test_a_few_steps_are_decoded_without_helper_processes(monkeypatch):
     monkeypatch.setenv("MAP_WORKERS", "4")
     monkeypatch.setattr(maps, "_step_cuts", lambda job: {"step": job})
     assert maps._cuts_of_steps(list(range(maps.MAP_POOL_FROM - 1))) == [{"step": n} for n in range(maps.MAP_POOL_FROM - 1)]
+
+
+def test_each_part_of_the_map_step_is_measured(tmp_path, dwd, capsys, monkeypatch):
+    # Owner, 9 Dec 2026: the map step's parts are logged and go to the timing file before any of
+    # them moves off the main thread.
+    from rowfrog import timing
+
+    monkeypatch.setattr(timing, "TIMING", None)
+    values = {}
+    monkeypatch.setattr(timing, "value", lambda name, number: values.__setitem__(name, number))
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    line = [x for x in capsys.readouterr().out.splitlines() if x.startswith("  maps parts: ")]
+    assert len(line) == 1
+    assert [p.split(" ")[0] for p in line[0][len("  maps parts: "):].split(", ")] == [
+        "download", "grid", "tile", "decode", "combine", "pack"]
+    for part in maps.PARTS:
+        col = part.replace(" ", "_")
+        assert values[f"maps_{col}_s"] >= 0 and values[f"maps_{col}_cpu_s"] >= 0
+
+
+def test_a_run_without_maps_still_has_the_parts_columns(monkeypatch):
+    from rowfrog import timing
+
+    monkeypatch.setattr(timing, "TIMING", timing.Timing.__new__(timing.Timing))
+    timing.TIMING.values = {"maps_decode_s": 12.0}
+    maps.to_timing()
+    assert timing.TIMING.values["maps_decode_s"] == 12.0
+    assert {f"maps_{p.replace(' ', '_')}_{k}" for p in maps.PARTS for k in ("s", "cpu_s")} <= set(timing.TIMING.values)
