@@ -1330,16 +1330,19 @@ struct LakeMapView: UIViewRepresentable {
                 Self.fit(overlay, in: map, routeMode: true, bottom: bottomInset, leading: leadingInset, animated: true)
             }
         }
-        if let hour, c.shown != "\(hour.time.timeIntervalSince1970) \(layer.rawValue) \(land != nil)" {
-            let shown = "\(hour.time.timeIntervalSince1970) \(layer.rawValue) \(land != nil)"
+        // With what the picture was drawn for: sunrise turns the hour's whole-lake light green (owner, 9 Dec 2026).
+        if let hour, c.shown != "\(hour.time.timeIntervalSince1970) \(LakeRaster.drawnFor(hour, layer: layer)) \(layer.rawValue) \(land != nil)" {
+            let shown = "\(hour.time.timeIntervalSince1970) \(LakeRaster.drawnFor(hour, layer: layer)) \(layer.rawValue) \(land != nil)"
             c.shown = shown
             // The colours are drawn off the main thread (owner, 4 Dec 2026): until the new
             // hour's are there, the last hour's stay, so moving through time never shows a
             // lake without colours and the slider never waits. The hours either side are drawn ahead.
             let ready = LakeRaster.cached(view, hour: hour, layer: layer)
-            let image = ready ?? (c.currentLayer == layer ? c.current.image : nil)
+            let drawnFor = LakeRaster.drawnFor(hour, layer: layer)
+            let image = ready ?? (c.currentLayer == layer && c.currentDrawnFor == drawnFor ? c.current.image : nil)
             c.current = (image, arrows(hour), land, layer == .light ? hour.lakeWide.stripes : nil)
             c.currentLayer = layer
+            c.currentDrawnFor = drawnFor
             c.renderer?.update(image: c.current.image, arrows: c.current.arrows, land: c.current.land, stripes: c.current.stripes)
             if ready == nil {
                 Task { @MainActor [weak c] in
@@ -1381,6 +1384,7 @@ struct LakeMapView: UIViewRepresentable {
         var current: (image: CGImage?, arrows: [WindArrows.Sample], land: LandWind?, stripes: Light?) = (nil, [], nil, nil)
         /// The layer the colours in `current` were drawn for.
         var currentLayer: LakeLayer?
+        var currentDrawnFor: String?
         var coldShore: ColdShore?
         var routeMode = false
         var imagery = false

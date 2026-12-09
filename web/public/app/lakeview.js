@@ -204,10 +204,11 @@ function strokeTileStripes(ctx, kind, size, ox, oy, fall) {
 
 /** The lake's colours as map tiles drawn at the screen's resolution from `page.colours` (see drawOverlay). */
 /**
- * How strongly the colours cover the map. The pane is faded as a whole, not each tile: tiles overlap by a
+ * How strongly the colours cover the map, on the lake map, the tile and the satellite card alike, so a green lake
+ * is one green everywhere (LakeRaster.waterOpacity in the app; owner, 9 Dec 2026). The pane is faded as a whole, not each tile: tiles overlap by a
  * pixel so no light seam shows between them at in-between zoom levels, and the overlap must not show darker.
  */
-const COLOUR_OPACITY = 0.72;
+export const COLOUR_OPACITY = 0.72;
 
 function lakeColourLayer(L) {
   const Layer = L.GridLayer.extend({
@@ -448,11 +449,9 @@ function drawMiniMap(canvas, view, hour, clubId, layer = "light") {
     for (const p of ring.slice(1)) shore.lineTo(...p);
     shore.closePath();
   }
-  ctx.fillStyle = "rgba(0, 122, 255, .2)";
-  ctx.fill(shore, "evenodd");
   ctx.save();
   ctx.clip(shore, "evenodd");
-  ctx.globalAlpha = 0.85;
+  ctx.globalAlpha = COLOUR_OPACITY;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   const [x0, y0] = pt(e.west, e.north);

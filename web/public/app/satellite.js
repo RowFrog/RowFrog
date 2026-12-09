@@ -8,7 +8,7 @@ import { API, key } from "./logic.js";
 import { store, getJSON, h, dayLabel, windNumber, openSheet, savingData, mapLimits, temperature, boatControl, closeX } from "./shared.js";
 import { tip, paceTips } from "./tour.js";
 import { hourIndex, gridEdges, coldShore, stripes, stripesFall, waterKind, shouldSplit } from "./lake.js";
-import { viewForMap, rasterCanvas, layerLegend, mapBoatNote, kitBadge, COLD_SHORE } from "./lakeview.js";
+import { viewForMap, rasterCanvas, layerLegend, mapBoatNote, kitBadge, COLD_SHORE, COLOUR_OPACITY } from "./lakeview.js";
 import { loadLandWind, landWind } from "./weathermap.js";
 import { SPACING, BLEND_M, arrowLength, arrowLines, windArrows } from "./windarrows.js";
 
@@ -402,7 +402,7 @@ export function overlaySvg(lake, shot, clubId, w, hgt, screen = null) {
     const [x0, y0] = pt(g.west, g.north);
     const [x1, y1] = pt(g.east, g.south);
     parts.push(`<clipPath id="${id}"><path d="${ringsPath()}" clip-rule="evenodd"/></clipPath>
-      <image href="${rasterUrl(view, hour, fill)}" x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" preserveAspectRatio="none" opacity=".55" clip-path="url(#${id})"/>`);
+      <image href="${rasterUrl(view, hour, fill)}" x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" preserveAspectRatio="none" opacity="${COLOUR_OPACITY}" clip-path="url(#${id})"/>`);
     // Darkness or an official warning for the whole lake: stripes, as on the lake map.
     if (fill === "light") parts.push(stripeSvg(stripes(hour.lakeWide), w, hgt, id, stripesFall(view.outline)));
   }
