@@ -65,6 +65,7 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
             Self.step(text + (leftAt.map { " after \(Self.duration(since: $0)) away" } ?? ""))
         case UIApplication.didEnterBackgroundNotification:
             leftAt = .now
+            StartTimes.leaving()
             Self.step(text)
             Self.note("on leaving: " + Self.screenContext())
         case UIApplication.didBecomeActiveNotification:
