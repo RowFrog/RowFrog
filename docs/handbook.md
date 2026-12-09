@@ -211,7 +211,7 @@ Management.
 
 ## Cold start (decision 0046)
 
-- With data kept from the last visit, the first frame already shows the home base's page: club list, forecast ("Updating…" in the header), lake view, satellite picture and background picture are read from the kept files before it is drawn (`ColdStart.prime`). The launch screen is iOS's grouped background colour (`LaunchBackground` in Assets.xcassets), the colour of a page without a picture.
+- With data kept from the last visit, the first frame already shows the home base's page: club list, forecast ("Updating…" in the header), lake view, satellite picture and background picture are read from the kept files before it is drawn (`ColdStart.prime`). For that first frame the page in front builds only the cards that were on screen last time; the cards below the screen and the pages beside it keep their place with empty space of their last height and are built about 10 ms later (`FirstFrameCards.swift`, places saved when the app is left; a card with no kept place is built at once; decision 0102). The launch screen is iOS's grouped background colour (`LaunchBackground` in Assets.xcassets), the colour of a page without a picture.
 - With nothing kept, the stand-in cards show with a sweeping light (`LoadingCards`, website `.shimmer`) and "Loading the forecast…" in the header.
 - To see the stand-in cards: `-RWStayLoading YES` in the app, `?stayLoading` in the website's address (`/app/?stayLoading#/club/mrc-1880`). Both show nothing kept and never finish loading.
 - To try a cold start: open a club, swipe the app away in the app switcher, open it again.
