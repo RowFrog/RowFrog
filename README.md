@@ -249,7 +249,10 @@ shows the same table. In the app the tile shows the lake's outline, wind arrows 
 club marks at once; its colours and the parts' notes are worked out off the main
 thread and follow ("Colours coming…" or a grey line if that takes over 0.3 s),
 and the big map keeps the last hour's colours until the new ones are ready
-(`docs/decisions/0095`, open to change). Wind, gusts, rain and visibility for each part of the lake and
+(`docs/decisions/0095`, open to change). The colours have the same strength on
+the big map, the tile and the satellite card (app and website), and a kept
+lake picture is redrawn when the hour's light changes, so the tile turns green
+just after sunrise (`docs/decisions/0103`). Wind, gusts, rain and visibility for each part of the lake and
 for a tapped spot are blended from the forecast points around it (natural
 neighbour), so values change smoothly across the lake and never go beyond
 those points; hail and thunderstorms come from the nearest point. The website
