@@ -29,6 +29,7 @@ import io
 import logging
 import math
 import os
+import threading
 import time
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -84,6 +85,12 @@ requests_made = 0
 # Processing units since the process started: Copernicus's own figure where the answer
 # says it (x-processingunits-spent), else the estimate (budget check, decision 0069 follow-up).
 units_spent = 0.0
+# The units this thread spent (several lakes' pictures can be looked for side by side).
+_HERE = threading.local()
+
+
+def units_here() -> float:
+    return getattr(_HERE, "units", 0.0)
 
 
 class Deferred(httpx.HTTPError):
@@ -130,6 +137,7 @@ class Pacer:
         self.reported = 0.0
         self.estimated_where_reported = 0.0
         self.requests = 0
+        self.lock = threading.Lock()  # lakes looked at side by side share the window
 
     def _trim(self, now: float) -> None:
         self.sent = [(t, u) for t, u in self.sent if now - t < 60]
@@ -141,23 +149,25 @@ class Pacer:
 
     def admit(self, units: float, sleep=time.sleep) -> None:
         while True:
-            now = time.monotonic()
-            self._trim(now)
-            used = sum(u for _, u in self.sent)
-            if not self.sent or (len(self.sent) + 1 <= MAX_PER_MINUTE * self.cap
-                                 and used + units <= MAX_UNITS_PER_MINUTE * self.cap):
-                self.sent.append((now, units))
-                self.peak_requests = max(self.peak_requests, len(self.sent))
-                self.peak_units = max(self.peak_units, used + units)
-                return
-            wait = self.until_free(now) + 0.05
+            with self.lock:
+                now = time.monotonic()
+                self._trim(now)
+                used = sum(u for _, u in self.sent)
+                if not self.sent or (len(self.sent) + 1 <= MAX_PER_MINUTE * self.cap
+                                     and used + units <= MAX_UNITS_PER_MINUTE * self.cap):
+                    self.sent.append((now, units))
+                    self.peak_requests = max(self.peak_requests, len(self.sent))
+                    self.peak_units = max(self.peak_units, used + units)
+                    return
+                wait = self.until_free(now) + 0.05
             sleep(wait)
             self.waited += time.monotonic() - now
             timing.wait("copernicus pacing", time.monotonic() - now)
 
     def window(self) -> tuple[int, float]:
-        self._trim(time.monotonic())
-        return len(self.sent), sum(u for _, u in self.sent)
+        with self.lock:
+            self._trim(time.monotonic())
+            return len(self.sent), sum(u for _, u in self.sent)
 
     def line(self) -> str:
         ratio = f" (×{self.reported / self.estimated_where_reported:.2f})" if self.estimated_where_reported else ""
@@ -189,36 +199,44 @@ def _post(client: httpx.Client, url: str, sleep=time.sleep, **kwargs) -> httpx.R
     units = estimate_units(url, kwargs.get("json") or {})
     for attempt in range(2):
         PACER.admit(units, sleep)
-        requests_made += 1
-        PACER.requests += 1
+        with PACER.lock:
+            requests_made += 1
+            PACER.requests += 1
         t0 = time.monotonic()
         resp = client.post(url, **kwargs)
         if resp.status_code != 429:
             reported = _reported_units(resp)
-            PACER.estimated += units
-            units_spent += reported if reported is not None else units
-            if reported is not None:
-                PACER.reported += reported
-                PACER.estimated_where_reported += units
+            spent = reported if reported is not None else units
+            _HERE.units = units_here() + spent
+            with PACER.lock:
+                PACER.estimated += units
+                units_spent += spent
+                if reported is not None:
+                    PACER.reported += reported
+                    PACER.estimated_where_reported += units
             if timing.TIMING is not None and timing.TIMING.level >= 3:
                 timing.item("copernicus request", url.rsplit("/", 1)[-1], time.monotonic() - t0, None,
                             reported if reported is not None else units)
             resp.raise_for_status()
             return resp
-        PACER.refused += 1
+        with PACER.lock:
+            PACER.refused += 1
         count, used = PACER.window()
         retry_after = resp.headers.get("retry-after")
         log.warning("Copernicus 429 (window %d req, %.1f units; Retry-After %s)", count, used, retry_after or "none")
         if attempt == 0:
+            with PACER.lock:
+                free = PACER.until_free(time.monotonic())
             try:
-                wait = float(retry_after) if retry_after else PACER.until_free(time.monotonic())
+                wait = float(retry_after) if retry_after else free
             except ValueError:
-                wait = PACER.until_free(time.monotonic())
+                wait = free
             wait = max(wait, 1.0)
         else:
             wait = SECOND_429_WAIT
-            PACER.cap *= CAP_DROP
-            PACER.deferred += 1
+            with PACER.lock:
+                PACER.cap *= CAP_DROP
+                PACER.deferred += 1
         t0 = time.monotonic()
         sleep(wait)
         timing.wait("copernicus 429", time.monotonic() - t0)
