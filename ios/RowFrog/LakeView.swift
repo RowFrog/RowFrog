@@ -650,6 +650,17 @@ enum LakeRaster {
     private static let yellow: RGB = (255, 204, 0)
     private static let purple: RGB = (175, 82, 222)
 
+    /// How strongly the colours cover the map under them: the same on the lake map, the
+    /// club page's tile and the satellite card, so a green lake is one green everywhere
+    /// (owner, 9 Dec 2026; the tile had 0.85 and the satellite card 0.55).
+    static let waterOpacity: Double = 0.72
+
+    /// What a lake picture depends on beyond the lake, the hour's time and the layer: the
+    /// whole-lake light greys the squares when red. "Now" turns it from "sun down" to green
+    /// inside the sunrise hour (LakeWide.at), so a picture kept by the hour's time alone stayed
+    /// grey after sunrise (owner's shot, 9 Dec 2026, 07:54 CET).
+    static func drawnFor(_ hour: LakeHour, layer: LakeLayer) -> String { layer == .light ? hour.lakeWide.light.rawValue : "" }
+
     static func color(_ light: Light) -> RGB {
         switch light {
         case .green: green

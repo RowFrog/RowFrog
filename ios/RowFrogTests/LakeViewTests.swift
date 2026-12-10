@@ -402,6 +402,23 @@ final class LakeViewTests: XCTestCase {
         XCTAssertNil(wide([("cold_water", .amber), ("single_cold", .amber), ("freezing_water", .amber)]).stripes)
     }
 
+    /// The sunrise hour turns from "sun down" to green inside the hour: the tile, satellite card and
+    /// lake map must not keep the greyed picture (owner's shot, 9 Dec 2026, 07:54 CET).
+    func testSunriseRedrawsTheGreyedLake() throws {
+        var hour = try XCTUnwrap(decode().hours.first)
+        hour.lakeWide = LakeWide(light: .red, reasons: [Reason(condition: "daylight", light: .red)])
+        let dark = LakeRaster.drawnFor(hour, layer: .light)
+        hour.lakeWide = LakeWide(light: .green, reasons: [])
+        XCTAssertNotEqual(dark, LakeRaster.drawnFor(hour, layer: .light))
+        // The waves are not greyed, so their picture stays.
+        XCTAssertEqual(LakeRaster.drawnFor(hour, layer: .waves), "")
+    }
+
+    /// One green everywhere: the tile, the satellite card and the lake map cover the map equally (owner, 9 Dec 2026).
+    func testOneWaterOpacity() {
+        XCTAssertEqual(LakeRaster.waterOpacity, 0.72)
+    }
+
     func testRouteEditInsertOnAStretch() {
         let s = CLLocationCoordinate2D(latitude: 47.99, longitude: 11.34)
         let a = CLLocationCoordinate2D(latitude: 47.98, longitude: 11.34)
