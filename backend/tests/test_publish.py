@@ -1415,3 +1415,65 @@ def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
     monkeypatch.setenv("LAKE_INPUTS_AT_ONCE", "many")
     assert publish.lake_inputs_at_once() == 4
     assert publish.lake_view_inputs([]) == []
+
+
+def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tmp_path, monkeypatch):
+    # Trial, 10 Dec 2026: PICTURES_AT_ONCE lakes are looked for side by side; every lake due is
+    # looked at once, at most that many at a time, lakes refused twice once more at the end, one
+    # after another; the per-run limit still holds.
+    import threading
+    import time as _time
+
+    from rowfrog.sources import sentinel2
+
+    names = [f"see-{i}" for i in range(6)]
+    rings = {n: [[(11.0 + i / 100, 48.0), (11.01 + i / 100, 48.0), (11.01 + i / 100, 48.005)]] for i, n in enumerate(names)}
+    by_ring = {id(r[0]): n for n, r in rings.items()}
+    refusals = {"see-1": 2, "see-4": 4}
+    order, running = [], {"now": 0, "most": 0}
+    lock = threading.Lock()
+
+    class Client:
+        def close(self):
+            pass
+
+    def cloud(client, ring, start, end):
+        lake = by_ring[id(ring)]
+        with lock:
+            order.append(lake)
+            running["now"] += 1
+            running["most"] = max(running["most"], running["now"])
+        try:
+            _time.sleep(0.02)
+            with lock:
+                if refusals.get(lake, 0):
+                    refusals[lake] -= 2
+                    raise sentinel2.Deferred("429 twice")
+            return []
+        finally:
+            with lock:
+                running["now"] -= 1
+
+    monkeypatch.setattr(publish.sentinel2, "client", lambda: Client())
+    monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
+    monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
+    monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus_deferred.json")
+    monkeypatch.setenv("PICTURES_AT_ONCE", "2")
+    now = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+    publish.publish_pictures(tmp_path, names, set(), now, places=rings)
+    assert running["most"] == 2
+    assert sorted(order[:6]) == names and order[6:] == ["see-1", "see-4"]
+    assert publish._read_json(tmp_path / "copernicus_deferred.json") == {"lakes": ["see-4"]}
+    assert all((tmp_path / "lakes" / n / "satellite").exists() for n in names if n != "see-4")
+
+    order.clear()
+    monkeypatch.setattr(publish, "PICTURES_PER_RUN", 2)
+    more = {n: [[(12.0 + i / 100, 48.0), (12.01 + i / 100, 48.0), (12.01 + i / 100, 48.005)]] for i, n in enumerate(("new-a", "new-b"))}
+    by_ring.update({id(r[0]): n for n, r in more.items()})
+    publish.publish_pictures(tmp_path, ["new-a", "new-b", "see-4"], set(), now, places=more | {"see-4": rings["see-4"]})
+    # see-4 (held over) comes first, then one more within the limit of 2
+    assert sorted(order) == ["new-a", "see-4"]
+    assert not (tmp_path / "copernicus_deferred.json").exists()
+    assert publish.pictures_at_once() == 2
+    monkeypatch.setenv("PICTURES_AT_ONCE", "x")
+    assert publish.pictures_at_once() == 1

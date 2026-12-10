@@ -1223,6 +1223,19 @@ def publish_ice_map(out: Path, lake_ids: list[str], today: date) -> None:
         write(meta_path, meta)
 
 
+# Lakes whose pictures are looked for side by side. 1 (the default) is one after another; the
+# owner's trial (10 Dec 2026) sets 2 on the Pi for a few days to compare. Copernicus' pace limit
+# (sentinel2.PACER) is shared, so the big refresh runs, held by the units per minute, gain little.
+PICTURES_AT_ONCE = 1
+
+
+def pictures_at_once() -> int:
+    try:
+        return max(1, int(os.environ.get("PICTURES_AT_ONCE", PICTURES_AT_ONCE)))
+    except ValueError:
+        return PICTURES_AT_ONCE
+
+
 def publish_pictures(
     out: Path, lake_ids: list[str], used: set[str], now: datetime, places: dict | None = None, areas: dict | None = None
 ) -> None:
@@ -1239,68 +1252,112 @@ def publish_pictures(
     client = sentinel2.client()
     if client is None:
         return
+    clients = [client]  # a 401 renews the sign-in; the old client is closed at the end
+    renew = threading.Lock()
+    signed_out = threading.Event()
     today = now.date()
     looked = 0
     deferred_before = set(_read_json(DEFERRED_PICTURES).get("lakes", [])) if DEFERRED_PICTURES else set()
     queue = sorted(lake_ids, key=lambda i: (i not in deferred_before, i not in used, i))
     deferred: list[str] = []
     again: set[str] = set()
+    at_once = pictures_at_once()
+
+    def look(lake_id: str, rings, old: dict, first: bool, sharp_ok: bool) -> str:
+        """One lake's look: "done", "deferred" (refused twice) or "failed"."""
+        if signed_out.is_set():
+            return "failed"
+        call_log.set_part(lake_id in used)
+        days = sentinel2.FIRST_SEARCH_DAYS if first else sentinel2.SEARCH_DAYS
+        started, units = time.monotonic(), sentinel2.units_here()
+        meta_path = out / "lakes" / lake_id / "satellite"
+        c = clients[-1]
+        try:
+            latest, mostly_clear, clearest = sentinel2.choose(
+                sentinel2.cloud_by_day(c, rings[0], today - timedelta(days=days), today)
+            )
+            body = _picture_meta(c, out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, sharp_ok)
+            if body.get("latest"):
+                _club_cloud(c, body["latest"], (areas or {}).get(lake_id, {}), old.get("latest"))
+        except sentinel2.Deferred:
+            timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
+            return "deferred"
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 401:  # the sign-in lasts minutes; renew it once
+                with renew:
+                    if clients[-1] is c:
+                        fresh = sentinel2.client()
+                        if fresh is None:
+                            signed_out.set()  # no new sign-in: no more pictures in this run
+                        else:
+                            clients.append(fresh)
+            print(f"  picture {lake_id}: HTTP {e.response.status_code} {e.response.text[:200]}")
+            return "failed"
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            print(f"  picture {lake_id}: {e!r}")
+            return "failed"
+        finally:
+            call_log.set_part(None)
+        timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
+        body.update(checkedAt=now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
+        _upload_waiting()  # the pictures first, then the file that names them
+        write(meta_path, body)
+        shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
+        print(f"  picture {lake_id}: latest {shown['latest']}, clearest {shown['clearest']}")
+        return "done"
+
+    def due(lake_id: str):
+        """(lake_id, rings, old, first, sharp_ok) when the lake is to be looked at in this run, else None."""
+        nonlocal looked
+        if signed_out.is_set():
+            return None
+        rings = (places or {}).get(lake_id) or outlines.load(lake_id)
+        old = _read_json(out / "lakes" / lake_id / "satellite")
+        version = old.get("searchVersion", 0)
+        first = version < PICTURE_FIRST_SEARCH_BEFORE
+        checked = None if version != PICTURE_SEARCH_VERSION or "checkedAt" not in old else datetime.fromisoformat(old["checkedAt"])
+        refresh = PICTURE_REFRESH["used" if lake_id in used else "other"]
+        sharp_ok = lake_id in used
+        if sharp_ok and rings and checked and now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
+            checked = None  # look again until every picture has its tiles
+        if lake_id not in again and (not rings or (checked and now - checked < refresh) or looked >= PICTURES_PER_RUN):
+            return None
+        if lake_id not in again:
+            looked += 1
+        return lake_id, rings, old, first, sharp_ok
+
+    def outcome(lake_id: str, result: str) -> None:
+        if result != "deferred":
+            return
+        if lake_id in again:
+            print(f"  picture {lake_id}: Copernicus refused it twice again (429); first in the next run")
+            deferred.append(lake_id)
+        else:
+            print(f"  picture {lake_id}: Copernicus refused it twice (429); asked again at the end")
+            again.add(lake_id)
+
     try:
-        for lake_id in _queue(queue, deferred, again):
-            rings = (places or {}).get(lake_id) or outlines.load(lake_id)
-            meta_path = out / "lakes" / lake_id / "satellite"
-            old = _read_json(meta_path)
-            version = old.get("searchVersion", 0)
-            first = version < PICTURE_FIRST_SEARCH_BEFORE
-            checked = None if version != PICTURE_SEARCH_VERSION or "checkedAt" not in old else datetime.fromisoformat(old["checkedAt"])
-            refresh = PICTURE_REFRESH["used" if lake_id in used else "other"]
-            sharp_ok = lake_id in used
-            call_log.set_part(lake_id in used)
-            if sharp_ok and rings and checked and now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
-                checked = None  # look again until every picture has its tiles
-            if lake_id not in again and (not rings or (checked and now - checked < refresh) or looked >= PICTURES_PER_RUN):
-                continue
-            if lake_id not in again:
-                looked += 1
-            days = sentinel2.FIRST_SEARCH_DAYS if first else sentinel2.SEARCH_DAYS
-            started, units = time.monotonic(), sentinel2.units_spent
-            try:
-                latest, mostly_clear, clearest = sentinel2.choose(
-                    sentinel2.cloud_by_day(client, rings[0], today - timedelta(days=days), today)
-                )
-                body = _picture_meta(client, out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, sharp_ok)
-                if body.get("latest"):
-                    _club_cloud(client, body["latest"], (areas or {}).get(lake_id, {}), old.get("latest"))
-            except sentinel2.Deferred:
-                timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_spent - units)
-                if lake_id in again:
-                    print(f"  picture {lake_id}: Copernicus refused it twice again (429); first in the next run")
-                    deferred.append(lake_id)
-                else:
-                    print(f"  picture {lake_id}: Copernicus refused it twice (429); asked again at the end")
-                    again.add(lake_id)
-                continue
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code == 401:  # the sign-in lasts minutes; renew it once
-                    client.close()
-                    client = sentinel2.client()
-                    if client is None:
-                        return
-                print(f"  picture {lake_id}: HTTP {e.response.status_code} {e.response.text[:200]}")
-                continue
-            except (httpx.HTTPError, KeyError, ValueError) as e:
-                print(f"  picture {lake_id}: {e!r}")
-                continue
-            timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_spent - units)
-            body.update(checkedAt=now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
-            _upload_waiting()  # the pictures first, then the file that names them
-            write(meta_path, body)
-            shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
-            print(f"  picture {lake_id}: latest {shown['latest']}, clearest {shown['clearest']}")
+        if at_once <= 1:
+            for lake_id in _queue(queue, deferred, again):
+                job = due(lake_id)
+                if job is not None:
+                    outcome(lake_id, look(*job))
+        else:
+            # PICTURES_AT_ONCE lakes side by side (trial, owner 10 Dec 2026); the pacer keeps the
+            # requests and units of all of them below Copernicus' limits. Lakes refused twice are
+            # asked again at the end, one after another, as with one at a time.
+            jobs = [job for job in (due(lake_id) for lake_id in queue) if job is not None]
+            with ThreadPoolExecutor(at_once, thread_name_prefix="pictures") as pool:
+                for job, result in zip(jobs, pool.map(lambda j: look(*j), jobs)):
+                    outcome(job[0], result)
+            for lake_id in sorted(again):
+                job = due(lake_id)
+                if job is not None:
+                    outcome(lake_id, look(*job))
     finally:
         call_log.set_part(None)
-        if client is not None:
-            client.close()
+        for c in clients:
+            c.close()
         if DEFERRED_PICTURES is not None and (deferred or deferred_before):
             try:
                 if deferred:
@@ -1534,6 +1591,7 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
 
 
 sharp_tiles_left = SHARP_TILES_PER_RUN
+_SHARP_LOCK = threading.Lock()
 
 
 def _sharp(client, folder: Path, kind: str, bbox, size, day, before: dict | None, same: dict | None = None) -> dict:
@@ -1556,10 +1614,11 @@ def _sharp(client, folder: Path, kind: str, bbox, size, day, before: dict | None
     if before and before.get("date") == day.isoformat() and before.get("tiles") == tiles_dir and complete:
         return fields
     copy = same if same and same.get("tiles") and (not overview or same.get("overview")) else None
-    if not copy and sharp_tiles_left < len(grid):
-        return {}  # in a later run
     if not copy:
-        sharp_tiles_left -= len(grid)
+        with _SHARP_LOCK:  # lakes looked at side by side (PICTURES_AT_ONCE) share the budget
+            if sharp_tiles_left < len(grid):
+                return {}  # in a later run
+            sharp_tiles_left -= len(grid)
     new = folder / f"{tiles_dir}.new"
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
