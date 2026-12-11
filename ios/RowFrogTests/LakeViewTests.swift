@@ -112,6 +112,43 @@ final class LakeViewTests: XCTestCase {
         XCTAssertEqual(Array(bytes[j..<j + 3]), [255, 149, 0])
     }
 
+    /// Starnberger See, 11 Dec 2026, 13:00 (owner's shots): gusts of exactly 7.0 m/s at a forecast point,
+    /// the cold-water gust limit (8 − 1 m/s), made the cell on that point amber on the backend. The file gives
+    /// the point to 5 decimals, 0.7 m off the cell's middle; blended there the gusts came to 6.9999, so the
+    /// backend's amber was kept as one hard square in a green lake. A cell on a point now gets the point's
+    /// own values, as on the backend, and the amber shrinks to the point itself.
+    func testACellOnAPointAtTheLimitIsNotKeptAsASquare() throws {
+        let dLat = 0.0021260176723606585, dLon = 0.003171711716630566
+        func at(_ row: Int, _ col: Int) -> String {
+            let lat = ((47.9 + Double(row) * dLat) * 1e5).rounded() / 1e5, lon = ((11.3 + Double(col) * dLon) * 1e5).rounded() / 1e5
+            return "{\"lat\": \(lat), \"lon\": \(lon)}"
+        }
+        func wind(_ gust: Double) -> String {
+            "{\"speedMs\": 2.5, \"gustMs\": \(gust), \"fromDeg\": 240, \"other\": 0, \"visM\": null, \"storm\": 0, \"rainMm\": 0.0, \"hail\": false}"
+        }
+        let source = """
+            {"lakeId": "test-see", "name": "Test See", "generatedAt": "2026-12-11T12:00:50+00:00", "sample": false,
+             "attribution": [], "waterC": 5.7,
+             "grid": {"south": 47.9, "west": 11.3, "dLat": \(dLat), "dLon": \(dLon), "cols": 3, "rows": 3, "cellM": 236,
+                      "cells": [0, 1, 2, 3, 4, 5, 6, 7, 8], "cellPoint": [1, 1, 2, 1, 0, 2, 3, 3, 4], "cellZone": [0, 0, 0, 0, 0, 0, 0, 0, 0]},
+             "zones": ["middle"], "outline": [], "clubs": [],
+             "points": [\(at(1, 1)), \(at(0, 0)), \(at(0, 2)), \(at(2, 0)), \(at(2, 2))],
+             "hours": [{"time": "2026-12-11T12:00:00+00:00", "lakeWide": {"light": "green", "reasons": []},
+                        "lights": "000010000", "wavesMm": [90, 90, 90, 90, 90, 90, 90, 90, 90],
+                        "wind": [\(wind(7.0)), \(wind(6.2)), \(wind(6.2)), \(wind(6.2)), \(wind(6.2))],
+                        "zones": [{"light": "amber", "maxWaveM": 0.09}]}]}
+            """
+        let view = try APIClient.decoder.decode(LakeView.self, from: Data(source.utf8))
+        let image = try XCTUnwrap(LakeRaster.image(view, hour: view.hours[0], layer: .light))
+        let bytes = try XCTUnwrap(image.dataProvider?.data as Data?)
+        let k = image.width / 3
+        // The middle cell's block: its corners and middle are green, no longer one amber square.
+        for (x, y) in [(k, k), (2 * k - 1, k), (k, 2 * k - 1), (2 * k - 1, 2 * k - 1), (k + k / 2, k + k / 2)] {
+            let j = (y * image.width + x) * 4
+            XCTAssertEqual(Array(bytes[j..<j + 3]), [52, 199, 89], "pixel \(x),\(y)")
+        }
+    }
+
     /// Fog is judged per pixel from the blended visibility too, when the backend
     /// says what its combined light is made of (owner, 12 Nov 2026).
     func testFogIsDrawnFineFromTheVisibility() throws {

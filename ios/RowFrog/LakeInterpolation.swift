@@ -25,9 +25,16 @@ struct NaturalNeighbours {
         cells = made.map { NaturalNeighbours.cut(box: corners, by: $0) }
     }
 
+    /// Closer than this (in metres) a spot is on a point. The lake file gives the points to 5 decimals,
+    /// up to about 0.7 m from where the backend has them on a cell's middle: blended, that cell got 6.9999 m/s
+    /// of gusts from a point's 7.0, under a 7.0 limit the backend's 7.0 had reached, and the backend's amber was
+    /// kept as one hard square in a green lake (owner's shots of Starnberger See, 11 Dec 2026). Cells are 40 m
+    /// and more apart, so no other spot comes this close.
+    static let onPointM = 1.0
+
     /// Point index and weight, only points with a share.
     func weights(at spot: Point) -> [(Int, Double)] {
-        if let i = points.firstIndex(where: { simd_distance_squared($0, spot) < 1e-12 }) { return [(i, 1)] }
+        if let i = points.firstIndex(where: { simd_distance_squared($0, spot) < Self.onPointM * Self.onPointM }) { return [(i, 1)] }
         let own = Self.cut(box: box, by: points.map { Self.closer(to: spot, than: $0) })
         let total = Self.area(own)
         guard total > 0, let lo = own.min(by: { $0.x < $1.x }), let hi = own.max(by: { $0.x < $1.x }),

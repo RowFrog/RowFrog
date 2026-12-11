@@ -171,15 +171,10 @@ for (const [language, labels] of [["de", ["Neuestes", "Fast klar", "Klarstes"]],
   }
 }
 
-// The lake map opens on the street map, and in dark mode that is MapTiler's dark street map, not OpenStreetMap
-// with turned-round colours, whose dark green forests read as satellite pictures on a phone (owner, 15 Nov 2026).
-// The globe button switches to the satellite pictures and back; the street map follows a change of dark mode.
-test("phone: the lake map opens on the street map, dark in dark mode, and the globe button switches back and forth", async () => {
-  const { page, errors, context } = await openIn(LAYOUTS[0], visitor(), "dark");
-  await context.route((url) => url.pathname.endsWith("/app/config.json"), (route) => route.fulfill({ contentType: "application/json", body: '{"maptilerKey":"k"}' }));
-  // A small square lake (as smoke.test.mjs), as the sample data has no lake view.
+/** A small square lake (as smoke.test.mjs), as the sample data has no lake view. */
+function squareLake() {
   const cols = 12, rows = 12, n = cols * rows, start = new Date(forecast.generatedAt);
-  const lake = {
+  return {
     id: club.lakeId, name: "Square lake", generatedAt: forecast.generatedAt, waterC: 14,
     grid: { south: 47.985, west: 11.33, dLat: 0.002, dLon: 0.003, cols, rows, cells: [...Array(n).keys()], cellPoint: Array(n).fill(0), cellZone: Array(n).fill(0) },
     zones: ["west"], outline: [], clubs: [{ id: club.id, name: club.name, shortName: club.shortName, launchPoint: club.launchPoint }],
@@ -189,7 +184,15 @@ test("phone: the lake map opens on the street map, dark in dark mode, and the gl
       wind: [{ speedMs: 2, gustMs: 4, fromDeg: 270, other: 0 }], zones: [{ light: "green", maxWaveM: 0.05 }],
     })),
   };
-  await context.route((url) => url.pathname.endsWith(`/v1/lakes/${club.lakeId}/view`), (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(lake) }));
+}
+
+// The lake map opens on the street map, and in dark mode that is MapTiler's dark street map, not OpenStreetMap
+// with turned-round colours, whose dark green forests read as satellite pictures on a phone (owner, 15 Nov 2026).
+// The globe button switches to the satellite pictures and back; the street map follows a change of dark mode.
+test("phone: the lake map opens on the street map, dark in dark mode, and the globe button switches back and forth", async () => {
+  const { page, errors, context } = await openIn(LAYOUTS[0], visitor(), "dark");
+  await context.route((url) => url.pathname.endsWith("/app/config.json"), (route) => route.fulfill({ contentType: "application/json", body: '{"maptilerKey":"k"}' }));
+  await context.route((url) => url.pathname.endsWith(`/v1/lakes/${club.lakeId}/view`), (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(squareLake()) }));
   const tiles = () => page.evaluate(() => [...document.querySelectorAll("#lake-map img.leaflet-tile")].map((i) => i.src).filter((src) => src.startsWith("http")));
   const kinds = async () => [...new Set((await tiles()).map((s) => s.includes("hybrid") ? "satellite" : s.includes("streets-v2-dark") ? "dark street" : s.includes("openstreetmap") ? "street" : s))];
   await page.goto(`${base}/app/#/lake/${club.lakeId}/${club.id}`);
@@ -220,6 +223,29 @@ test("the satellite background names the drawing it shows, as the card (the app'
   await page.locator("#page-picture").waitFor({ state: "attached" });
   const picture = await page.evaluate(() => document.querySelector("#page-picture").style.backgroundImage);
   assert.match(picture, /\/lakes\/[^/]+\/clearest\.jpg\?d=2026-10-27-ab12cd34/, "the day and content mark: a pass drawn again gets a new address");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// Added to the Home Screen the page runs under the clock (decision 0063), and the lake view's close button and
+// name moved down by the clock's height (#664), but the globe button stayed 10 px from the top, under the clock
+// and the battery (owner's iPhone shot, 11 Dec 2026: "the sat view button is missing"). It sits on the close
+// button's line, as in the app.
+test("phone Home Screen app: the lake map's globe button sits below the clock, on the close button's line", async () => {
+  const { page, errors, context } = await openIn(LAYOUTS[0], visitor(), "dark");
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 62, bottom: 34, left: 0, right: 0 } });
+  await context.route((url) => url.pathname.endsWith("/app/config.json"), (route) => route.fulfill({ contentType: "application/json", body: '{"maptilerKey":"k"}' }));
+  await context.route((url) => url.pathname.endsWith(`/v1/lakes/${club.lakeId}/view`), (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(squareLake()) }));
+  await page.goto(`${base}/app/#/lake/${club.lakeId}/${club.id}`);
+  await page.locator("#lake-map .sat-switch").waitFor({ timeout: 20000 });
+  const box = (q) => page.locator(q).evaluate((el) => { const b = el.getBoundingClientRect(); return { top: b.top, mid: (b.top + b.bottom) / 2, left: b.left, right: b.right }; });
+  const globe = await box("#lake-map .sat-switch");
+  const close = await box(".lake-top a.round");
+  const boat = await box(".lake-top .lake-boat");
+  assert.ok(globe.top >= 62, `below the clock (62 px): ${JSON.stringify(globe)}`);
+  assert.ok(Math.abs(globe.mid - close.mid) <= 1, `on the close button's line: globe ${JSON.stringify(globe)}, close ${JSON.stringify(close)}`);
+  assert.ok(boat.right <= globe.left, `the boat button left of it: boat ${JSON.stringify(boat)}, globe ${JSON.stringify(globe)}`);
   assert.deepEqual(errors, []);
   await context.close();
 });
