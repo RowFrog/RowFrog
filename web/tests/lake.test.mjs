@@ -311,3 +311,33 @@ test("a view in whole centimetres still reads as millimetres", () => {
   const raw = { ...view, hours: view.hours.map(({ wavesMm, ...h }) => ({ ...h, lights: "000", wavesCm: wavesMm.map((mm) => mm / 10) })) };
   assert.deepEqual(decodeView(raw).hours[0].wavesMm, [50, 100, 200]);
 });
+
+// Starnberger See, 11 Dec 2026 13:00 (owner's shots): gusts of exactly 7.0 m/s at a forecast point, the cold-water
+// gust limit (8 − 1 m/s), made the cell on that point amber on the backend. The file gives the point to 5 decimals,
+// 0.7 m off the cell's middle; blended there the gusts came to 6.9999, so the cell looked greener than the backend
+// said and the backend's amber was kept as one hard square in a green lake. A cell on a point now gets the point's
+// own values, as on the backend, and the amber shrinks to the point itself.
+test("a cell on a forecast point gets its values, so an amber at the limit isn't kept as a hard square", () => {
+  const dLat = 0.0021260176723606585, dLon = 0.003171711716630566;
+  const round5 = (x) => Math.round(x * 1e5) / 1e5;
+  const at = (row, col) => ({ lat: round5(47.9 + row * dLat), lon: round5(11.3 + col * dLon) });
+  const wind = (gustMs) => ({ speedMs: 2.5, gustMs, fromDeg: 240, other: 0, visM: null, storm: 0, rainMm: 0, hail: false });
+  const view = decodeView({
+    generatedAt: "2026-12-11T12:00:50Z", waterC: 5.7,
+    grid: { south: 47.9, west: 11.3, dLat, dLon, cols: 3, rows: 3, cells: [...Array(9).keys()], cellPoint: [1, 1, 2, 1, 0, 2, 3, 3, 4], cellZone: Array(9).fill(0) },
+    zones: ["middle"], outline: [], clubs: [],
+    points: [at(1, 1), at(0, 0), at(0, 2), at(2, 0), at(2, 2)],
+    hours: [{
+      time: "2026-12-11T12:00:00Z", lakeWide: { light: "green", reasons: [] }, lights: "000010000", wavesMm: Array(9).fill(90),
+      wind: [wind(7.0), wind(6.2), wind(6.2), wind(6.2), wind(6.2)], zones: [{ light: "amber", maxWaveM: 0.09 }],
+    }],
+  });
+  const fine = fineLight(view, view.hours[0], limitsFor(GROUPS[0]));
+  const k = fine.scale;
+  const pixel = (x, y) => fine.data.slice((y * fine.width + x) * 4, (y * fine.width + x) * 4 + 3).join(",");
+  const green = "52,199,89";
+  // The middle cell's block (north up, so row 1 is the middle row too): no longer one amber square.
+  for (const [x, y] of [[k, k], [2 * k - 1, k], [k, 2 * k - 1], [2 * k - 1, 2 * k - 1], [k + (k >> 1), k + (k >> 1)]]) {
+    assert.equal(pixel(x, y), green, `pixel ${x},${y}`);
+  }
+});

@@ -58,6 +58,15 @@ const bounds = (poly) => {
   return [x0, y0, x1, y1];
 };
 
+/**
+ * Closer than this (in metres) a spot is on a point (NaturalNeighbours.onPointM). The lake file gives the points
+ * to 5 decimals, up to about 0.7 m from where the backend has them on a cell's middle: blended, that cell got
+ * 6.9999 m/s of gusts from a point's 7.0, under a 7.0 limit the backend's 7.0 had reached, and the backend's amber
+ * was kept as one hard square in a green lake (owner's shots of Starnberger See, 11 Dec 2026). Cells are 40 m and
+ * more apart, so no other spot comes this close.
+ */
+export const ON_POINT_M = 1;
+
 /** Weights for spots among fixed points, in flat metres (NaturalNeighbours). */
 export function naturalNeighbours(points, { west, south, east, north }) {
   const box = [[west, south], [east, south], [east, north], [west, north]];
@@ -68,7 +77,8 @@ export function naturalNeighbours(points, { west, south, east, north }) {
   const nearest = (spot) => points.reduce((best, p, i) => (best < 0 || d2(p, spot) < d2(points[best], spot) ? i : best), -1);
   /** Point index and weight, only points with a share. */
   function weights(spot) {
-    const on = points.findIndex((p) => d2(p, spot) < 1e-12);
+    // Closer than ON_POINT_M a spot is on the point (NaturalNeighbours.onPointM): the points come to 5 decimals.
+    const on = points.findIndex((p) => d2(p, spot) < ON_POINT_M ** 2);
     if (on >= 0) return [[on, 1]];
     const own = cut(box, points.map((p) => closer(spot, p)));
     const total = area(own);
