@@ -11,8 +11,9 @@ import SwiftUI
 /// long before it can be scrolled to. A card without a kept place is always built at once.
 @MainActor
 enum FirstFrameCards {
-    /// The cards' places inside the page's content (not moved by scrolling).
-    static let space = "clubPageContent"
+    /// The cards' places inside the page's content (not moved by scrolling). Nonisolated, because
+    /// onGeometryChange reads it in a Sendable closure.
+    nonisolated static let space = "clubPageContent"
 
     /// Set once the first frame of this launch is on screen; from then on every card is built.
     private(set) static var drawn = false
