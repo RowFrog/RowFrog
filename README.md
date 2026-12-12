@@ -332,9 +332,10 @@ an even grid that adds arrows as you zoom in, longer in stronger wind),
 gusts, air temperature, feels like, humidity, air pressure, visibility and the
 rain forecast, made by the publishing job from DWD's ICON-D2 model (about 2 km,
 its native grid) for each hour of the forecast, with no Open-Meteo calls;
-visibility came from ICON-D2-RUC (up to 27 hours), but DWD has not published it
-since about 8 Dec 2026, so the visibility map is empty for now; the forecast's own
-visibility comes from a new blend (see below, `docs/decisions/0089`, `0096`, `0106`). Lightning in the last
+visibility came from ICON-D2-RUC (up to 27 hours) until DWD stopped publishing
+it about 8 Dec 2026; since 12 Dec the visibility map is estimated from ICON-D2's
+humidity for every map hour to 48 hours, the same formula as the club pages but
+without ECMWF IFS (`docs/decisions/0089`, `0106`). Lightning in the last
 hour and the UV index come live from DWD, fog and low cloud from the
 EUMETSAT satellite (`ios/RowFrog/WeatherMap.swift`,
 `backend/rowfrog/sources/icon_d2_maps.py`). In the detail view the map sits
