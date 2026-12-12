@@ -14,7 +14,7 @@ The app must show these credits wherever their data appears.
 | Swiss Rowing (swissrowing.ch) | Swiss clubs in the search, only once Swiss Rowing agrees: names, address, website, founding year | Imprint asks for written consent before reproduction; not imported until given | "Swiss Rowing" |
 | GKD Bayern (Bayerisches Landesamt für Umwelt) | Lake water temperature | CC BY 4.0 | "Gewässerkundlicher Dienst Bayern" |
 | Deutscher Wetterdienst (DWD) via Open-Meteo archive (ERA5 for the backtest) | Daily mean air temperature for the ice estimate | CC BY 4.0 | as above |
-| Copernicus Land Monitoring Service | Lake Ice Extent 250 m (VIIRS) via Copernicus Data Space, checks the ice estimate on larger lakes | Copernicus data policy: free, full and open | "Copernicus Land Monitoring Service" |
+| Copernicus Land Monitoring Service | Lake Ice Extent 250 m (VIIRS) via Copernicus Data Space, checks the ice estimate on larger lakes | Copernicus data policy: free, full and open | "Copernicus Land Monitoring Service", plus "Contains modified Copernicus Service information [year]" (German: "Enthält veränderte Copernicus Diensteinformationen [Jahr]"), the year of the map; the same notice goes with the satellite water estimate from Copernicus' Lake Surface Water Temperature (`docs/decisions/0109`) |
 | Windy Webcams API | Webcam images (planned) | Windy API terms | Windy credit and a link on every image |
 
 If the app ever has ads or subscriptions, the Open-Meteo free tier no longer
