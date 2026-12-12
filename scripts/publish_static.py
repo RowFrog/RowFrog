@@ -1318,13 +1318,18 @@ def publish_pictures(
         started, units = time.monotonic(), sentinel2.units_here()
         meta_path = out / "lakes" / lake_id / "satellite"
         c = clients[-1]
+        staged: list = []
         try:
-            latest, mostly_clear, clearest = sentinel2.choose(
-                sentinel2.cloud_by_day(c, rings[0], today - timedelta(days=days), today)
-            )
-            body = _picture_meta(c, out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, sharp_ok)
-            if body.get("latest"):
-                _club_cloud(c, body["latest"], (areas or {}).get(lake_id, {}), old.get("latest"))
+            try:
+                latest, mostly_clear, clearest = sentinel2.choose(
+                    sentinel2.cloud_by_day(c, rings[0], today - timedelta(days=days), today)
+                )
+                body = _picture_meta(c, out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, sharp_ok, staged)
+                if body.get("latest"):
+                    _club_cloud(c, body["latest"], (areas or {}).get(lake_id, {}), old.get("latest"))
+            except BaseException:
+                _discard_staged(staged)  # the old pictures stay with the old satellite file
+                raise
         except sentinel2.Deferred:
             timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
             return "deferred"
@@ -1346,6 +1351,7 @@ def publish_pictures(
             call_log.set_part(None)
         timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
         body.update(checkedAt=now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
+        _commit_staged(staged)  # the new pictures take their places with the file that names them
         _upload_waiting()  # the pictures first, then the file that names them
         write(meta_path, body)
         shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
@@ -1546,8 +1552,70 @@ def _same_drawing(before: dict | None, entry: dict) -> dict | None:
     return before if before.get("v", entry.get("v")) == entry.get("v") else None
 
 
-def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostly_clear=None, sharp_ok: bool = True) -> dict:
+STAGED = ".new"
+
+
+def _staged(path: Path, staged: list) -> Path:
+    """Where a new picture file (or tiles folder) is written until its lake's look is complete.
+
+    A look writes several files: the pictures, their tiles and overview, then the cloud around
+    each club. When a later step failed, the new jpg was already in place beside the old
+    satellite file, which then named it with the old day and frame (stale copies audit #14,
+    12 Dec 2026). Now the new files wait under "<name>.new" and take their places, with
+    their uploads, only together with the satellite file that names them (_commit_staged).
+    """
+    tmp = path.with_name(path.name + STAGED)
+    if tmp.is_dir():
+        shutil.rmtree(tmp)
+    staged.append((tmp, path))
+    return tmp
+
+
+def _current(path: Path, staged: list) -> Path:
+    """The file as this look has it: the staged one when it wrote a new one, else the one in place."""
+    return next((tmp for tmp, final in staged if final == path), path)
+
+
+def _commit_staged(staged: list) -> None:
+    """Puts a look's new files in their places and hands them to the uploader; then the clean-ups."""
+    for item in staged:
+        if callable(item):
+            continue
+        tmp, final = item
+        if tmp.is_dir():
+            shutil.rmtree(final, ignore_errors=True)
+            tmp.rename(final)
+            for tile in sorted(final.iterdir()):
+                _upload(tile)
+        else:
+            os.replace(tmp, final)
+            _upload(final)
+    for item in staged:
+        if callable(item):
+            item()
+    staged.clear()
+
+
+def _discard_staged(staged: list) -> None:
+    """Drops a failed look's new files: the old ones stay beside the old satellite file."""
+    for item in staged:
+        if callable(item):
+            continue
+        tmp = item[0]
+        if tmp.is_dir():
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            tmp.unlink(missing_ok=True)
+    staged.clear()
+
+
+def _picture_meta(
+    client, folder: Path, ring, old: dict, latest, clearest, mostly_clear=None, sharp_ok: bool = True, staged: list | None = None
+) -> dict:
     """The satellite file's picture part, rendering the pictures that are new.
+
+    `staged`: the look's list of new files (_staged), put in place by the caller with the
+    satellite file; without it they are put in place before this returns.
 
     A third, "mostly clear" picture is added only when it is newer than the
     clearest and not the latest itself, so it shows something the other two don't.
@@ -1569,6 +1637,11 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
             "rows": grid[-1][0] + 1,
             "columns": grid[-1][1] + 1,
         }
+    own = staged is None
+    staged = [] if own else staged
+    if folder.is_dir():  # left by a run that stopped in the middle of a look
+        for left in folder.glob(f"*{STAGED}"):
+            shutil.rmtree(left) if left.is_dir() else left.unlink()
     # The tiles follow from the frame, so gaining or losing them keeps the pictures.
     old_frame = old.get("bbox") == body["bbox"] and old.get("width") == width
     for kind, found in (("latest", latest), ("clearest", clearest)):
@@ -1580,24 +1653,23 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
         entry = {"date": found.day.isoformat(), "lakeCloud": round(found.lake_cloud, 2), "image": f"satellite-{kind}.jpg"}
         path = folder / entry["image"]
         folder.mkdir(parents=True, exist_ok=True)
-        if before and before.get("date") == entry["date"] and path.exists():
+        if before and before.get("date") == entry["date"] and path.exists() and not _tiles_now(before, sharp, bbox):
             if before.get("gap"):
                 entry["gap"] = before["gap"]  # already there
         elif kind == "clearest" and latest is not None and found.day == latest.day:
-            path.write_bytes((folder / "satellite-latest.jpg").read_bytes())  # the same pass
-            _upload(path)
+            # The same pass
+            _staged(path, staged).write_bytes(_current(folder / "satellite-latest.jpg", staged).read_bytes())
             if body["latest"].get("gap"):
                 entry["gap"] = body["latest"]["gap"]
         else:
             data, gap = sentinel2.picture(client, bbox, width, height, found.day)
-            path.write_bytes(data)
-            _upload(path)
+            _staged(path, staged).write_bytes(data)
             if gap:
                 entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
-        entry["v"] = _picture_version(path)
+        entry["v"] = _picture_version(_current(path, staged))
         if sharp:
             same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
-            entry.update(_sharp(client, folder, kind, bbox, sharp, found.day, _same_drawing(before, entry), same))
+            entry.update(_sharp(client, folder, kind, bbox, sharp, found.day, _same_drawing(before, entry), same, staged))
         body[kind] = entry
     clear_day = (body.get("clearest") or {}).get("date", "")
     if mostly_clear and latest and mostly_clear.day != latest.day and mostly_clear.day.isoformat() > clear_day:
@@ -1608,31 +1680,40 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
             "image": "satellite-mostly-clear.jpg",
         }
         path = folder / entry["image"]
-        if before and before.get("date") == entry["date"] and path.exists():
+        if before and before.get("date") == entry["date"] and path.exists() and not _tiles_now(before, sharp, bbox):
             if before.get("gap"):
                 entry["gap"] = before["gap"]
         else:
             data, gap = sentinel2.picture(client, bbox, width, height, mostly_clear.day)
-            path.write_bytes(data)
-            _upload(path)
+            _staged(path, staged).write_bytes(data)
             if gap:
                 entry["gap"] = gap
-        entry["v"] = _picture_version(path)
+        entry["v"] = _picture_version(_current(path, staged))
         if sharp:
-            entry.update(_sharp(client, folder, "mostly-clear", bbox, sharp, mostly_clear.day, _same_drawing(before, entry)))
+            entry.update(_sharp(client, folder, "mostly-clear", bbox, sharp, mostly_clear.day, _same_drawing(before, entry), None, staged))
         body["mostlyClear"] = entry
     shown = (body.get("latest"), body.get("mostlyClear"), body.get("clearest"))
     years = sorted({e["date"][:4] for e in shown if e})
     if years:
         body["attribution"] = f"Contains modified Copernicus Sentinel data {', '.join(years)}"
-    (folder / "satellite.jpg").unlink(missing_ok=True)  # the single picture of the first version
-    # Sharp files of pictures no longer shown, or of a lake that no longer needs them.
     kept = {e.get(k) for e in shown if e for k in ("tiles", "overview")}
-    for kind in ("latest", "clearest", "mostly-clear"):
-        if f"satellite-{kind}-tiles" not in kept and (folder / f"satellite-{kind}-tiles").exists():
-            shutil.rmtree(folder / f"satellite-{kind}-tiles")
-        if f"satellite-{kind}-overview.jpg" not in kept:
-            (folder / f"satellite-{kind}-overview.jpg").unlink(missing_ok=True)
+
+    def clean_up() -> None:
+        (folder / "satellite.jpg").unlink(missing_ok=True)  # the single picture of the first version
+        # Sharp files of pictures no longer shown, or of a lake that no longer needs them.
+        for kind in ("latest", "clearest", "mostly-clear"):
+            if f"satellite-{kind}-tiles" not in kept and (folder / f"satellite-{kind}-tiles").exists():
+                shutil.rmtree(folder / f"satellite-{kind}-tiles")
+            if f"satellite-{kind}-overview.jpg" not in kept:
+                (folder / f"satellite-{kind}-overview.jpg").unlink(missing_ok=True)
+
+    staged.append(clean_up)
+    if own:
+        try:
+            _commit_staged(staged)
+        except BaseException:
+            _discard_staged(staged)
+            raise
     return body
 
 
@@ -1640,12 +1721,29 @@ sharp_tiles_left = SHARP_TILES_PER_RUN
 _SHARP_LOCK = threading.Lock()
 
 
-def _sharp(client, folder: Path, kind: str, bbox, size, day, before: dict | None, same: dict | None = None) -> dict:
+def _tiles_now(before: dict, sharp, bbox) -> bool:
+    """Whether a picture kept from an earlier run gets its 10 m tiles in this run, so it is drawn again with them.
+
+    Tiles that waited for a later run (SHARP_TILES_PER_RUN) were drawn from Copernicus's data of
+    that run, which can have been filled in since the picture was drawn; with the picture's "v"
+    they showed another drawing in the full view than the card (stale copies audit #15, 12 Dec
+    2026). Drawn in the same run, both come from the same data, and the picture's "v" tells the
+    phones it is new. Only when this run's share of tiles has room for them.
+    """
+    if not sharp or before.get("tiles"):
+        return False
+    with _SHARP_LOCK:
+        return sharp_tiles_left >= len(sentinel2.tiles(bbox, *sharp))
+
+
+def _sharp(
+    client, folder: Path, kind: str, bbox, size, day, before: dict | None, same: dict | None = None, staged: list | None = None
+) -> dict:
     """Renders one picture at 10 m in tiles (and an overview for the biggest lakes) unless it is already there.
 
     `same` is the entry of another picture of the same pass, whose files are copied.
-    Tiles are written to a fresh folder that replaces the old one once complete,
-    so a failed run leaves the old tiles beside the old satellite file.
+    Tiles are written to a fresh folder that replaces the old one with the satellite file
+    (`staged`, see _staged), so a failed run leaves the old tiles beside the old satellite file.
     """
     global sharp_tiles_left
     tiles_dir = f"satellite-{kind}-tiles"
@@ -1665,25 +1763,23 @@ def _sharp(client, folder: Path, kind: str, bbox, size, day, before: dict | None
             if sharp_tiles_left < len(grid):
                 return {}  # in a later run
             sharp_tiles_left -= len(grid)
-    new = folder / f"{tiles_dir}.new"
-    shutil.rmtree(new, ignore_errors=True)
+    own = staged is None
+    staged = [] if own else staged
+    new = _staged(folder / tiles_dir, staged)
     new.mkdir(parents=True)
     if copy:
-        shutil.copytree(folder / copy["tiles"], new, dirs_exist_ok=True)
+        shutil.copytree(_current(folder / copy["tiles"], staged), new, dirs_exist_ok=True)
     else:
         for row, col, box, w, h in grid:
             (new / f"{row}-{col}.jpg").write_bytes(sentinel2.jpeg(client, box, w, h, day))
     if overview:
         if copy:
-            data = (folder / copy["overview"]).read_bytes()
+            data = _current(folder / copy["overview"], staged).read_bytes()
         else:
             data = sentinel2.jpeg(client, bbox, *overview, day)
-        (folder / fields["overview"]).write_bytes(data)
-        _upload(folder / fields["overview"])
-    shutil.rmtree(folder / tiles_dir, ignore_errors=True)
-    new.rename(folder / tiles_dir)
-    for tile in sorted((folder / tiles_dir).iterdir()):
-        _upload(tile)
+        _staged(folder / fields["overview"], staged).write_bytes(data)
+    if own:
+        _commit_staged(staged)
     return fields
 
 
@@ -1928,6 +2024,37 @@ def start_uploader(out: Path) -> Uploader | None:
 
 SITE_FILES = "site_files.txt.gz"
 DELETED_FILES = "deleted_files.txt"
+# Most club or lake folders one run removes (or a tenth of them, when more): more than that looks like
+# a catalogue that did not load whole, so nothing is removed and the line says so (stale copies audit #13).
+GONE_PLACES_MAX = 25
+
+
+def remove_gone_places(out: Path, clubs) -> tuple[int, int] | None:
+    """Removes the folders of clubs and lakes that are no longer in the catalogue.
+
+    Their files stayed frozen at the last build, so a saved club kept showing an old
+    forecast (stale copies audit #13, 12 Dec 2026). A club keeps clubs/<id>; its water
+    keeps lakes/<lake id>, and a club without an outline lakes/club-<id> (club_places).
+    The files gone then reach deleted_files.txt, so the Pi deletes them on R2 too.
+    Returns (clubs, lakes) removed; None when nothing was removed because too many would go.
+    """
+    clubs = list(clubs)
+    if not clubs:
+        return None
+    keep_clubs = {c.id for c in clubs}
+    keep_lakes = {c.lake_id for c in clubs} | {f"club-{c.id}" for c in clubs}
+    folders = [f for kind in ("clubs", "lakes") if (out / kind).is_dir() for f in sorted((out / kind).iterdir()) if f.is_dir()]
+    gone = [f for f in folders if f.name not in (keep_clubs if f.parent.name == "clubs" else keep_lakes)]
+    most = max(GONE_PLACES_MAX, len(folders) // 10)
+    if len(gone) > most:
+        print(f"  gone places: {len(gone)} club or lake folders not in the catalogue, more than {most}: none removed, check the catalogue")
+        return None
+    for folder in gone:
+        shutil.rmtree(folder, ignore_errors=True)
+    removed = (sum(f.parent.name == "clubs" for f in gone), sum(f.parent.name == "lakes" for f in gone))
+    if gone:
+        print(f"  gone places: removed {removed[0]} club and {removed[1]} lake folders ({', '.join(f.parent.name + '/' + f.name for f in gone[:5])}{' …' if len(gone) > 5 else ''})")
+    return removed
 
 
 def record_deleted_files(out: Path, folder: Path | None) -> int | None:
@@ -2580,6 +2707,8 @@ def publish(args, now: datetime, state: "State") -> int:
         lakes_only = [i for i in all_lakes if i not in sections]
         areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
         publish_pictures(args.out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
+        # Clubs and lakes no longer in the catalogue: their files go (in this step: no new timing column).
+        remove_gone_places(args.out, every)
     # Last, so the trial never holds back what the app reads (its downloads take minutes on the Pi).
     with timing.step("dwd ladder"):
         dwd_ladder_shadow(state, args.state.parent / "dwd_ladder" if args.state else None, every, used_clubs, now)
