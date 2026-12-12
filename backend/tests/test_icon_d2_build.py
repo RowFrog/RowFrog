@@ -90,10 +90,9 @@ def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd):
     # The 12 UTC run was asked for and passed over; every value of every step came from the 09 UTC run.
     assert any("2026-11-03T12" in path for _, path in dwd)
     gets = [path for method, path in dwd if method == "GET"]
-    vis_steps = [s for s in maps.STEPS if s <= maps.VIS_HOURS]
-    assert len(gets) == (len(maps.SOURCES) - 1) * len(maps.STEPS) + len(vis_steps) + 2, "values, visibility, CLAT/CLON"
+    assert len(gets) == len(maps.SOURCES) * len(maps.STEPS) + 2, "values, CLAT/CLON"
     assert all("2026-11-03T09" in path for path in gets)
-    assert all("/icon-d2-ruc/" in path for path in gets if "/VIS/" in path)
+    assert not [path for path in gets if "/VIS/" in path or "/icon-d2-ruc/" in path], "DWD has no visibility since 30 Nov 2026"
 
     index = json.loads((tmp_path / "maps" / "index").read_text())
     assert index["run"] == "2026-11-03T09:00:00Z"
@@ -165,15 +164,22 @@ def test_nothing_is_written_when_no_newer_run_is_there(tmp_path, dwd):
 def test_a_url_names_the_run_step_and_value():
     run = datetime(2026, 11, 3, 9, tzinfo=timezone.utc)
     assert maps._url(run, "t_2m", 7) == "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/T_2M/r/2026-11-03T09:00/s/PT007H00M.grib2"
-    assert maps._url(run, "vis", 7) == "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-11-03T09:00/s/PT007H00M.grib2"
 
 
-def test_visibility_ends_with_icon_d2_rucs_last_hour(tmp_path, dwd):
+def test_visibility_is_estimated_from_humidity_for_all_hours(tmp_path, dwd, monkeypatch):
+    monkeypatch.setitem(VALUES, "RELHUM_2M", 99.0)
     maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
     data = layers(tmp_path / "maps" / maps.tile_for(*CLUB).id / "visibility", "visibility")
     row, col = maps.ROWS // 2, maps.COLS // 2
-    for n, step in enumerate(maps.STEPS):
-        assert (data[n, row, col] == maps.MISSING) == (step > maps.VIS_HOURS), step
+    assert list(data[:, row, col]) == [21] * len(maps.STEPS), "99 % humidity = 2.06 km (0.1 km steps), every hour"
+
+
+def test_map_visibility_uses_the_club_formula():
+    from rowfrog.sources import fog_blend
+
+    for rh in (30.0, 80.0, 95.0, 99.0, 100.0):
+        assert maps.visibility_from_humidity(np.array([rh]))[0] == pytest.approx(fog_blend.from_humidity(rh))
+    assert np.isnan(maps.visibility_from_humidity(np.array([np.nan]))[0])
 
 
 def test_a_download_is_tried_three_times():
