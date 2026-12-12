@@ -13,6 +13,7 @@ from rowfrog.sources import fog_inputs as fi  # noqa: E402
 
 NOW = datetime(2026, 12, 12, 14, 20, tzinfo=timezone.utc)
 RUC_RUN = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+RUC_OFF_HOUR = datetime(2026, 12, 12, 13, tzinfo=timezone.utc)
 D2_RUN = datetime(2026, 12, 12, 9, tzinfo=timezone.utc)
 
 
@@ -59,7 +60,8 @@ def test_lowest_layer_paths_build_dwd_urls():
     from rowfrog.sources import icon_native
 
     url = icon_native.url("icon-d2-ruc", fi.FIELDS[0], RUC_RUN, 3)
-    assert url.endswith("icon-d2-ruc/p/QC/lvt1/150/lv1/65/r/2026-12-12T12:00/s/PT003H00M.grib2")
+    assert url.endswith("icon-d2-ruc/p/QC/lvt1/150/lv1/63/r/2026-12-12T12:00/s/PT003H00M.grib2")
+    assert fi.layer("QG", 65) in fi.FIELDS and len(fi.FIELDS) == 18
 
 
 def test_register_keeps_every_test_point_in_both_models():
@@ -73,7 +75,13 @@ def test_refresh_fills_only_the_run_the_ladder_serves():
     store = Store(served={"icon-d2-ruc": RUC_RUN})
     lines = fi.refresh(store, client=None, budget=60)
     assert store.fills == [("icon-d2-ruc", RUC_RUN, fi.FIELDS, tuple(dl.steps(dl.BY_NAME["icon-d2-ruc"])))]
-    assert lines[1] == "icon-d2: no complete run"
+    assert lines[1] == "icon-d2: no run to keep now"
+
+
+def test_only_every_third_ruc_run_is_kept():
+    store = Store(served={"icon-d2-ruc": RUC_OFF_HOUR, "icon-d2": D2_RUN})
+    fi.refresh(store, client=None, budget=60)
+    assert [f[0] for f in store.fills] == ["icon-d2"]
 
 
 def test_refresh_stops_when_the_budget_is_used():
@@ -92,8 +100,9 @@ def test_log_writes_each_run_once_with_rounded_values(where):
     assert ruc["model"] == "icon-d2-ruc" and ruc["steps"] == list(range(1, 28))
     assert d2["steps"][0] == 26 and d2["steps"][-1] == 48
     assert ruc["points"][0] == "01262" and len(ruc["points"]) == len(fi.POINTS)
-    assert set(ruc["fields"]) == {"QC", "QI", "QR", "QS", "QG", "CLC", "PS", "TD_2M", "T_2M", "RELHUM_2M", "U_10M", "V_10M", "CLCL"}
-    first_hour = ruc["fields"]["QC"][0]
+    layers = {f"{h}_{n}" for h in ("QC", "QI", "QR", "QS", "QG") for n in (63, 64, 65)}
+    assert set(ruc["fields"]) == layers | {"CLC_65", "PS", "TD_2M", "T_2M", "RELHUM_2M", "U_10M", "V_10M", "CLCL"}
+    first_hour = ruc["fields"]["QC_65"][0]
     assert first_hour[0] == 0.00025 and first_hour[-1] is None
     assert ruc["fields"]["PS"][0][0] == 95100.0  # three significant digits
 
