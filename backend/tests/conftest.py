@@ -20,8 +20,8 @@ MACHINE_SETTINGS = (
     "PUBLISHED_DIR", "PUBLISH_CLUBS_DONE", "PUBLISH_UPLOAD", "PUBLISH_UPLOAD_EVERY",
     "RADAR_SOURCE", "ROWFROG_BUILD", "ROWFROG_COMMIT", "ROWFROG_ICE_MASK",
     "RW_APP_DIR", "RW_CONNECTION_STATE", "RW_DWD_DECODE_THREADS", "RW_DWD_LADDER",
-    "RW_DWD_LADDER_BUDGET_S", "RW_DWD_STORE", "RW_DWD_STORE_DIR", "RW_DWD_VISIBILITY",
-    "RW_FROZEN_NOW", "RW_HELPERS", "RW_OPEN_METEO_TAPE", "RW_OPEN_METEO_TAPE_MODE",
+    "RW_DWD_LADDER_BUDGET_S", "RW_DWD_STORE", "RW_DWD_STORE_DIR",
+    "RW_FOG_IFS", "RW_FROZEN_NOW", "RW_HELPERS", "RW_OPEN_METEO_TAPE", "RW_OPEN_METEO_TAPE_MODE",
     "RW_SAMPLE_FROST_CLUBS", "RW_SAMPLE_LAKE_WIND", "RW_SAMPLE_SATELLITE_WATER",
     "RW_SAMPLE_WARNING_CLUBS", "RW_SLEET", "RW_SLEET_MAX_C", "RW_SLEET_MIN_C", "RW_TIMING",
     "RW_TRANSPORT", "RW_USAGE_KEY", "RW_USAGE_URL", "SERVICES_STATE", "SHARD",
@@ -88,7 +88,7 @@ def quick_radar_retries(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_dwd_visibility(monkeypatch):
-    """The publisher reads visibility from DWD's model files (dwd_visibility); tests stay offline."""
-    monkeypatch.setenv("RW_DWD_VISIBILITY", "off")
+def no_live_fog_or_ladder(monkeypatch):
+    """The publisher asks Open-Meteo for ECMWF IFS visibility (fog_blend) and builds the DWD ladder; tests stay offline."""
+    monkeypatch.setenv("RW_FOG_IFS", "off")
     monkeypatch.setenv("RW_DWD_LADDER", "off")
