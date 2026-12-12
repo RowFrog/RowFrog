@@ -319,9 +319,10 @@ async function mapCard(page, layerId, detail, hidden) {
     if (!box.isConnected) return;
     const label = box.querySelector("#map-time");
     if (radar && showsRadar()) {
-      const frame = nearestFrame(panelDate(), radarFrames(radarAt(point)?.reference));
+      const reference = radarAt(point)?.reference;
+      const frame = nearestFrame(panelDate(), radarFrames(reference));
       wm.show(null);
-      radar.show(frame);
+      radar.show(frame, reference);
       label.textContent = t("Radar %@", clock(frame));
     } else {
       radar?.remove();
