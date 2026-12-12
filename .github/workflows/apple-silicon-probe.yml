@@ -5,7 +5,9 @@ name: Apple Silicon probe
 # Silicon runners (macos-26, macos-15) instead of Intel, three times a day at
 # different hours for five days, 15 runs in all. The normal Intel runs of the
 # same days are the comparison; scripts/runner_probe_report.py puts both side
-# by side (queue wait, duration, result). Stops by itself after 12 Dec 2026;
+# by side (queue wait, duration, result). Owner 12 Dec 2026: probe five more
+# days, since iOS 18 only built on Apple Silicon after #904 (9 Dec); stops by
+# itself after 17 Dec 2026;
 # remove this file once the owner has seen the results.
 
 on:
@@ -26,8 +28,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(date -u +%Y%m%d)" -gt 20261212 ]; then
-            echo "The probe ended on 12 Dec 2026; nothing started."; exit 0
+          if [ "$(date -u +%Y%m%d)" -gt 20261217 ]; then
+            echo "The probe ended on 17 Dec 2026; nothing started."; exit 0
           fi
           gh workflow run ci.yml -R "$GITHUB_REPOSITORY" --ref main -f info_runners=arm
           echo "Started CI on main with the info jobs on Apple Silicon." >> "$GITHUB_STEP_SUMMARY"
