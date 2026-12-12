@@ -12,7 +12,7 @@ import {
 import { riverSpeed } from "./river.js";
 import { compass, matchesStandard, coldWaterKit, reasonCondition, key, sunDaysOf, dataTime } from "./logic.js";
 import {
-  decodeView, hourIndex, viewStale, applyLakeLimits, stripes, stripesFall, coldShore, shares, zoneTitle, headline, windSummary, maxWave,
+  decodeView, hourIndex, hourIndexKeeping, viewStale, applyLakeLimits, stripes, stripesFall, coldShore, shares, zoneTitle, headline, windSummary, maxWave,
   waterKind, WATER_TEXTS, sectionEndTitle, openBounds,
   gridEdges, cellAt, cellColours, rasterPixels, fineLight, RGB, ramp, RouteEdit, routeLength, routePlanner, planRoute, bestStart, plansBetter,
   roughest, RELATION_WIND, RELATION_WAVES, pace as paceText, clubhouseOf, showsOars, shouldSplit, spotProbe, windAt, withDaylightNow,
@@ -758,6 +758,36 @@ export async function renderLakeMap(root, lakeId, clubId, back, at = null, route
   if (mine !== opened) return;
   update();
   if (asked && page.map) fitView();
+}
+
+/** A lake view loaded this long ago is not asked for again on coming back to the tab (as the club pages' ten minutes). */
+const RETURN_GAP = 10 * 60 * 1000;
+
+/**
+ * Back in the tab with the lake map open: a newer lake view is drawn in place, keeping the picked time
+ * (or the hour running then), the layer, the route, the tapped spot and where the map was moved
+ * (LakeMapScreen's onChange of generatedAt). Resolves true when it drew a newer one.
+ */
+export async function refreshLakeMap(now = Date.now()) {
+  const shown = page;
+  if (!shown?.map || !shown.root.isConnected) return false;
+  const kept = views.get(shown.lakeId);
+  if (kept && now - kept.at < RETURN_GAP) return false;
+  forgetView(shown.lakeId);
+  let view;
+  try {
+    view = await viewForMap(shown.lakeId);
+  } catch {
+    return false;
+  }
+  if (page !== shown || !shown.root.isConnected || view.generatedAt === shown.view.generatedAt) return false;
+  const time = shown.view.hours[shown.hour]?.time ?? null;
+  shown.view = view;
+  shown.hour = hourIndexKeeping(time, view.hours.map((x) => x.time), shown.hour);
+  shown.club = view.clubs.find((c) => c.id === shown.club?.id) ?? shown.club;
+  if (shown.layer === "visibility" && !hasVisibility(view)) shown.layer = "light";
+  update();
+  return true;
 }
 
 /**

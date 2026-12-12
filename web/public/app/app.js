@@ -24,7 +24,7 @@ import {
   waterForHour, key, nightParts, nightSummary, sky, hourHalves, sunDaysOf, nearbyCondition, shownReasons, shownWind, shownWaveHeightM, shownVisibilityM,
   forecastStatus, coarserModel, endsAtSunrise, loadable, shoreLightsState, daylightAt, warningGroups, dataTime,
 } from "./logic.js";
-import { fillLakeCard, renderLakeMap, renderAllRoutes, openSharedRoutes, forgetView, splitClubPins } from "./lakeview.js";
+import { fillLakeCard, renderLakeMap, refreshLakeMap, renderAllRoutes, openSharedRoutes, forgetView, splitClubPins } from "./lakeview.js";
 import { clubhouseOf, showsOars } from "./lake.js";
 import { suggestRow, openSuggestLaunchPoint } from "./suggest.js";
 import { osmPlaceCard } from "./osmplace.js";
@@ -1443,11 +1443,16 @@ function reloadOthers(except, onlyDue) {
 
 /**
  * Back in the tab: the club page or the list in front loads again first, its
- * lake view too, then the other saved clubs; clubs loaded in the last ten
+ * lake view too (or the open lake map, in place), then the other saved clubs; clubs loaded in the last ten
  * minutes stay as they are (ForecastStore.refreshOnReturn).
  */
 function refreshOnReturn() {
   const hash = location.hash.replace(/^#/, "");
+  // The lake map stays where it is: a newer lake view is drawn in place, keeping the time, the route and the map's position.
+  if (hash.startsWith("/lake/")) {
+    refreshLakeMap().finally(() => reloadOthers(null, true));
+    return;
+  }
   const club = hash.match(/^\/club\/([^/?]+)$/);
   const onList = hash === "/list" || hash === "" || hash === "/";
   const shown = club ? decodeURIComponent(club[1]) : !onList ? null : hash === "/list" || !store.clubs.length ? null : store.clubs[0].id;

@@ -94,6 +94,20 @@ export function hourIndex(view, at = new Date()) {
 }
 
 /**
+ * The hour to show once a newer lake view came in: the same time when the new one has it, else the hour
+ * running at that time, else the first; with no time picked, the old place kept inside the new hours
+ * (LakeView.hourIndex(keeping:)).
+ */
+export function hourIndexKeeping(time, times, index) {
+  if (!times.length) return 0;
+  if (time == null) return Math.min(Math.max(0, index), times.length - 1);
+  const at = new Date(time).getTime();
+  const same = times.findIndex((x) => new Date(x).getTime() === at);
+  if (same >= 0) return same;
+  return hourIndex({ hours: times.map((x) => ({ time: x })) }, new Date(at));
+}
+
+/**
  * The whole-lake light as it stands at `t` (ms), inside its hour (LakeWide.at). The backend gives each hour
  * the strictest daylight of its minutes, so the hour of sunrise said "sun down" until it was over; "now" goes
  * by this minute, as on the club page: green, "sunset_soon" in the last hour before sunset, red with the sun
