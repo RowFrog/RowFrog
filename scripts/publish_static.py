@@ -346,6 +346,8 @@ class State:
         self.water_satellite: tuple[date | None, dict, dict[str, list]] = (None, {}, {})
         # What the water temperature log (water_log.py) has written, so nothing is written twice.
         self.water_logged: dict[str, str] = {}
+        # Landsat scene ids read by the satellite water look, with the day each was taken.
+        self.landsat_read: dict[str, str] = {}
         self.warn_cells: dict[str, tuple[datetime, int | None]] = {}  # club -> looked up, DWD warn cell (None outside Germany)
         # The ICON-D2 run the weather maps were last made from.
         self.maps_run: datetime | None = None
@@ -376,6 +378,7 @@ class State:
                 self.models = saved.get("models", {})
                 self.water_satellite = saved.get("water_satellite", (None, {}, {}))
                 self.water_logged = saved.get("water_logged", {})
+                self.landsat_read = saved.get("landsat_read", {})
                 self.warn_cells = saved.get("warn_cells", {})
                 self.maps_run = saved.get("maps_run")
                 self.model_runs = saved.get("model_runs", [])
@@ -436,6 +439,7 @@ class State:
             "ice_map": self.ice_map,
             "water_satellite": self.water_satellite,
             "water_logged": self.water_logged,
+            "landsat_read": self.landsat_read,
             "water": api.prepared.last_water,
             "levels": api.prepared.last_levels,
             "warnings": api.prepared.last_warnings,
@@ -1185,10 +1189,10 @@ def satellite_water(state: State, lake_ids: list[str], now: datetime) -> None:
             # Lakes with a GKD station and no club, for the log only (no lake in the app has these ids).
             for s in water_log.STATION_LAKES:
                 shores.setdefault(s.id, water_log.circle(s.lon, s.lat, s.radius_m))
-        # Landsat scenes stay readable, so after the first look only the last days are searched.
-        days = 4 if readings else lake_temperature_satellite.LANDSAT_DAYS
+        # Every look searches LANDSAT_DAYS back, since the catalogue adds scenes days late; scenes
+        # read on an earlier day are skipped.
         lake_temperature_satellite.landsat_looks.clear()
-        found = lake_temperature_satellite.fetch(shores, today, files, days)
+        found = lake_temperature_satellite.fetch(shores, today, files, landsat_read=state.landsat_read)
         if WATER_LOG:
             try:
                 n = water_log.log_satellite(WATER_LOG, found, lake_temperature_satellite.landsat_looks, state.water_logged, now)
