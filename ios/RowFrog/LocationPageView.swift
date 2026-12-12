@@ -564,7 +564,7 @@ private extension LocationPageView {
 
     private func credits(_ forecast: ClubForecast) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(forecast.attribution, id: \.self) { Text(tr($0)) }
+            ForEach(forecast.attribution, id: \.self) { Text(trCredit($0)) }
             if club.isOwnPlace {
                 Text(tr("Your own place, kept on this iPhone. No waves, water temperature or warnings here."))
             } else if !club.launchPointVerified {

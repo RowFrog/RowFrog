@@ -1243,7 +1243,7 @@ def publish_ice_map(out: Path, lake_ids: list[str], today: date) -> None:
             "iceShare": round(newest.ice_share, 2),
             "bbox": [round(v, 5) for v in newest.bbox],
             "image": "ice.png",
-            "attribution": "Copernicus Land Monitoring Service, Lake Ice Extent",
+            "attribution": api.ice_credit(newest.day.year),
             "v": _picture_version(png_path),  # always ice.png: the apps add the mark to its address
         }
         write(meta_path, meta)

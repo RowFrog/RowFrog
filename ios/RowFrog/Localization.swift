@@ -8,6 +8,19 @@ func tr(_ english: String) -> String {
     return Device.words(German.table[english] ?? english)
 }
 
+/// A credit line from the API in the app's language: each " · " part on its own, and the
+/// Commission's Copernicus notices with their years in BKG's German wording of the legal notice
+/// ("Enthält veränderte Copernicus Sentinel-Daten 2026"; decision 0109). The website's credit()
+/// (i18n.js) does the same.
+func trCredit(_ credit: String) -> String {
+    credit.components(separatedBy: " · ").map { part in
+        let sentinel = "Contains modified Copernicus Sentinel data ", service = "Contains modified Copernicus Service information "
+        if part.hasPrefix(sentinel) { return tr("Contains modified Copernicus Sentinel data %@", String(part.dropFirst(sentinel.count))) }
+        if part.hasPrefix(service) { return tr("Contains modified Copernicus Service information %@", String(part.dropFirst(service.count))) }
+        return tr(part)
+    }.joined(separator: " · ")
+}
+
 /// As `tr`, for a short English word whose German differs by place (the
 /// route's "Clear" is "Löschen", the sky's is "Klar"): German comes from `key`.
 func tr(_ english: String, key: String) -> String {
@@ -527,6 +540,12 @@ enum German {
         "Satellite ice map, %@": "Satelliten-Eiskarte, %@",
         // BKG's German translation of the Commission's Copernicus legal notice (sentinel_data_legal_notice_deu.pdf).
         "Contains modified Copernicus Sentinel data %@": "Enthält veränderte Copernicus Sentinel-Daten %@",
+        "Contains modified Copernicus Service information %@": "Enthält veränderte Copernicus Diensteinformationen %@",
+        "Ice: Copernicus Land Monitoring Service (Lake Ice Extent)": "Eis: Copernicus Land Monitoring Service (Seeeis-Ausdehnung)",
+        "Water temperature estimate: Copernicus Land Monitoring Service (Lake Surface Water Temperature)":
+            "Wassertemperatur-Schätzung: Copernicus Land Monitoring Service (Seeoberflächentemperatur)",
+        "Water temperature estimate: Landsat courtesy of the U.S. Geological Survey":
+            "Wassertemperatur-Schätzung: Landsat mit freundlicher Genehmigung des U.S. Geological Survey",
         "Shore": "Ufer",
         "Ice map": "Eiskarte",
         "Why only every few days?": "Warum nur alle paar Tage?",

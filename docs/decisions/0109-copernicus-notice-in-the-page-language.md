@@ -1,14 +1,17 @@
-# 0109. The Copernicus notice speaks the page's language
+# 0109. The Copernicus notices: in the page's language, and on the Land Monitoring credits too
 
 - Date: 2026-12-12
-- Status: proposed (owner asked 12 Dec 2026, project thread "Localize the Copernicus satellite credit": "Does the data source hint need to be English even in the German version?" and "Yes, check against the licence")
-- Where: `ios/RowFrog/SatellitePicture.swift` (`SatelliteCaption.credit`), `ios/RowFrog/Localization.swift`, `web/public/app/satellite.js` (`satelliteCredit`).
+- Status: accepted (owner, 12 Dec 2026, project thread "Localize the Copernicus satellite credit": asked "Does the data source hint need to be English even in the German version?", then "Do both fixes": German only, plus the Service information notice)
+- Where: `ios/RowFrog/Localization.swift` (`trCredit`), `SatellitePicture.swift` (caption), `LocationPageView.swift` (credits), `web/public/app/i18n.js` (`credit`), `backend/rowfrog/api.py` (`SERVICE_NOTICE`, `ICE_CREDIT`, `ice_credit`), `scripts/publish_static.py` (ice map credit).
 
 ## Decision
 
 - English pages keep the notice as the API sends it: "Contains modified Copernicus Sentinel data 2026".
 - German pages show "Enthält veränderte Copernicus Sentinel-Daten 2026", the wording of the German translation of the Commission's legal notice published by the Bundesamt für Kartographie und Geodäsie (BKG).
-- The API, the publish script and the website's Data sources page (English) stay as they are.
+- The credits from the Copernicus Land Monitoring Service add the legal notice for changed Service information, 'Contains modified Copernicus Service information [Year]' (German: 'Enthält veränderte Copernicus Diensteinformationen [Jahr]'): the satellite water estimate (Lake Surface Water Temperature, carried forward with the air temperatures) and the ice map (Lake Ice Extent, in the ice tile and on the satellite card). The year is the reading's or the map's.
+- The ice tile's satellite check now has its own credit line; the app's satellite card shows the ice map's credit while the map is on, as the website did.
+- Apps show each " · " part of a credit on its own, so the notice keeps its years in either language.
+- The website's Data sources page (English) stays as it is.
 
 ## Why
 
