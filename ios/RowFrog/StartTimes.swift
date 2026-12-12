@@ -255,7 +255,8 @@ final class MainThreadWatch: @unchecked Sendable {
 
 /// The root view's part: the first frame, and what the club page in front shows.
 struct StartTimesSteps: ViewModifier {
-    let page: StartTimes.PageState
+    let forecasts: ForecastStore
+    let clubID: String
 
     func body(content: Content) -> some View {
         content
@@ -264,6 +265,8 @@ struct StartTimesSteps: ViewModifier {
                 // loop comes after it is handed to the screen.
                 DispatchQueue.main.async { MainActor.assumeIsolated { StartTimes.reach(.firstFrame) } }
             }
-            .onChange(of: page, initial: true) { _, page in StartTimes.pageChanged(page) }
+            .onChange(of: StartTimes.PageState(forecasts.state(clubID)), initial: true) { _, page in
+                StartTimes.pageChanged(page)
+            }
     }
 }
