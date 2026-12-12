@@ -235,18 +235,18 @@ enum TimeFormat: String, CaseIterable, Identifiable {
     static func deviceFormatter(locale: Locale = .current, timeZone: TimeZone = .current) -> DateFormatter {
         let key = "\(locale.identifier)|\(locale.hourCycle)|\(timeZone.identifier)"
         return lock.withLock {
-            if let made = device, made.key == key { return made.formatter }
+            if let made = deviceMade, made.key == key { return made.formatter }
             let f = DateFormatter()
             f.locale = locale
             f.timeZone = timeZone
             f.dateFormat = DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: locale) ?? "HH:mm"
-            device = (key, f)
+            deviceMade = (key, f)
             return f
         }
     }
 
     private static let lock = NSLock()
-    private static var device: (key: String, formatter: DateFormatter)?
+    private static var deviceMade: (key: String, formatter: DateFormatter)?
 
     /// The time zone follows the phone's, as a formatter made at the moment of the call did.
     private static let fixedFormatters: [TimeFormat: DateFormatter] = Dictionary(
