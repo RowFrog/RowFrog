@@ -9,7 +9,7 @@
 - `publish_static.py` checks every /v1 file it writes (only files that changed, as only those are written) against its schema in `testdata/schema/v1`. A file's schema is found by the schema's title, such as `/v1/clubs/{id}/forecast`. Files no schema names are not checked.
 - Report only for now: a file that doesn't fit is still published. The first three problems are printed in the run's log as `schema: <file> <problem>`.
 - The run's info (Costs page, job runs) gets `schema` ("ok", "no-schemas" or "DIFF <file> <first problem>"), `schema_checked`, `schema_bad`, `schema_skipped` and `schema_s`. An alert can use `schema` the way it uses `model_run`.
-- The check stops after 10 s in a run (`SCHEMA_BUDGET_S`); the files after that are counted as skipped, so the check never slows the run noticeably.
+- The check stops after 10 s in a run (`SCHEMA_BUDGET_S`); the files after that are counted as skipped, so the check never slows the run noticeably. Raised to 30 s on 12 Dec 2026 (#936, owner: every file checked), since an all-club run's ~935 files need about 17 s on the Pi.
 - The checker moved from the tests into the app (`rowfrog.file_schema`), so CI, the website tests' twin and the run all agree on what "fits" means.
 
 ## Next step (not yet)
