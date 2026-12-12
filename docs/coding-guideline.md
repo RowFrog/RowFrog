@@ -23,8 +23,9 @@ judge.
   sample files (`testdata/api/v1/`), the rule tables (`testdata/rules/`,
   `testdata/states/`) or a unit test. If they are not, add the test in a PR
   before the refactor, so the refactor shows no test changes.
-- **Big files are split when touched** (owner, 4 Nov 2026): a Swift file over
-  about 1,000 lines that a change touches gets split in its own refactor PR.
+- **Big files are split when touched** (owner, 4 Nov 2026): files aim for
+  under 500 lines; a file over 1,000 lines that a change touches gets split in
+  its own refactor PR.
 
 ## Names
 
@@ -56,6 +57,7 @@ judge.
 - **Short.** Most of our functions are under 10 lines. Aim for under 40; a
   function over 80 lines needs a reason. Long `main()` functions in research
   scripts that run once are the exception.
+- **Type hints** on public Python functions.
 - **Few arguments.** Up to three is normal. With four or more, the values
   usually belong together: pass a struct, dataclass or object (as
   `ClubInputs` did for the forecast builder).
@@ -88,8 +90,11 @@ judge.
   draws; working out lights, texts and colours belongs in a model or rule type
   with tests (the ongoing "logic out of views" work). The same holds for the
   website: rules in `logic.js`, drawing in the page files.
-- **Files stay small enough to read.** Aim for a few hundred lines; split by
+- **Files stay small enough to read.** Aim for under 500 lines; split by
   topic, not by size alone (a card's view, its model, its rule).
+- **No duplication, no dead code.** The same logic twice becomes one function
+  or one table. Unused functions, settings and files are deleted; git keeps
+  them.
 - **Don't repeat a rule.** A rule that exists in the app, the backend and the
   website gets a shared table in `testdata/` that all sides test against
   (limits, units, reasons, colours, routes, states). Inside one language,
@@ -142,7 +147,11 @@ After the ideas of Robert C. Martin's *Clean Architecture*, in our words.
   rule): catch at the level of one club, one station, one model, and log it.
 - **Prefer an optional or result type to a magic value.** No `-1`, `999` or
   empty string meaning "missing"; use `nil`/`None`/`null`, which the file
-  schemas already allow where a value can be missing.
+  schemas already allow where a value can be missing. Return one only where
+  "no result" is a normal answer, and handle it in the caller at once instead
+  of passing it on.
+- **Log lines** use one format per program, the right level (an expected retry
+  is INFO, not ERROR), and English.
 - **No force unwraps (`!`, `try!`) in app code** except for values that can
   only be missing through a programming mistake, with a comment saying why.
 
@@ -164,6 +173,15 @@ Left to the tools: swift-format (`.swift-format`), ruff (`backend/pyproject.toml
 and ESLint (`eslint.config.mjs`). Beyond them: related lines stay together,
 blank lines separate steps, and a file reads top-down, with the main entry
 first and its helpers below in the order they are called.
+
+## Shared with the Pi project
+
+This guideline is the RowFrog copy of a guideline shared with the Pi project
+(its common part is agreed by both). Rules for files the projects pass to each
+other: one JSON Schema and one sample per file (`testdata/schema/files/`); a
+renamed field, key or file is read under both names for 30 days, then the old
+name goes. No secrets in the repository: only example files, real tokens stay
+in the keychain or in secret files on the machine.
 
 ## In reviews
 
