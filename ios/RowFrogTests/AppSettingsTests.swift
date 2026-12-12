@@ -339,18 +339,23 @@ final class AppSettingsTests: XCTestCase {
     }
 
     /// Stale copies audit #11 (12 Dec 2026): the phone's time format is made once, and again
-    /// when the region, the 12/24-hour setting or the time zone changed.
+    /// after the region, the 12/24-hour setting or the time zone changed.
     func testDeviceTimeFormatFollowsRegionAndTimeZone() {
         let date = ISO8601DateFormatter().date(from: "2026-10-19T13:05:00Z")!
         let utc = TimeZone(identifier: "UTC")!
-        let german = Locale(identifier: "de_DE")
-        let first = TimeFormat.deviceFormatter(locale: german, timeZone: utc)
-        XCTAssertEqual(first.string(from: date), "13:05")
-        XCTAssertTrue(first === TimeFormat.deviceFormatter(locale: german, timeZone: utc), "made once")
+        XCTAssertEqual(TimeFormat.deviceFormatter(locale: Locale(identifier: "de_DE"), timeZone: utc).string(from: date), "13:05")
         let american = TimeFormat.deviceFormatter(locale: Locale(identifier: "en_US"), timeZone: utc).string(from: date)
         XCTAssertNotNil(american.range(of: #"^1:05\sPM$"#, options: .regularExpression), american)
-        let berlin = TimeFormat.deviceFormatter(locale: german, timeZone: TimeZone(identifier: "Europe/Berlin")!)
+        let berlin = TimeFormat.deviceFormatter(locale: Locale(identifier: "de_DE"), timeZone: TimeZone(identifier: "Europe/Berlin")!)
         XCTAssertEqual(berlin.string(from: date), "15:05")
+        // Made once; a change notice from the system makes a new one.
+        let kept = TimeFormat.deviceFormatter()
+        XCTAssertTrue(kept === TimeFormat.deviceFormatter(), "made once")
+        NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+        XCTAssertFalse(kept === TimeFormat.deviceFormatter(), "made again after the region changed")
+        let again = TimeFormat.deviceFormatter()
+        NotificationCenter.default.post(name: .NSSystemTimeZoneDidChange, object: nil)
+        XCTAssertFalse(again === TimeFormat.deviceFormatter(), "made again after the time zone changed")
     }
 
     func testTimeAndDateFormats() {

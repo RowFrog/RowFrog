@@ -229,24 +229,39 @@ enum TimeFormat: String, CaseIterable, Identifiable {
         format == .device ? deviceFormatter() : fixedFormatters[format]!
     }
 
-    /// The phone's own: made once, and again when its region, its 12- or 24-hour setting or
+    /// The phone's own: made once, and again after its region, its 12- or 24-hour setting or
     /// its time zone changed (stale copies audit #11, 12 Dec 2026). Made only at start, a
-    /// change in Settings kept the old clock until the app was closed.
-    static func deviceFormatter(locale: Locale = .current, timeZone: TimeZone = .current) -> DateFormatter {
-        let key = "\(locale.identifier)|\(locale.hourCycle)|\(timeZone.identifier)"
+    /// change in Settings kept the old clock until the app was closed. Nothing is looked up
+    /// per time: the club page formats hundreds of them, so the system's change notices
+    /// drop the kept one (forgetDeviceFormatter).
+    static func deviceFormatter() -> DateFormatter {
+        _ = changeNotices
         return lock.withLock {
-            if let made = deviceMade, made.key == key { return made.formatter }
-            let f = DateFormatter()
-            f.locale = locale
-            f.timeZone = timeZone
-            f.dateFormat = DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: locale) ?? "HH:mm"
-            deviceMade = (key, f)
+            if let made = deviceMade { return made }
+            let f = deviceFormatter(locale: .current, timeZone: .current)
+            deviceMade = f
             return f
         }
     }
 
+    /// A formatter for that region and time zone, as the phone's own is made.
+    static func deviceFormatter(locale: Locale, timeZone: TimeZone) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = timeZone
+        f.dateFormat = DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: locale) ?? "HH:mm"
+        return f
+    }
+
+    /// The region, the 12/24-hour setting or the time zone changed: the next time makes a new one.
+    static func forgetDeviceFormatter() {
+        lock.withLock { deviceMade = nil }
+    }
+
     private static let lock = NSLock()
-    private static var deviceMade: (key: String, formatter: DateFormatter)?
+    private static var deviceMade: DateFormatter?
+    private static let changeNotices: [NSObjectProtocol] = [NSLocale.currentLocaleDidChangeNotification, .NSSystemTimeZoneDidChange]
+        .map { NotificationCenter.default.addObserver(forName: $0, object: nil, queue: nil) { _ in TimeFormat.forgetDeviceFormatter() } }
 
     /// The time zone follows the phone's, as a formatter made at the moment of the call did.
     private static let fixedFormatters: [TimeFormat: DateFormatter] = Dictionary(
