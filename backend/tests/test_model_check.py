@@ -136,11 +136,11 @@ def test_summary_history_keeps_14_days(tmp_path):
     spec = importlib.util.spec_from_file_location("model_check_script", Path(__file__).resolve().parents[2] / "scripts" / "model_check.py")
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
-    (tmp_path / "summary-history.jsonl").write_text(
+    (tmp_path / "summary_history.jsonl").write_text(
         json.dumps({"time": "2026-10-01T04:40:00Z"}) + "\nnot json\n" + json.dumps({"time": "2026-10-20T04:40:00Z"}) + "\n")
     now = datetime(2026, 10, 24, 4, 40, tzinfo=UTC)
     script.write_summary(tmp_path, {"version": 1, "time": "2026-10-24T04:40:00Z"}, now)
     assert json.loads((tmp_path / "summary.json").read_text())["time"] == "2026-10-24T04:40:00Z"
-    lines = [json.loads(l)["time"] for l in (tmp_path / "summary-history.jsonl").read_text().splitlines()]
+    lines = [json.loads(l)["time"] for l in (tmp_path / "summary_history.jsonl").read_text().splitlines()]
     assert lines == ["2026-10-20T04:40:00Z", "2026-10-24T04:40:00Z"]
     assert not list(tmp_path.glob("*.tmp"))

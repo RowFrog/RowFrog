@@ -7,8 +7,8 @@ for club weather (club-48h and sleet) and for lake views (lake-views) are split 
 those places by weight. So a place's calls are a calculated share, not a measurement:
 one request carries many points.
 
-The shares are added up on the Pi in one file per UTC day (places-YYYY-MM-DD.json in
-the call-log folder, written whole). The first run after a UTC day ended sends that
+The shares are added up on the Pi in one file per UTC day (places_YYYY-MM-DD.json in
+the call_log folder, written whole). The first run after a UTC day ended sends that
 day's file to the usage counter in one POST (/places, D1 table "places"); a file the
 counter did not take is sent again by the next run. About 990 rows a day: sending
 after every run instead would be about 47,000 writes a day.
@@ -87,7 +87,7 @@ def _read(path: Path) -> dict | None:
 
 def add_to_day(base: Path, day: date, rows: list[dict]) -> Path:
     """Adds this run's shares to the day's file."""
-    path = base / f"places-{day.isoformat()}.json"
+    path = base / f"places_{day.isoformat()}.json"
     data = _read(path) or {"day": day.isoformat(), "sent": False, "places": {}}
     for r in rows:
         key = f"{r['kind']}/{r['id']}"
@@ -106,9 +106,9 @@ def send_finished_days(base: Path, today: date, client=None) -> list[str]:
     from . import usage
 
     sent = []
-    for path in sorted(base.glob("places-*.json")):
+    for path in sorted(base.glob("places_*.json")):
         try:
-            day = date.fromisoformat(path.stem.removeprefix("places-"))
+            day = date.fromisoformat(path.stem.removeprefix("places_"))
         except ValueError:
             continue
         data = _read(path)

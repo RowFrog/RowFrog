@@ -1,4 +1,4 @@
-"""What the jobs' own fetches say about the outside services (sources-status.json).
+"""What the jobs' own fetches say about the outside services (sources_status.json).
 
 The Pi's connection monitor reads this file to tell whether the
 services RowFrog depends on answer, without sending them anything itself while
@@ -35,7 +35,7 @@ A request counts as failed when it got no answer or an answer that says the serv
 unavailable or refused us (5xx, 429, 401, 403, 407, 408). Other answers (200, 304, 404,
 ...) show the service is up and count as successes. Sources the job did not touch keep
 their entries. The file is replaced atomically (temp file + os.replace) under a lock on
-sources-status.json.lock, so several jobs can update it and a reader never sees half a file.
+sources_status.json.lock, so several jobs can update it and a reader never sees half a file.
 
 Where: SOURCES_STATUS (rowfrog.env); without it the publisher writes next to its --state
 file and the other jobs write nothing (GitHub, tests, the Mac).
@@ -62,7 +62,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 VERSION = 1
-FILE_NAME = "sources-status.json"
+FILE_NAME = "sources_status.json"
 
 # Host (or the end of it) -> source key. The first match wins; the keys are the Pi's names.
 HOSTS = (
@@ -368,7 +368,7 @@ RECORDER: Recorder | None = None
 
 
 def status_path(default_dir: Path | None = None) -> Path | None:
-    """SOURCES_STATUS, else sources-status.json in `default_dir`, else None (nothing written)."""
+    """SOURCES_STATUS, else sources_status.json in `default_dir`, else None (nothing written)."""
     configured = os.environ.get("SOURCES_STATUS", "").strip()
     if configured:
         return Path(configured).expanduser()
@@ -384,6 +384,11 @@ def start(job: str, default_dir: Path | None = None, expect: dict[str, int | Non
     path = status_path(default_dir)
     if path is None:
         return None
+    # The first run after the switch to the lower-case names moves the old files (decision 0100).
+    from rowfrog import file_names
+
+    for line in file_names.migrate_state(path.parent, path):
+        print(line, file=sys.stderr)
     RECORDER = Recorder(job, path, expect)
     _hook_httpx()
     atexit.register(flush)

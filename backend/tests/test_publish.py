@@ -1216,7 +1216,7 @@ def test_the_state_is_two_packed_files_and_unchanged_weather_is_not_written_agai
     state = _small_state(path)
     state.save()
     assert [name for name, _ in publish.STATE_WRITES] == ["weather", "rest"]
-    assert path.read_bytes()[:2] == b"\x1f\x8b" and (tmp_path / "publish-weather.pickle").exists()
+    assert path.read_bytes()[:2] == b"\x1f\x8b" and (tmp_path / "publish_weather.pickle").exists()
     state.save()  # nothing changed: nothing written
     assert len(publish.STATE_WRITES) == 2
     again = publish.State(path)
@@ -1243,7 +1243,7 @@ def test_a_state_of_the_single_file_before_is_read_and_then_split(tmp_path):
     assert "a" in state.clubs and state.warn_cells["a"][1] == 7
     state.save()
     split = publish.State(path)
-    assert "a" in split.clubs and split.warn_cells["a"][1] == 7 and (tmp_path / "publish-weather.pickle").exists()
+    assert "a" in split.clubs and split.warn_cells["a"][1] == 7 and (tmp_path / "publish_weather.pickle").exists()
 
 
 def test_a_save_cut_off_halfway_leaves_the_last_whole_file(tmp_path, monkeypatch):
@@ -1289,18 +1289,18 @@ def test_pictures_copernicus_refused_twice_go_to_the_end_then_first_in_the_next_
     monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
     monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
     monkeypatch.setattr(publish.outlines, "load", lambda i: [ring])
-    monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus-deferred.json")
+    monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus_deferred.json")
     # Which lake is being looked at: the loop sets the call log's part just before.
     monkeypatch.setattr(publish, "_read_json", lambda path: (lake.__setitem__(0, path.parent.name) or {}) if path.name == "satellite" else publish_read(path))
     publish_read = _real_read
     now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
     publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), now, places)
     assert order == ["a-see", "b-see", "c-see", "a-see", "b-see"]
-    assert publish._read_json(tmp_path / "copernicus-deferred.json") == {"lakes": ["a-see"]}
+    assert publish._read_json(tmp_path / "copernicus_deferred.json") == {"lakes": ["a-see"]}
     order.clear()
     publish.publish_pictures(tmp_path, ["b-see", "c-see", "a-see"], set(), now + timedelta(days=6), places)
     assert order[0] == "a-see"  # first in the next run
-    assert not (tmp_path / "copernicus-deferred.json").exists()
+    assert not (tmp_path / "copernicus_deferred.json").exists()
     assert real_part is publish.call_log.set_part
 
 
@@ -1324,7 +1324,7 @@ def test_files_gone_since_the_last_run_are_listed_for_the_last_copy(tmp_path):
     for name in ("clubs/a/forecast", "clubs/b/forecast", "lakes/x/satellite-latest-tiles/0-0.jpg"):
         (site / name).parent.mkdir(parents=True, exist_ok=True)
         (site / name).write_text("{}")
-    # First run: no list from a last run, so no deleted-files.txt (the Pi then syncs in full).
+    # First run: no list from a last run, so no deleted_files.txt (the Pi then syncs in full).
     assert publish.record_deleted_files(site, state) is None
     assert not (state / publish.DELETED_FILES).exists()
     # Nothing gone: an empty list.
@@ -1375,3 +1375,105 @@ def test_the_helper_history_is_kept_in_the_state(tmp_path, monkeypatch):
     publish.State(tmp_path / "state.pickle")
     assert publish.helper_plan.HISTORY == {"items": {"club builds · all clubs · ladder on": [0.3]},
                                            "start": {"club builds": [2.5]}}
+
+
+def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
+    # Pi speed-up, 9 Dec 2026 (decision 0104): LAKE_INPUTS_AT_ONCE lakes' view inputs load side by
+    # side; the result keeps the order asked, a failing lake is left out, and 1 is one after another.
+    from fastapi import HTTPException
+
+    from rowfrog import api
+
+    running = {"now": 0, "most": 0}
+
+    async def fake_inputs(lake_id):
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        try:
+            await asyncio.sleep(0.01 if lake_id != "b" else 0.03)  # "b" answers last
+            if lake_id == "bad":
+                raise HTTPException(status_code=404, detail="no outline for this lake")
+            if lake_id == "boom":
+                raise RuntimeError("SSL record layer failure")
+            return (lake_id, "inputs")
+        finally:
+            running["now"] -= 1
+
+    monkeypatch.setattr(api, "lake_view_inputs", fake_inputs)
+    lakes = ["a", "b", "bad", "c", "boom", "d", "e", "f"]
+    want = [(x, "inputs") for x in ("a", "b", "c", "d", "e", "f")]
+
+    assert publish.lake_inputs_at_once() == 4
+    assert publish.lake_view_inputs(lakes) == want
+    assert running["most"] == 4
+
+    running["most"] = 0
+    monkeypatch.setenv("LAKE_INPUTS_AT_ONCE", "1")
+    assert publish.lake_view_inputs(lakes) == want
+    assert running["most"] == 1
+
+    monkeypatch.setenv("LAKE_INPUTS_AT_ONCE", "many")
+    assert publish.lake_inputs_at_once() == 4
+    assert publish.lake_view_inputs([]) == []
+
+
+def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tmp_path, monkeypatch):
+    # Trial, 10 Dec 2026: PICTURES_AT_ONCE lakes are looked for side by side; every lake due is
+    # looked at once, at most that many at a time, lakes refused twice once more at the end, one
+    # after another; the per-run limit still holds.
+    import threading
+    import time as _time
+
+    from rowfrog.sources import sentinel2
+
+    names = [f"see-{i}" for i in range(6)]
+    rings = {n: [[(11.0 + i / 100, 48.0), (11.01 + i / 100, 48.0), (11.01 + i / 100, 48.005)]] for i, n in enumerate(names)}
+    by_ring = {id(r[0]): n for n, r in rings.items()}
+    refusals = {"see-1": 2, "see-4": 4}
+    order, running = [], {"now": 0, "most": 0}
+    lock = threading.Lock()
+
+    class Client:
+        def close(self):
+            pass
+
+    def cloud(client, ring, start, end):
+        lake = by_ring[id(ring)]
+        with lock:
+            order.append(lake)
+            running["now"] += 1
+            running["most"] = max(running["most"], running["now"])
+        try:
+            _time.sleep(0.02)
+            with lock:
+                if refusals.get(lake, 0):
+                    refusals[lake] -= 2
+                    raise sentinel2.Deferred("429 twice")
+            return []
+        finally:
+            with lock:
+                running["now"] -= 1
+
+    monkeypatch.setattr(publish.sentinel2, "client", lambda: Client())
+    monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
+    monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
+    monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus_deferred.json")
+    monkeypatch.setenv("PICTURES_AT_ONCE", "2")
+    now = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+    publish.publish_pictures(tmp_path, names, set(), now, places=rings)
+    assert running["most"] == 2
+    assert sorted(order[:6]) == names and order[6:] == ["see-1", "see-4"]
+    assert publish._read_json(tmp_path / "copernicus_deferred.json") == {"lakes": ["see-4"]}
+    assert all((tmp_path / "lakes" / n / "satellite").exists() for n in names if n != "see-4")
+
+    order.clear()
+    monkeypatch.setattr(publish, "PICTURES_PER_RUN", 2)
+    more = {n: [[(12.0 + i / 100, 48.0), (12.01 + i / 100, 48.0), (12.01 + i / 100, 48.005)]] for i, n in enumerate(("new-a", "new-b"))}
+    by_ring.update({id(r[0]): n for n, r in more.items()})
+    publish.publish_pictures(tmp_path, ["new-a", "new-b", "see-4"], set(), now, places=more | {"see-4": rings["see-4"]})
+    # see-4 (held over) comes first, then one more within the limit of 2
+    assert sorted(order) == ["new-a", "see-4"]
+    assert not (tmp_path / "copernicus_deferred.json").exists()
+    assert publish.pictures_at_once() == 2
+    monkeypatch.setenv("PICTURES_AT_ONCE", "x")
+    assert publish.pictures_at_once() == 1

@@ -17,11 +17,11 @@ outage doc (27-29 Nov 2026):
 3. While down, one test request goes out after TEST_AFTER[0] s, then TEST_AFTER[1] s,
    then every TEST_AFTER[-1] s; when it answers, the source is up again.
 4. At the first failed connect the network itself is checked (at most once every
-   TEST_AFTER[0] s): the Pi connection monitor's services-state.json when it says
+   TEST_AFTER[0] s): the Pi connection monitor's services_state.json (services-state.json until it is renamed) when it says
    down or lan and is under HINT_MAX_AGE old, else an own check within
    NETWORK_CHECK_SECONDS: the router, one DNS lookup, one TCP connect to two large
    hosts. Network down: every outside request fails at once until a check passes.
-5. A source that failed in the job's last run (sources-status.json) starts on trial:
+5. A source that failed in the job's last run (sources_status.json) starts on trial:
    its first failure takes it down at once.
 6. A dropped connection (not a timeout) of a GET is tried once more after RETRY_AFTER s.
 7. One "outage:" line at the end of the run.
@@ -53,7 +53,11 @@ NETWORK_CHECK_SECONDS = 3.0
 # Large hosts for the network check, by address (no DNS needed): Cloudflare and Quad9.
 CHECK_HOSTS = (("1.1.1.1", 443), ("9.9.9.9", 443))
 CHECK_NAME = "one.one.one.one"
-SERVICES_STATE = Path(os.environ.get("RW_CONNECTION_STATE", "~/data/connection/services-state.json")).expanduser()
+# The connection monitor's state file: services_state.json, or services-state.json until the Pi project renames it.
+_CONNECTION = Path("~/data/connection").expanduser()
+SERVICES_STATE = Path(os.environ.get("RW_CONNECTION_STATE", "")).expanduser() if os.environ.get("RW_CONNECTION_STATE") else (
+    _CONNECTION / "services-state.json" if (_CONNECTION / "services-state.json").exists()
+    and not (_CONNECTION / "services_state.json").exists() else _CONNECTION / "services_state.json")
 
 
 class SourceDown(httpx.ConnectError):
@@ -294,7 +298,7 @@ GUARD: Guard | None = None
 
 
 def on_trial_from(status_file: Path | None) -> set[str]:
-    """Sources whose last run in sources-status.json ended with a failure."""
+    """Sources whose last run in sources_status.json ended with a failure."""
     if status_file is None:
         return set()
     try:

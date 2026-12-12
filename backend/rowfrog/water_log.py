@@ -6,10 +6,10 @@ judging the satellite later (per-lake Landsat offsets, how small a lake can be,
 winter). This module appends what the run already has to monthly CSV files, so
 nothing is asked of GKD or the satellites for it:
 
-- satellite-water-YYYY-MM.csv: every LSWT reading and every Landsat pass that
+- satellite_water_YYYY-MM.csv: every LSWT reading and every Landsat pass that
   saw a lake, with how much of the lake was clear; passes too cloudy for a
   reading are kept too (empty celsius, usable 0).
-- station-water-YYYY-MM.csv: the hourly readings of the stations on lakes that
+- station_water_YYYY-MM.csv: the hourly readings of the stations on lakes that
   clubs read (GKD, PEGELONLINE, BAFU), each hour once.
 
 Six GKD lake stations that no club reads are logged as well (STATION_LAKES):
@@ -128,7 +128,7 @@ def log_satellite(
             "celsius": r.celsius if r else "", "pixels": look.clear_pixels, "seen_share": round(look.seen_share, 3), "usable": 1 if r else 0,
         })
     _prune(logged, now)
-    _append(folder / f"satellite-water-{now:%Y-%m}.csv", SATELLITE_FIELDS, rows)
+    _append(folder / f"satellite_water_{now:%Y-%m}.csv", SATELLITE_FIELDS, rows)
     return len(rows)
 
 
@@ -159,5 +159,5 @@ def log_stations(
             newest = max(newest, t)
         if newest:
             logged[f"station|{key}"] = newest
-    _append(folder / f"station-water-{now:%Y-%m}.csv", STATION_FIELDS, rows)
+    _append(folder / f"station_water_{now:%Y-%m}.csv", STATION_FIELDS, rows)
     return len(rows)

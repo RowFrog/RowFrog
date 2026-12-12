@@ -973,7 +973,9 @@ struct DaylightRing: View {
                 // From the lower left over the top to the lower right, open at the bottom.
                 let start = 135.0, sweep = 270.0, gap = 3.0
                 func point(_ degrees: Double) -> CGPoint {
-                    let a = degrees * .pi / 180
+                    // CGFloat, not Double: Xcode 16 on arm64 finds radius * cos(Double)
+                    // ambiguous (iOS 18 job on Apple Silicon, 7-9 Dec); Intel builds it.
+                    let a = CGFloat(degrees) * .pi / 180
                     return CGPoint(x: center.x + radius * cos(a), y: center.y + radius * sin(a))
                 }
                 let n = Double(day.lights.count)

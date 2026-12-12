@@ -262,7 +262,7 @@ def test_the_shadow_step_compares_and_keeps_a_line(monkeypatch, tmp_path, capsys
     publish.dwd_ladder_shadow(state, tmp_path, [club], {"mrc"}, NOW)
     out = capsys.readouterr().out
     assert "dwd ladder: ICON-D2-RUC" in out and "1 clubs 0-78 h" in out
-    row = json.loads((tmp_path / "compare-2026-12.jsonl").read_text())
+    row = json.loads((tmp_path / "compare_2026-12.jsonl").read_text())
     assert row["vs open-meteo"]["0-27"]["temperature"] == pytest.approx(1.0)
     assert row["vs outlook"]["120-168"]["hours"] > 0
     assert "none" not in row["coverage"]

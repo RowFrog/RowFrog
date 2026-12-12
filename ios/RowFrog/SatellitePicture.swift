@@ -475,20 +475,22 @@ struct SatelliteOverlay: View {
 
     /// The lake's colours, drawn off the main thread (owner, 4 Dec 2026), with what they
     /// were drawn for: a new hour keeps the last one's colours until its own are there.
-    @State private var colours: (lakeID: String, layer: LakeLayer, image: CGImage)?
+    @State private var colours: (lakeID: String, layer: LakeLayer, drawnFor: String, image: CGImage)?
 
     private var colourLayer: LakeLayer { layers.first(where: \.colorsWater) == .waves ? .waves : .light }
 
     @MainActor private var coloursKey: String {
         guard let view, !view.hours.isEmpty, layers.contains(where: \.colorsWater) else { return "" }
         let hour = view.hours[view.hourIndex()].time.timeIntervalSince1970
-        return "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour)|\(colourLayer.rawValue)|\(view.limits.hashValue)"
+        let drawnFor = LakeRaster.drawnFor(view.hours[view.hourIndex()], layer: colourLayer)
+        return "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour)|\(drawnFor)|\(colourLayer.rawValue)|\(view.limits.hashValue)"
     }
 
     @MainActor private func colourImage(_ view: LakeView?) -> CGImage? {
         guard let view, !view.hours.isEmpty, layers.contains(where: \.colorsWater) else { return nil }
         if let ready = LakeRaster.cached(view, hour: view.hours[view.hourIndex()], layer: colourLayer) { return ready }
-        guard let colours, colours.lakeID == view.lakeId, colours.layer == colourLayer else { return nil }
+        let drawnFor = LakeRaster.drawnFor(view.hours[view.hourIndex()], layer: colourLayer)
+        guard let colours, colours.lakeID == view.lakeId, colours.layer == colourLayer, colours.drawnFor == drawnFor else { return nil }
         return colours.image
     }
 
@@ -515,7 +517,7 @@ struct SatelliteOverlay: View {
                 let corner = point(g.westEdge, g.north), far = point(g.east, g.southEdge)
                 var water = context
                 water.clip(to: shore, style: FillStyle(eoFill: true))
-                water.opacity = 0.55
+                water.opacity = LakeRaster.waterOpacity
                 water.draw(
                     Image(decorative: image, scale: 1).interpolation(.high),
                     in: CGRect(x: corner.x, y: corner.y, width: far.x - corner.x, height: far.y - corner.y)
@@ -637,9 +639,9 @@ struct SatelliteOverlay: View {
         }
         .task(id: coloursKey) {
             guard let view, !view.hours.isEmpty, !coloursKey.isEmpty else { return }
-            let layer = colourLayer
-            if let image = await LakeRaster.drawn(view, hour: view.hours[view.hourIndex()], layer: layer), !Task.isCancelled {
-                colours = (view.lakeId, layer, image)
+            let layer = colourLayer, hour = view.hours[view.hourIndex()]
+            if let image = await LakeRaster.drawn(view, hour: hour, layer: layer), !Task.isCancelled {
+                colours = (view.lakeId, layer, LakeRaster.drawnFor(hour, layer: layer), image)
             }
         }
     }

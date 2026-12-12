@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -273,11 +274,51 @@ def _cuts_of_steps(jobs: list, steps: list[int] | None = None) -> list:
     return [cuts for cuts, _, _ in results]
 
 
+# The map step's parts, measured in each maps run (owner, 9 Dec 2026: before any of the work moves
+# off the publishing process's main thread, see which part costs what). Wall seconds; "cpu" is
+# this thread's own CPU, so the helpers' decoding is not in it.
+PARTS = ("download", "grid", "tile cells", "decode", "combine", "pack")
+
+
+class _Parts:
+    def __init__(self) -> None:
+        self.seconds: dict[str, tuple[float, float]] = {}
+        self._at = (time.monotonic(), time.thread_time())
+
+    def done(self, name: str) -> None:
+        now = (time.monotonic(), time.thread_time())
+        wall, cpu = self.seconds.get(name, (0.0, 0.0))
+        self.seconds[name] = (wall + now[0] - self._at[0], cpu + now[1] - self._at[1])
+        self._at = now
+
+    def report(self) -> str:
+        from .. import timing
+
+        for name, (wall, cpu) in self.seconds.items():
+            col = name.replace(" ", "_")
+            timing.value(f"maps_{col}_s", wall)
+            timing.value(f"maps_{col}_cpu_s", cpu)
+        parts = ", ".join(f"{n} {w:.1f} s (cpu {c:.1f})" for n, (w, c) in self.seconds.items())
+        return f"  maps parts: {parts}"
+
+
+def to_timing() -> None:
+    """0 for the parts of a run without maps, so every run's CSV row has the same columns."""
+    from .. import timing
+
+    if timing.TIMING is not None:
+        for name in PARTS:
+            col = name.replace(" ", "_")
+            timing.TIMING.values.setdefault(f"maps_{col}_s", 0.0)
+            timing.TIMING.values.setdefault(f"maps_{col}_cpu_s", 0.0)
+
+
 def build(out: Path, points: list[tuple[float, float]], now: datetime | None = None,
           last_run: datetime | None = None) -> datetime | None:
     """Writes the maps of the newest run for the tiles around `points`.
     Returns the run written, or None when there is nothing newer than `last_run`."""
     now = now or datetime.now(timezone.utc)
+    parts = _Parts()
     tiles = tiles_around(points)
     with httpx.Client(headers={"User-Agent": "RowFrog/0.1 (+https://github.com/RowFrog/RowFrog)"},
                       follow_redirects=True) as client:
@@ -291,10 +332,13 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
         urls += [(name, -1, icon_native.url(MODEL, name, run, 0)) for name in ("CLAT", "CLON")]
         with ThreadPoolExecutor(PARALLEL) as pool:
             raw = list(pool.map(lambda u: (u[0], u[1], _fetch(client, u[2])), urls))
+    parts.done("download")
     centres = {var: data for var, step, data in raw if step == -1}
     raw = [r for r in raw if r[1] != -1]
     grid = icon_native.Grid(icon_native.values(centres["CLAT"]), icon_native.values(centres["CLON"]))
+    parts.done("grid")
     cells = {tile.id: tile_cells(grid, tile) for tile in tiles}
+    parts.done("tile cells")
     del grid, centres
 
     # Each step is decoded and cut into tiles in one of MAP_WORKERS processes (the decoding is
@@ -307,7 +351,9 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     cut: dict[str, dict[str, list[np.ndarray]]] = {t.id: {v: [] for v in VALUES} for t in tiles}
     totals: dict[str, np.ndarray] = {}  # tile -> rain since the run began, at the step before
     last_step = 0
-    for step, tile_cuts in zip(steps, _cuts_of_steps(jobs, list(steps))):
+    step_cuts = _cuts_of_steps(jobs, list(steps))
+    parts.done("decode")
+    for step, tile_cuts in zip(steps, step_cuts):
         for tile in tiles:
             c = tile_cuts[tile.id]
             u, v = c["u_10m"], c["v_10m"]
@@ -335,6 +381,8 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
                     data = data[half::ARROW_STEP, half::ARROW_STEP]
                 cut[tile.id][name].append(_encode(data, VALUES[name]))
         last_step = step
+    del step_cuts
+    parts.done("combine")
 
     for tile in tiles:
         folder = out / "maps" / tile.id
@@ -355,6 +403,8 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     }
     (out / "maps").mkdir(parents=True, exist_ok=True)
     (out / "maps" / "index").write_text(json.dumps(meta, separators=(",", ":")))
+    parts.done("pack")
+    print(parts.report())
     return run
 
 

@@ -15,7 +15,7 @@ Pi: CALL_LOG_DIR, else the folder of SOURCES_STATUS), the run is also
 appended to a day file there (one line per run, never rewritten), lines the
 counter did not take go to outbox.json (written whole, removed when empty)
 and are sent again by the next run, and day files of past months are packed
-into <archive>/<year>/call-log-YYYY-MM.jsonl.gz (CALL_LOG_ARCHIVE, else
+into <archive>/<year>/call_log_YYYY-MM.jsonl.gz (CALL_LOG_ARCHIVE, else
 ../archive next to the folder's parent).
 
 Each POST also carries the run itself ("info", decision 0074): when it started, how
@@ -324,7 +324,7 @@ def limit_hit(service: str = "open-meteo") -> None:
 
 def start(job: str, default_dir: Path | None = None) -> Log:
     """Starts this run's lines for `job`; finish() sends them. `default_dir`: where
-    sources-status.json goes without SOURCES_STATUS (the publisher: next to its state)."""
+    sources_status.json goes without SOURCES_STATUS (the publisher: next to its state)."""
     global LOG, JOB, _PID, _DEFAULT_DIR, _STARTED, _INFO
     LOG, JOB, _PID, _DEFAULT_DIR = Log(), job, os.getpid(), default_dir
     _STARTED, _INFO = datetime.now(timezone.utc), {}
@@ -356,20 +356,31 @@ def folder() -> Path | None:
     if configured:
         return Path(configured).expanduser()
     status = source_status.status_path(_DEFAULT_DIR)
-    return status.parent / "call-log" if status else None
+    return status.parent / "call_log" if status else None
 
 
 def archive_folder(base: Path) -> Path:
     configured = os.environ.get("CALL_LOG_ARCHIVE", "").strip()
     if configured:
         return Path(configured).expanduser()
-    return base.parent.parent / "archive"  # STATE/call-log -> ../archive next to STATE
+    return base.parent.parent / "archive"  # STATE/call_log -> ../archive next to STATE
+
+
+def services_state_path() -> Path:
+    """The connection monitor's state file: SERVICES_STATE when set, else services_state.json in
+    ~/data/connection, or its old name services-state.json until the Pi project's rename (its step 3)."""
+    configured = os.environ.get("SERVICES_STATE")
+    if configured:
+        return Path(configured).expanduser()
+    folder = Path("~/data/connection").expanduser()
+    new = folder / "services_state.json"
+    return new if new.exists() or not (folder / "services-state.json").exists() else folder / "services-state.json"
 
 
 def net_state(now: datetime) -> str | None:
     """The Pi's connection monitor's view of the network ("down" or "lan") when it is at most 10 minutes old.
     Only those two of its own probes are used; "ok" and "partial" (a service down) say nothing new."""
-    path = Path(os.environ.get("SERVICES_STATE", "~/data/connection/services-state.json")).expanduser()
+    path = services_state_path()
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
         state = str(body.get("state", "")).lower()
@@ -384,7 +395,7 @@ def net_state(now: datetime) -> str | None:
 def services_state(now: datetime) -> str:
     """The connection monitor's whole state for the run's info: ok, partial, lan, down;
     "old" when its file is more than 10 minutes old, "none" without the file."""
-    path = Path(os.environ.get("SERVICES_STATE", "~/data/connection/services-state.json")).expanduser()
+    path = services_state_path()
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
         state = re.sub(r"[^a-z]", "", str(body.get("state", "")).lower())[:12] or "none"
@@ -467,7 +478,7 @@ def pack_months(base: Path, today: date) -> list[Path]:
             months.setdefault((int(m[1]), int(m[2])), []).append(base / name)
     written = []
     for (year, month), files in sorted(months.items()):
-        pack = archive_folder(base) / f"{year}" / f"call-log-{year}-{month:02d}.jsonl.gz"
+        pack = archive_folder(base) / f"{year}" / f"call_log_{year}-{month:02d}.jsonl.gz"
         pack.parent.mkdir(parents=True, exist_ok=True)
         data = b"".join(f.read_bytes() for f in files)
         # A pack already there (a month's late day file) gets a second gzip member; gzip reads both.
@@ -554,7 +565,7 @@ def recent_entries(base: Path | None, today: date, days: int = 8) -> list[dict]:
             texts.append(path.read_text(encoding="utf-8", errors="replace"))
     months = {d[:7] for d in wanted} - {today.isoformat()[:7]}
     for month in sorted(months):
-        pack = archive_folder(base) / month[:4] / f"call-log-{month}.jsonl.gz"
+        pack = archive_folder(base) / month[:4] / f"call_log_{month}.jsonl.gz"
         if pack.exists():
             texts.append(gzip.decompress(pack.read_bytes()).decode("utf-8", errors="replace"))
     out = []

@@ -3,7 +3,7 @@
 
     python3 scripts/timing_trace_report.py [TRACE.tsv] [--kind "club inputs"] [--top 15]
 
-Without a file it takes the newest trace-publish-*.tsv in ~/data/rowfrog/state/timing/
+Without a file it takes the newest trace_publish_*.tsv in ~/data/rowfrog/state/timing/
 (TIMING_DIR moves it). Items of the kind are loaded one after another in the main
 process (club inputs, lake view inputs), so a request belongs to the item whose time
 span holds its start. Prints the sources and paths with the most seconds inside those
@@ -24,7 +24,7 @@ from pathlib import Path
 
 def newest_trace() -> Path | None:
     folder = Path(os.environ.get("TIMING_DIR", "~/data/rowfrog/state/timing")).expanduser()
-    files = sorted(folder.glob("trace-publish-*.tsv"))
+    files = sorted(folder.glob("trace_publish_*.tsv"))
     return files[-1] if files else None
 
 

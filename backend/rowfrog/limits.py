@@ -44,7 +44,7 @@ ALERT = 0.85
 LEVELS = ("ok", "warn", "alert")
 
 
-# Names for people (budget-latest.json, the Pi's RowFrog tile).
+# Names for people (budget_latest.json, the Pi's RowFrog tile).
 NAMES = {
     "open-meteo": "Weather API (Open-Meteo)",
     "copernicus": "Satellite pictures (Copernicus)",
@@ -151,7 +151,7 @@ def storage_finding(storage: dict | None) -> Finding | None:
 
 
 def run_calls(entries: list[dict], service: str) -> list[tuple[datetime, datetime, float]]:
-    """(start, end, calls) of each run in the Pi's call-log entries (call_log day files) with calls to `service`.
+    """(start, end, calls) of each run in the Pi's call log entries (call_log day files) with calls to `service`.
     A run without its start (before decision 0074) counts as starting when it ended."""
     out = []
     for e in entries:
@@ -229,7 +229,7 @@ def report(findings: list[Finding], today: date) -> str:
 
 
 def summary(findings: list[Finding] | None, now: datetime) -> dict:
-    """The check's numbers as data (budget-latest.json on the Pi, read by its RowFrog tile).
+    """The check's numbers as data (budget_latest.json on the Pi, read by its RowFrog tile).
     `findings` None: the usage counter did not answer."""
     services = [
         {"key": f.service, "name": NAMES.get(f.service, f.service), "period": f.period,

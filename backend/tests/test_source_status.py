@@ -1,4 +1,4 @@
-"""sources-status.json: what the jobs' own requests say about the outside services (rowfrog.source_status)."""
+"""sources_status.json: what the jobs' own requests say about the outside services (rowfrog.source_status)."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def read(path: Path) -> dict:
 
 
 def test_a_run_with_one_failing_source(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "state" / "sources-status.json"
+    status = tmp_path / "state" / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     fake_net["www.gkd.bayern.de"] = httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
     fake_net["api.existenz.ch"] = 503
@@ -123,7 +123,7 @@ def test_async_requests_count_too(fake_net, tmp_path, monkeypatch):
 
 
 def test_a_second_job_keeps_the_first_jobs_entries(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     source_status.start("publish")
     with httpx.Client() as client:
@@ -151,7 +151,7 @@ def test_a_second_job_keeps_the_first_jobs_entries(fake_net, tmp_path, monkeypat
 
 
 def test_a_failure_after_a_part_way_write_takes_last_ok_back(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     old = {"version": 1, "updated": "2026-11-21T17:00:00Z", "sources": {"dwd": {
         "job": "publish", "last_try": "2026-11-21T17:00:00Z", "last_ok": "2026-11-21T17:00:00Z", "last_fail": None,
         "reason": "", "tries": 4, "failed": 0, "expect_min": 30}}}
@@ -201,7 +201,7 @@ def test_nothing_written_without_a_place(fake_net, monkeypatch):
 def test_the_file_is_whole_at_all_times(tmp_path):
     """Writers in parallel (each with its own lock file handle, like separate jobs) and a reader:
     the reader never sees half a file, and no writer's source gets lost."""
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     stop = threading.Event()
     bad: list[str] = []
 
@@ -237,7 +237,7 @@ def test_the_file_is_whole_at_all_times(tmp_path):
 
 
 def test_a_write_that_breaks_leaves_the_old_file(tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     tally = source_status.Tally()
     tally.add(True)
     source_status.write(status, "publish", {"openmeteo": tally})
@@ -254,7 +254,7 @@ def test_a_write_that_breaks_leaves_the_old_file(tmp_path, monkeypatch):
 
 
 def test_a_broken_or_old_file_is_started_again(tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     status.write_text('{"version": 1, "sour')
     tally = source_status.Tally()
     tally.add(True)
@@ -264,7 +264,7 @@ def test_a_broken_or_old_file_is_started_again(tmp_path):
 
 def test_shell_jobs_record_with_the_file_alone(tmp_path):
     """follow.sh and run-publish.sh run this file with the system Python, no packages, isolated (-I)."""
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"SOURCES_STATUS": str(status)}
     run = [sys.executable, "-I", str(MODULE), "record"]
     subprocess.run(run + ["--job", "follow", "--source", "github", "--failed", "1", "--reason", "dns"], env=env, check=True)
@@ -333,7 +333,7 @@ def test_utc_text():
 
 
 def test_bytes_are_counted_per_source(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     fake_net["api.open-meteo.com"] = "x" * 1000                   # a body read at once
     fake_net["opendata.dwd.de"] = [b"a" * 40_000, b"b" * 25_000]  # a body that streams in
@@ -364,7 +364,7 @@ def test_bytes_are_counted_per_source(fake_net, tmp_path, monkeypatch):
 
 def test_totals_grow_once_per_byte(fake_net, tmp_path, monkeypatch):
     """A run that writes part way adds only what came since; the next run adds its own."""
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     fake_net["api.open-meteo.com"] = "x" * 1000
 
@@ -388,7 +388,7 @@ def test_totals_grow_once_per_byte(fake_net, tmp_path, monkeypatch):
 
 
 def test_a_file_from_before_bytes_gets_them(tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     status.write_text(json.dumps({"version": 1, "updated": "2026-11-27T10:00:00Z", "sources": {
         "github": {"job": "follow", "last_try": "2026-11-27T10:00:00Z", "last_ok": "2026-11-27T10:00:00Z",
                    "last_fail": None, "reason": "", "tries": 1, "failed": 0, "expect_min": 30}}}))
@@ -409,7 +409,7 @@ def test_a_file_from_before_bytes_gets_them(tmp_path):
 
 
 def test_shell_jobs_can_give_bytes(tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"SOURCES_STATUS": str(status)}
     run = [sys.executable, "-I", str(MODULE), "record", "--job", "follow", "--source", "github"]
     subprocess.run(run + ["--bytes-in", "5000"], env=env, check=True)

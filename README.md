@@ -249,7 +249,10 @@ shows the same table. In the app the tile shows the lake's outline, wind arrows 
 club marks at once; its colours and the parts' notes are worked out off the main
 thread and follow ("Colours coming…" or a grey line if that takes over 0.3 s),
 and the big map keeps the last hour's colours until the new ones are ready
-(`docs/decisions/0095`, open to change). Wind, gusts, rain and visibility for each part of the lake and
+(`docs/decisions/0095`, open to change). The colours have the same strength on
+the big map, the tile and the satellite card (app and website), and a kept
+lake picture is redrawn when the hour's light changes, so the tile turns green
+just after sunrise (`docs/decisions/0103`). Wind, gusts, rain and visibility for each part of the lake and
 for a tapped spot are blended from the forecast points around it (natural
 neighbour), so values change smoothly across the lake and never go beyond
 those points; hail and thunderstorms come from the nearest point. The website
@@ -629,7 +632,7 @@ follows the device's text size, as the app does. Added to the Home Screen, it op
 | `testdata/limits.json` | The app's starting boat limits that the backend, app and website tests all check, so the three give the same light. |
 | `testdata/reasons.json` | Every reason the backend may send for an amber or red light; the backend test checks its modules and the sample files against it, and the app and website tests check each has a label and sentence (an unknown one shows "Other condition"). |
 | `testdata/rules/` | Shared rule tables (lake view colours, route rules, the cold-water badge and shore) with expected values from a separate implementation, which the app and website tests both check. |
-| `testdata/schema/files/` | One schema and one sample per file passed between RowFrog and the Pi's own jobs (`sources-status.json`, which RowFrog writes, and `services-state.json` from the Pi's connection monitor, which RowFrog reads); the writer tests what it writes against the schema, the reader tests against the sample (README there). |
+| `testdata/schema/files/` | One schema and one sample per file passed between RowFrog and the Pi's own jobs (`sources_status.json`, which RowFrog writes, and `services-state.json` from the Pi's connection monitor, which RowFrog reads); the writer tests what it writes against the schema, the reader tests against the sample (README there). |
 | `testdata/schema/v1/` | One JSON Schema per published `/v1` file; `frozen.json` lists the fields installed apps rely on, and a test fails when one goes or changes type. The forecast run checks each file it writes against these and reports the result in its run info (`docs/decisions/0094`). |
 | `testdata/states/` | Cases that the app's and the website's tests both run: the statecharts in `ios/RowFrog/Charts/` (the route editor, and the first start since `docs/decisions/0084`) and the shared state tables (forecast status, shore lights season, warning groups). |
 | `testdata/units.json` | The unit table (values shown in each unit, Beaufort forces at the limits, decimals) that the app and website tests both check. |

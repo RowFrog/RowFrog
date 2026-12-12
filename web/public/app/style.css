@@ -1673,6 +1673,9 @@ body.has-picture .side { border-right: none; }
 /* The lake map: the switch lines up with the close button and the lake's name (top 10 px, 16 px from the edge),
    and the zoom buttons sit under it at its width (owner's pick, 6 Nov 2026). Touch screens pinch instead. */
 .lake-map .leaflet-top.leaflet-right .leaflet-control { margin: 10px 16px 0 0; }
+/* Added to the Home Screen the page runs under the clock (decision 0063): the switch moves down with the close button
+   (.lake-top, #664) instead of hiding under the clock and the battery (owner's iPhone shot, 11 Dec 2026). */
+.lake-map .leaflet-top { top: var(--safe-top); }
 .lake-map .leaflet-control-zoom { width: 44px; border: 0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
 .lake-map .leaflet-control-zoom.leaflet-bar a { width: 44px; height: 40px; line-height: 40px; font-size: 22px; }
 /* Touch screens pinch to zoom on every map, as in the app, which has no zoom buttons. */
