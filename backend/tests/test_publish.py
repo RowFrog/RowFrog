@@ -280,6 +280,71 @@ def test_warn_cells_are_looked_up_once_and_warnings_read_in_bulk(monkeypatch):
     api.prepared.local_warnings.clear()
 
 
+def test_a_club_whose_launch_point_moved_gets_its_new_towns_warn_cell(monkeypatch):
+    """Stale copies audit #9: the cell is kept with the point it was looked up for."""
+    import dataclasses
+
+    from rowfrog import api, locations
+    from rowfrog.sources import dwd_warnings
+
+    looked, broken = [], {"on": False}
+
+    async def fake_cell(client, lon, lat):
+        if broken["on"]:
+            raise dwd_warnings.httpx.HTTPError("down")
+        looked.append((lon, lat))
+        return 800000000 + round(lat * 100)
+
+    async def fake_bulk(client, cells):
+        return {c: [] for c in cells}
+
+    monkeypatch.setattr(dwd_warnings, "fetch_warn_cell", fake_cell)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
+    club = next(c for c in locations.load().clubs.values() if c.country == "de")
+    state = publish.State(None)
+    publish.local_warnings(state, [club], utc(25, 12))
+    first = state.warn_cells[club.id][1]
+    moved = dataclasses.replace(club, launch_point=dataclasses.replace(club.launch_point, lat=club.launch_point.lat + 0.5))
+    publish.local_warnings(state, [moved], utc(25, 12, 30))
+    assert len(looked) == 2, "a moved launch point is looked up again at once"
+    assert state.warn_cells[club.id][1] != first and state.warn_cells[club.id][2] == publish.warn_point(moved)
+    publish.local_warnings(state, [moved], utc(25, 13))
+    assert len(looked) == 2, "and then kept as before"
+    # Moved again while DWD is down: the old town's cell is dropped, so the club asks DWD itself.
+    broken["on"] = True
+    api.prepared.local_warnings.clear()
+    publish.local_warnings(state, [club], utc(25, 13, 30))
+    assert club.id not in state.warn_cells and club.id not in api.prepared.local_warnings
+    api.prepared.local_warnings.clear()
+
+
+def test_cells_kept_without_a_point_are_renewed_a_few_per_run(monkeypatch):
+    from rowfrog import api, locations
+    from rowfrog.sources import dwd_warnings
+
+    looked = []
+
+    async def fake_cell(client, lon, lat):
+        looked.append((lon, lat))
+        return 809188139
+
+    async def fake_bulk(client, cells):
+        return {c: [] for c in cells}
+
+    monkeypatch.setattr(dwd_warnings, "fetch_warn_cell", fake_cell)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
+    monkeypatch.setattr(publish, "WARN_CELL_RENEW_OLD", 3)
+    clubs = [c for c in locations.load().clubs.values() if c.country == "de"][:5]
+    state = publish.State(None)
+    state.warn_cells = {c.id: (utc(20, 12), 809188139) for c in clubs}  # the old two-part form
+    api.prepared.local_warnings.clear()
+    publish.local_warnings(state, clubs, utc(25, 12))
+    assert len(looked) == 3 and set(api.prepared.local_warnings) == {c.id for c in clubs}
+    publish.local_warnings(state, clubs, utc(25, 12, 30))
+    assert len(looked) == 5 and all(len(state.warn_cells[c.id]) == 3 for c in clubs)
+    api.prepared.local_warnings.clear()
+
+
 def test_failed_bulk_warnings_leave_each_club_to_ask_itself(monkeypatch):
     from rowfrog import api, locations
     from rowfrog.sources import dwd_warnings
