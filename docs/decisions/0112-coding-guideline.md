@@ -1,4 +1,4 @@
-# 0111. A coding guideline after Clean Code
+# 0112. A coding guideline after Clean Code
 
 - Date: 2026-12-12
 - Status: accepted (owner, 12 Dec 2026, project thread "Apply Clean Code guidelines to RowFrog": "Both: guideline, then review")

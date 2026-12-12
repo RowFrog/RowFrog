@@ -3,7 +3,7 @@
 How code in this repository should read: the iOS app (Swift, SwiftUI), the
 backend and scripts (Python), the website and Cloudflare Workers (JavaScript).
 It follows the ideas of Robert C. Martin's *Clean Code*, written in our own
-words and fitted to this project (decision 0111). It is a yardstick for new
+words and fitted to this project (decision 0112). It is a yardstick for new
 and touched code and for reviews, not a reason to rewrite working code.
 
 The tools check what a tool can check (formatting, unused names, syntax; see
