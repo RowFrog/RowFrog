@@ -1724,7 +1724,10 @@ SCHEMA_LINES_MAX = 3  # problems printed per run; the rest are only counted
 # files are counted as skipped. In the cloud a club forecast took about 3 ms and the sample
 # lake view about 14 ms (4 Dec 2026); the Pi is several times slower, so the run info's
 # schema_s shows what it really costs there.
-SCHEMA_BUDGET_S = 10.0
+# 30 s since 12 Dec 2026 (owner: every file checked): 5-12 Dec on the Pi a file took about
+# 18 ms, so an all-club run's ~935 files need about 17 s; 10 s skipped ~370 of them.
+# Re-checked with the week's results (schema_skipped > 0 or schema_s near the limit -> raise).
+SCHEMA_BUDGET_S = 30.0
 SCHEMA_SKIPPED = 0
 
 
