@@ -129,3 +129,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 106 | 2026-12-12 | [Fog visibility: blend of ECMWF IFS and humidity](0106-fog-visibility-blend.md) |
 | 107 | 2026-12-12 | [Fog: keep DWD's raw values to compute visibility ourselves (test)](0107-fog-inputs-test.md) |
 | 108 | 2026-12-12 | [Coming back to the app redraws only what changed](0108-coming-back-redraws-only-what-changed.md) |
+| 110 | 2026-12-12 | [Measuring code that has answered its question comes out](0110-measuring-code-cleanup.md) |
