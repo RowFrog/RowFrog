@@ -59,7 +59,7 @@ class Model:
 
 
 MODELS = (
-    Model("icon-d2-ruc", "ICON-D2-RUC", 1, tuple(range(24)), 0, 27, 27, tuple(COMMON + ["VIS"] + SLEET), timedelta(hours=6)),
+    Model("icon-d2-ruc", "ICON-D2-RUC", 1, tuple(range(24)), 0, 27, 27, tuple(COMMON + SLEET), timedelta(hours=6)),
     Model("icon-d2", "ICON-D2", 3, (0, 3, 6, 9, 12, 15, 18, 21), 26, 48, 48, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=9)),
     Model("icon-eu", "ICON-EU", 6, (0, 6, 12, 18), 47, 120, 78, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=15)),
     Model("icon", "ICON global", 12, (0, 12), 117, 180, 78, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=24)),
