@@ -6,7 +6,7 @@
 
 ## Decision
 
-The project gets its own coding guideline, written in our words after the ideas of Robert C. Martin's *Clean Code* and fitted to Swift, Python and JavaScript here: names, functions, comments, structure, errors, tests, formatting. It applies to new and touched code and to reviews; clean-up goes into separate `Refactor: …, no behaviour change` PRs. A review of the code against it follows.
+The project gets its own coding guideline, written in our words after the ideas of Robert C. Martin's *Clean Code* and *Clean Architecture* and fitted to Swift, Python and JavaScript here: names, functions, comments, structure, architecture, errors, tests, formatting. It applies to new and touched code and to reviews; clean-up goes into separate `Refactor: …, no behaviour change` PRs. A review of the code against it follows.
 
 ## Why
 

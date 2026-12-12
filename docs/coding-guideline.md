@@ -2,7 +2,8 @@
 
 How code in this repository should read: the iOS app (Swift, SwiftUI), the
 backend and scripts (Python), the website and Cloudflare Workers (JavaScript).
-It follows the ideas of Robert C. Martin's *Clean Code*, written in our own
+It follows the ideas of Robert C. Martin's *Clean Code* and *Clean
+Architecture*, written in our own
 words and fitted to this project (decision 0112). It is a yardstick for new
 and touched code and for reviews, not a reason to rewrite working code.
 
@@ -100,6 +101,34 @@ judge.
 - **Constants have names.** A limit, a timeout or a size gets a named
   constant with a comment that says where the number comes from, not a bare
   number in the middle of code.
+
+## Architecture
+
+After the ideas of Robert C. Martin's *Clean Architecture*, in our words.
+
+- **Dependencies point inward.** The rules (when a light turns amber, how
+  waves grow, when ice is likely) are the core. They know nothing of web
+  frameworks, HTTP clients, file layouts or SwiftUI. Fetchers, publishers and
+  views depend on the rules, never the other way round. `score.py`, with no
+  input or output at all, is the model.
+- **The core owns its types.** Rule code takes its own plain input types; a
+  source adapter (`backend/rowfrog/sources/`) converts a provider's reply into
+  them. Swapping a provider (as with DWD visibility in Dec 2026) then touches
+  only the adapter.
+- **Use cases are plain functions or types.** "Build a club's forecast",
+  "publish a run", "load a club page" live in modules without a web framework
+  or UI, so the forecast run, a test and a server can all call them.
+- **One gateway per outside world.** All network calls of a program go
+  through one client (timeouts, caching, data saver, logging), behind an
+  interface tests replace with a fake. The same for settings and stored
+  values (`AppSettings`, `DefaultsKey` in the app).
+- **Boundaries are data.** Between programs, a file with a JSON Schema and a
+  sample is the contract (`testdata/schema/`). Neither side reads the other's
+  code.
+- **Folders say what the system does.** Group code by feature (club page,
+  lake view, routes, settings, widgets) with a small shared core.
+- **Details decided late.** Hosting, storage and providers sit behind the
+  gateways; moving hosts or weather sources should not touch the rules.
 
 ## Errors
 
