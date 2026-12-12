@@ -219,6 +219,17 @@ renamed field, key or file is read under both names for 30 days, then the old
 name goes. No secrets in the repository: only example files, real tokens stay
 in the keychain or in secret files on the machine.
 
+## Decision ledger
+
+Agreed with the Pi project on 13 Dec 2026. Every pick or decision of the owner
+gets a row in the project's ledger, kept in the shared guideline doc (the
+owner's wording stays there, not in this public repository; a decision that
+changes the code also gets its file in `docs/decisions/`). A row is done only
+with proof: the merged PR with its checks green on the merged commit, and for
+anything deployed the deploy shown. Before saying "done", go through the rows
+for that work and name every row without proof as open. Rows open longer than
+seven days are listed to the owner once a week.
+
 ## In reviews
 
 A review names the guideline section a finding belongs to, the file and line,
