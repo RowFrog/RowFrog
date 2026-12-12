@@ -262,11 +262,22 @@ struct SatelliteCaption: View {
                     .foregroundStyle(.secondary)
             }
             if let attribution = picture.attribution {
-                Text(attribution)
+                Text(SatelliteCaption.credit(attribution))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// The Copernicus notice in the app's language. The API sends the English notice of the
+    /// Commission's legal notice; German shows the German wording of the Federal Agency for
+    /// Cartography and Geodesy's (BKG) translation of it, "Enthält veränderte Copernicus
+    /// Sentinel-Daten [Jahr]" (owner asked 12 Dec 2026; Regulation 1159/2013 Art. 8 asks for the
+    /// source and the change, in no set language). Any other text shows as sent.
+    static func credit(_ attribution: String) -> String {
+        let english = "Contains modified Copernicus Sentinel data "
+        guard attribution.hasPrefix(english) else { return attribution }
+        return tr("Contains modified Copernicus Sentinel data %@", String(attribution.dropFirst(english.count)))
     }
 
     private var explanation: String {

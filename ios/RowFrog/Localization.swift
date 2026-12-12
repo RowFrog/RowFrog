@@ -525,6 +525,8 @@ enum German {
         "%@ · lake free of cloud": "%@ · See wolkenfrei",
         "%@ · lake %@%% cloudy": "%@ · See zu %@ %% bewölkt",
         "Satellite ice map, %@": "Satelliten-Eiskarte, %@",
+        // BKG's German translation of the Commission's Copernicus legal notice (sentinel_data_legal_notice_deu.pdf).
+        "Contains modified Copernicus Sentinel data %@": "Enthält veränderte Copernicus Sentinel-Daten %@",
         "Shore": "Ufer",
         "Ice map": "Eiskarte",
         "Why only every few days?": "Warum nur alle paar Tage?",

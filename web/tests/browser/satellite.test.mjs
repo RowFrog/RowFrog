@@ -165,6 +165,9 @@ for (const [language, labels] of [["de", ["Neuestes", "Fast klar", "Klarstes"]],
       assert.deepEqual(picks.map((p) => p.text), labels);
       assert.equal(new Set(picks.map((p) => p.height)).size, 1, `one height: ${JSON.stringify(picks)}`);
       assert.ok(picks.every((p) => !p.cut && p.lines === 1), `each label whole, on one line: ${JSON.stringify(picks)}`);
+      // The Copernicus notice in the page's language: BKG's German wording of the legal notice (owner 12 Dec 2026).
+      assert.equal(await page.locator("#satellite .sat-credit").textContent(),
+        language === "de" ? "Enthält veränderte Copernicus Sentinel-Daten 2026" : "Contains modified Copernicus Sentinel data 2026");
       assert.deepEqual(errors, []);
       await context.close();
     });
