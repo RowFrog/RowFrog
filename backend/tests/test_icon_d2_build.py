@@ -100,13 +100,16 @@ def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd):
     assert len(index["hours"]) == len(maps.STEPS)
     assert {t["id"] for t in index["tiles"]} == {t.id for t in maps.tiles_around([CLUB])}
     assert index["values"]["temperature"] == {"offset": -40, "scale": 0.4, "unit": "°C"}
+    # Each run's files in a folder of their own, named in the index (stale copies audit #6).
+    assert index["folder"] == "2026110309"
+    assert {p.name for p in (tmp_path / "maps" / "2026110309").iterdir()} == {t["id"] for t in index["tiles"]}
 
 
 def test_map_files_unpack_to_the_same_bytes_as_at_level_9(tmp_path, dwd):
     """Level 6 (PACK_LEVEL) only changes how hard zlib tries; the app reads the same values."""
     assert maps.PACK_LEVEL == 6
     maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
-    files = sorted((tmp_path / "maps").glob("*/*"))
+    files = sorted((tmp_path / "maps").glob("*/*/*"))
     assert files
     for path in files:
         raw = zlib.decompress(path.read_bytes(), -15)
@@ -119,7 +122,7 @@ def test_map_files_unpack_to_the_same_bytes_as_at_level_9(tmp_path, dwd):
 def test_the_values_at_the_club_decode_to_the_models_numbers(tmp_path, dwd):
     maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
     tile = maps.tile_for(*CLUB)
-    folder = tmp_path / "maps" / tile.id
+    folder = tmp_path / "maps" / "2026110309" / tile.id
     row, col = maps.ROWS // 2, maps.COLS // 2  # the tile's middle, inside the fake grid
     expected = {"temperature": 140, "wind": 25, "gust": 40, "humidity": 160, "pressure": 146, "visibility": 254, "rain": 5}
     for name, byte in expected.items():
@@ -137,7 +140,7 @@ def test_the_values_at_the_club_decode_to_the_models_numbers(tmp_path, dwd):
 
 def test_wind_direction_is_kept_only_where_the_app_draws_an_arrow(tmp_path, dwd):
     maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
-    raw = layers(tmp_path / "maps" / maps.tile_for(*CLUB).id / "windDirection", "windDirection")
+    raw = layers(tmp_path / "maps" / "2026110309" / maps.tile_for(*CLUB).id / "windDirection", "windDirection")
     per_step = len(range(maps.ARROW_STEP // 2, maps.ROWS, maps.ARROW_STEP)) * len(range(maps.ARROW_STEP // 2, maps.COLS, maps.ARROW_STEP))
     assert len(raw) == per_step * len(maps.STEPS)
     # From the north-east: 36.9° clockwise from north, in steps of 1.5°.
@@ -149,7 +152,7 @@ def test_outside_the_model_stays_missing(tmp_path, dwd):
     # The tile to the west reaches past 8 °E, where the fake grid ends.
     west = maps.tile_for(CLUB[0], CLUB[1] - maps.STEP_LON)
     assert west.west < 8.0
-    data = layers(tmp_path / "maps" / west.id / "temperature", "temperature")
+    data = layers(tmp_path / "maps" / "2026110309" / west.id / "temperature", "temperature")
     assert data[0, maps.ROWS // 2, 0] == maps.MISSING
     assert data[0, maps.ROWS // 2, -1] == 140
 
@@ -169,7 +172,7 @@ def test_a_url_names_the_run_step_and_value():
 def test_visibility_is_estimated_from_humidity_for_all_hours(tmp_path, dwd, monkeypatch):
     monkeypatch.setitem(VALUES, "RELHUM_2M", 99.0)
     maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
-    data = layers(tmp_path / "maps" / maps.tile_for(*CLUB).id / "visibility", "visibility")
+    data = layers(tmp_path / "maps" / "2026110309" / maps.tile_for(*CLUB).id / "visibility", "visibility")
     row, col = maps.ROWS // 2, maps.COLS // 2
     assert list(data[:, row, col]) == [21] * len(maps.STEPS), "99 % humidity = 2.06 km (0.1 km steps), every hour"
 
@@ -262,3 +265,17 @@ def test_a_run_without_maps_still_has_the_parts_columns(monkeypatch):
     maps.to_timing()
     assert timing.TIMING.values["maps_decode_s"] == 12.0
     assert {f"maps_{p.replace(' ', '_')}_{k}" for p in maps.PARTS for k in ("s", "cpu_s")} <= set(timing.TIMING.values)
+
+
+def test_the_run_before_stays_and_older_runs_and_the_old_layout_go(tmp_path):
+    # Stale copies audit #6 (12 Dec 2026): a phone holding the last index reads the last run's
+    # folder for a while, so it stays one run longer; older ones and the tile folders of the
+    # layout before run folders go (the publisher's deleted_files.txt names their files).
+    root = tmp_path / "maps"
+    for name in ("2026121203/t1/wind", "2026121206/t1/wind", "2026121209/t1/wind", "t1/wind"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(b"x")
+    (root / "index").write_text("{}")
+    assert maps.drop_old_runs(root) == ["2026121203", "t1"]
+    assert sorted(p.name for p in root.iterdir()) == ["2026121206", "2026121209", "index"]
+    assert maps.run_folder(datetime(2026, 12, 12, 9, tzinfo=timezone.utc)) == "2026121209"
