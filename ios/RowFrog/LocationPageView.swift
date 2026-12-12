@@ -395,7 +395,7 @@ struct LocationPageView: View {
                     .cardBackground(surface, cornerRadius: 18)
             }
             .id("arrange")
-            UpdateCyclesButton(forecast: forecast, loaded: forecasts.loadedAt[club.id])
+            UpdateCyclesButton(forecast: forecast, loaded: forecasts.state(club.id)?.loadedAt)
             credits(forecast)
         }
         .frame(maxWidth: .infinity)

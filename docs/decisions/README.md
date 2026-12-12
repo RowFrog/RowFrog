@@ -127,3 +127,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 104 | 2026-12-09 | [Lake view inputs load side by side](0104-lake-inputs-side-by-side.md) |
 | 105 | 2026-12-10 | [Satellite pictures side by side (trial setting)](0105-pictures-side-by-side-trial.md) |
 | 106 | 2026-12-12 | [Fog visibility: blend of ECMWF IFS and humidity](0106-fog-visibility-blend.md) |
+| 108 | 2026-12-12 | [Coming back to the app redraws only what changed](0108-coming-back-redraws-only-what-changed.md) |
