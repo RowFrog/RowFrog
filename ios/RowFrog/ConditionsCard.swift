@@ -1720,7 +1720,7 @@ extension ConditionDetail {
         } else if let now {
             source = tr("%@, the nearest station on this water.", (now.station ?? WaterStation()).operatorName)
         } else {
-            source = tr("No station measures the water of this lake, and no satellite has seen it clearly in the last 30 days.")
+            source = tr("No station measures the water of this lake, and no satellite has seen it clearly in the last 32 days.")
         }
         var lines: [ChartLine] =
             history.isEmpty

@@ -321,7 +321,7 @@ const BUILDERS = {
         : t("Copernicus Land Monitoring Service, Lake Surface Water Temperature (Sentinel-3), carried forward to today with the air temperatures.");
     } else if (!now && estimate != null) source = t("Calculated by the app from the air temperatures of the last weeks, not measured.");
     else if (now) source = t("%@, the nearest station on this water.", stationOperator(now.station));
-    else source = t("No station measures the water of this lake, and no satellite has seen it clearly in the last 30 days.");
+    else source = t("No station measures the water of this lake, and no satellite has seen it clearly in the last 32 days.");
     const lines = history.length ? [{ name: t("Measurement"), colour: COLOURS.cyan, points: history.map((p) => ({ x: d.x(p.time), y: degreesIn(p.celsius) })) }] : [];
     if (forecastPoints.length > 1) lines.push({ name: t("Forecast"), colour: COLOURS.cyan, points: forecastPoints, dashed: true });
     // Fitted to the readings and the forecast, with room around them, the

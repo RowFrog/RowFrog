@@ -271,11 +271,11 @@ def test_scenes_read_on_an_earlier_day_are_skipped_and_late_ones_still_found(web
     fake = web({temp.STAC: httpx.Response(200, json=stac), temp.SAS_TOKEN: httpx.Response(200, json={"token": "sig"})})
     monkeypatch.setattr(temp, "configured", lambda: False)
     monkeypatch.setattr(temp, "_sas", temp._Sas())
-    read = {"old": "2026-01-08", "gone": "2025-12-20"}
+    read = {"old": "2026-01-08", "gone": "2025-12-10"}
 
     found = temp.fetch({"lake": LAKE}, TODAY, landsat_read=read)
     assert [r.day for r in found["lake"]] == [date(2026, 1, 14)]  # "old" was read before
-    assert json.loads(fake.requests[0].content)["datetime"] == "2026-01-04T00:00:00Z/2026-01-20T23:59:59Z"
+    assert json.loads(fake.requests[0].content)["datetime"] == "2025-12-19T00:00:00Z/2026-01-20T23:59:59Z"
     assert read == {"old": "2026-01-08", "late": "2026-01-14"}  # "gone" is older than the window
 
 
