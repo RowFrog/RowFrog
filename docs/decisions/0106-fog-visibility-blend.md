@@ -29,3 +29,7 @@ Each hour's visibility at the club's point is the geometric mean of two estimate
 | Old ICON-D2 VIS (448 h only) | 49 % | 94 | 41 % |
 
 DMI, UKMO, KNMI and GFS scored worse. No source is good at fog; the blend balances catching it against false alarms. Re-check against stations after a few weeks (fog scoring in the model check), then adjust.
+
+## Weather map (owner, 12 Dec 2026: "Humidity estimate")
+
+The map's visibility layer read ICON-D2-RUC VIS (0-27 h), which DWD stopped, so it was empty from 8 Dec. It now shows the humidity estimate above for every cell and every map hour to 48 h (hourly to 24 h, then every 3 h), from the ICON-D2 2 m humidity the map already downloads (`icon_d2_maps.visibility_from_humidity`, the same formula as the club pages, capped at the layer's 25.4 km top). ECMWF IFS is not used on the map: one Open-Meteo call per grid cell would be far too many. A later step may compute ICON's own method on the grid (decision 0107).

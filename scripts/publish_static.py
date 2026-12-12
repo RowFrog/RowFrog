@@ -341,6 +341,8 @@ class State:
         self.water_satellite: tuple[date | None, dict, dict[str, list]] = (None, {}, {})
         # What the water temperature log (water_log.py) has written, so nothing is written twice.
         self.water_logged: dict[str, str] = {}
+        # Landsat scene ids read by the satellite water look, with the day each was taken.
+        self.landsat_read: dict[str, str] = {}
         self.warn_cells: dict[str, tuple[datetime, int | None]] = {}  # club -> looked up, DWD warn cell (None outside Germany)
         # The ICON-D2 run the weather maps were last made from.
         self.maps_run: datetime | None = None
@@ -369,6 +371,7 @@ class State:
                 self.models = saved.get("models", {})
                 self.water_satellite = saved.get("water_satellite", (None, {}, {}))
                 self.water_logged = saved.get("water_logged", {})
+                self.landsat_read = saved.get("landsat_read", {})
                 self.warn_cells = saved.get("warn_cells", {})
                 self.maps_run = saved.get("maps_run")
                 self.model_runs = saved.get("model_runs", [])
@@ -428,6 +431,7 @@ class State:
             "ice_map": self.ice_map,
             "water_satellite": self.water_satellite,
             "water_logged": self.water_logged,
+            "landsat_read": self.landsat_read,
             "water": api.prepared.last_water,
             "levels": api.prepared.last_levels,
             "warnings": api.prepared.last_warnings,
@@ -804,11 +808,24 @@ class LadderWeather:
 LADDER: LadderWeather | None = None
 
 
+def _fog_inputs(step) -> list[str]:
+    """Runs one step of the fog-inputs test (fog_inputs, decision 0107): its lines, prefixed. Never
+    raises, so the test can't stop the ladder."""
+    from rowfrog.sources import fog_inputs
+
+    if not fog_inputs.on():
+        return []
+    try:
+        return [f"fog inputs {line}" for line in (step() or [])]
+    except Exception as e:
+        return [f"fog inputs failed: {type(e).__name__}: {e}"]
+
+
 def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | None:
     """Downloads what is new (run store, time budget) and builds every club point's 168 hours.
     None when the ladder is off, not installed or failed; never raises."""
     try:
-        from rowfrog.sources import dwd_ladder, dwd_store
+        from rowfrog.sources import dwd_ladder, dwd_store, fog_inputs
     except ImportError as e:
         print(f"  dwd ladder: not installed ({e})")
         return None
@@ -818,9 +835,12 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
     try:
         points = list(dict.fromkeys((c.launch_point.lat, c.launch_point.lon) for c in clubs))
         dwd_ladder.register(dwd_store, points)
+        _fog_inputs(lambda: fog_inputs.register(dwd_store))
         with httpx.Client(follow_redirects=True) as client:
             lines = dwd_ladder.refresh(dwd_store, client, now)
+            lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
         ladder, _ = dwd_ladder.build(dwd_store, points)
+        lines += _fog_inputs(lambda: fog_inputs.log(dwd_store, now))
         start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
         built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
     except Exception as e:  # the ladder must never stop the forecasts; Open-Meteo takes over
@@ -1160,10 +1180,10 @@ def satellite_water(state: State, lake_ids: list[str], now: datetime) -> None:
             # Lakes with a GKD station and no club, for the log only (no lake in the app has these ids).
             for s in water_log.STATION_LAKES:
                 shores.setdefault(s.id, water_log.circle(s.lon, s.lat, s.radius_m))
-        # Landsat scenes stay readable, so after the first look only the last days are searched.
-        days = 4 if readings else lake_temperature_satellite.LANDSAT_DAYS
+        # Every look searches LANDSAT_DAYS back, since the catalogue adds scenes days late; scenes
+        # read on an earlier day are skipped.
         lake_temperature_satellite.landsat_looks.clear()
-        found = lake_temperature_satellite.fetch(shores, today, files, days)
+        found = lake_temperature_satellite.fetch(shores, today, files, landsat_read=state.landsat_read)
         if WATER_LOG:
             try:
                 n = water_log.log_satellite(WATER_LOG, found, lake_temperature_satellite.landsat_looks, state.water_logged, now)
@@ -1699,7 +1719,10 @@ SCHEMA_LINES_MAX = 3  # problems printed per run; the rest are only counted
 # files are counted as skipped. In the cloud a club forecast took about 3 ms and the sample
 # lake view about 14 ms (4 Dec 2026); the Pi is several times slower, so the run info's
 # schema_s shows what it really costs there.
-SCHEMA_BUDGET_S = 10.0
+# 30 s since 12 Dec 2026 (owner: every file checked): 5-12 Dec on the Pi a file took about
+# 18 ms, so an all-club run's ~935 files need about 17 s; 10 s skipped ~370 of them.
+# Re-checked with the week's results (schema_skipped > 0 or schema_s near the limit -> raise).
+SCHEMA_BUDGET_S = 30.0
 SCHEMA_SKIPPED = 0
 
 

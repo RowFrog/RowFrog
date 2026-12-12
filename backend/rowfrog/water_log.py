@@ -1,6 +1,6 @@
 """A long-running log of lake water temperatures from satellite and stations.
 
-The publishing run keeps satellite readings only for the last 30 days and
+The publishing run keeps satellite readings only for the last 32 days and
 station readings only for the last day, which is enough for the app but not for
 judging the satellite later (per-lake Landsat offsets, how small a lake can be,
 winter). This module appends what the run already has to monthly CSV files, so

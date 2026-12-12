@@ -4,8 +4,10 @@ like, humidity, air pressure, visibility and rain, hour by hour for 48 hours.
 DWD publishes every run of ICON-D2 (every 3 hours) as open data on its
 native grid of about 2 km over Germany, Switzerland, Austria and their
 neighbours (since 3 Dec 2026 only in DWD's new folders, see icon_native).
-ICON-D2 has no visibility there any more; it comes from the ICON-D2-RUC run
-of the same hour, which reaches 27 hours, so later hours have none. Each map
+DWD removed visibility (VIS) from all ICON open data after 30 Nov 2026 (on the
+Pi ICON-D2-RUC's stopped 8 Dec), so the visibility layer is estimated from the
+run's 2 m humidity with the same formula as half of the club values' blend
+(fog_blend.from_humidity, decision 0106), for all 48 hours. Each map
 pixel takes the value of its nearest model cell. The publish job reads the
 newest complete run once, cuts it into
 map tiles around the clubs and writes each value as one small file the app
@@ -44,13 +46,10 @@ import numpy as np
 from . import icon_native
 
 MODEL = "icon-d2"
-# Visibility comes from this model's run of the same hour (ICON-D2 has none in the new folders).
-VIS_MODEL = "icon-d2-ruc"
 HOURS = 48
-VIS_HOURS = 27
 # The model's variables the maps need, and their names in DWD's folders.
 SOURCES = {"u_10m": "U_10M", "v_10m": "V_10M", "vmax_10m": "VMAX_10M", "t_2m": "T_2M",
-           "relhum_2m": "RELHUM_2M", "pmsl": "PMSL", "vis": "VIS", "tot_prec": "TOT_PREC"}
+           "relhum_2m": "RELHUM_2M", "pmsl": "PMSL", "tot_prec": "TOT_PREC"}
 # Map tiles: 6° × 4° (about 450 × 450 km), centred every 3° × 2°, so a club is
 # always at least 1.5° and 1° from the edge of its tile.
 TILE_LON, TILE_LAT = 6.0, 4.0
@@ -139,7 +138,7 @@ def tiles_around(points: list[tuple[float, float]]) -> list[Tile]:
 
 
 def latest_run(client: httpx.Client, now: datetime) -> datetime | None:
-    """The newest run whose last hour is there for every value (visibility aside, see vis_ready)."""
+    """The newest run whose last hour is there for every value."""
     for back in range(0, 13, 3):
         t = now - timedelta(hours=back)
         run = t.replace(hour=t.hour - t.hour % 3, minute=0, second=0, microsecond=0)
@@ -148,14 +147,8 @@ def latest_run(client: httpx.Client, now: datetime) -> datetime | None:
     return None
 
 
-def vis_ready(client: httpx.Client, run: datetime) -> bool:
-    """Whether the ICON-D2-RUC run of the same hour is complete; without it the maps have no visibility."""
-    return _head_ok(client, _url(run, "vis", VIS_HOURS))
-
-
 def _url(run: datetime, var: str, step: int) -> str:
-    model = VIS_MODEL if var == "vis" else MODEL
-    return icon_native.url(model, SOURCES.get(var, var.upper()), run, step)
+    return icon_native.url(MODEL, SOURCES.get(var, var.upper()), run, step)
 
 
 def _head_ok(client: httpx.Client, url: str) -> bool:
@@ -217,6 +210,12 @@ def feels_like(t_c: np.ndarray, rh: np.ndarray, wind: np.ndarray) -> np.ndarray:
     return t_c + 0.33 * vapour - 0.70 * wind - 4.0
 
 
+def visibility_from_humidity(rh: np.ndarray) -> np.ndarray:
+    """Metres from 2 m relative humidity (%), fog_blend.from_humidity for whole fields; nan stays nan."""
+    r = np.clip(rh, 30.0, 100.0)
+    return np.clip((-0.0177 * r * r + 1.462 * r + 30.8) * 1000, 0.0, 60000.0)
+
+
 def rain_rate(total: np.ndarray, before: np.ndarray | None, hours: int) -> np.ndarray:
     """Rain an hour since the step before, from the model's total since the run
     began (mm). Every 3 hours later on, so an average of those hours."""
@@ -233,7 +232,7 @@ MAP_POOL_FROM = 10
 
 def _step_cuts(job: tuple[dict[str, bytes], dict[str, np.ndarray]]) -> dict[str, dict[str, np.ndarray]]:
     """One step's values decoded and cut out for every tile: tile id -> value name -> array.
-    A value without a file (visibility after ICON-D2-RUC's last hour) is all nan."""
+    A value without a file is all nan."""
     data, cells = job
     fields = {var: icon_native.values(blob) for var, blob in data.items()}
     out = {}
@@ -326,9 +325,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
         if run is None or (last_run is not None and run <= last_run):
             return None
         steps = STEPS
-        with_vis = vis_ready(client, run)
-        urls = [(var, step, _url(run, var, step)) for var in SOURCES for step in steps
-                if var != "vis" or (with_vis and step <= VIS_HOURS)]
+        urls = [(var, step, _url(run, var, step)) for var in SOURCES for step in steps]
         urls += [(name, -1, icon_native.url(MODEL, name, run, 0)) for name in ("CLAT", "CLON")]
         with ThreadPoolExecutor(PARALLEL) as pool:
             raw = list(pool.map(lambda u: (u[0], u[1], _fetch(client, u[2])), urls))
@@ -371,7 +368,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
                 "feelsLike": feels_like(t_c, rh, speed),
                 "humidity": rh,
                 "pressure": c["pmsl"] / 100,
-                "visibility": np.minimum(c["vis"] / 1000, 25.4),
+                "visibility": np.minimum(visibility_from_humidity(rh) / 1000, 25.4),
                 "rain": np.minimum(rain_rate(total := c["tot_prec"], totals.get(tile.id), step - last_step), 25.4),
             }
             totals[tile.id] = total

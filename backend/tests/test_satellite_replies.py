@@ -259,6 +259,37 @@ def test_landsat_keeps_clear_passes_newest_first_and_skips_cloudy_ones(web, tmp_
     assert sum(1 for r in fake.requests if str(r.url).startswith(temp.SAS_TOKEN)) == 1
 
 
+def test_scenes_read_on_an_earlier_day_are_skipped_and_late_ones_still_found(web, tmp_path, local_files, monkeypatch):
+    # 7-12 Dec 2026: scenes reached the Planetary Computer 2 to 4 days after they were taken; with a
+    # 4-day window the nightly look never saw them. Now every look searches LANDSAT_DAYS back and
+    # skips the scenes it read before.
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    old = landsat_files(tmp_path / "a", 4.0, 0.0)
+    late = landsat_files(tmp_path / "b", 5.0, 0.0)
+    stac = {"features": [scene("old", "2026-01-08T10:05:00Z", old), scene("late", "2026-01-14T10:05:00Z", late)]}
+    fake = web({temp.STAC: httpx.Response(200, json=stac), temp.SAS_TOKEN: httpx.Response(200, json={"token": "sig"})})
+    monkeypatch.setattr(temp, "configured", lambda: False)
+    monkeypatch.setattr(temp, "_sas", temp._Sas())
+    read = {"old": "2026-01-08", "gone": "2025-12-10"}
+
+    found = temp.fetch({"lake": LAKE}, TODAY, landsat_read=read)
+    assert [r.day for r in found["lake"]] == [date(2026, 1, 14)]  # "old" was read before
+    assert json.loads(fake.requests[0].content)["datetime"] == "2025-12-19T00:00:00Z/2026-01-20T23:59:59Z"
+    assert read == {"old": "2026-01-08", "late": "2026-01-14"}  # "gone" is older than the window
+
+
+def test_an_unreadable_scene_is_tried_again_the_next_day(web, tmp_path, local_files, monkeypatch):
+    broken = {"st": str(tmp_path / "missing.tif"), "qa": str(tmp_path / "missing.tif")}
+    web({temp.STAC: httpx.Response(200, json={"features": [scene("broken", "2026-01-17T10:05:00Z", broken)]}),
+         temp.SAS_TOKEN: httpx.Response(200, json={"token": "sig"})})
+    monkeypatch.setattr(temp, "configured", lambda: False)
+    monkeypatch.setattr(temp, "_sas", temp._Sas())
+    read: dict[str, str] = {}
+    temp.fetch({"lake": LAKE}, TODAY, landsat_read=read)
+    assert read == {}
+
+
 def test_a_landsat_scene_that_cannot_be_read_does_not_stop_the_rest(web, tmp_path, local_files, monkeypatch, caplog):
     (tmp_path / "ok").mkdir()
     good = landsat_files(tmp_path / "ok", 5.0, 0.0)
