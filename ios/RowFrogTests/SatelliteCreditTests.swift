@@ -14,11 +14,12 @@ final class SatelliteCreditTests: XCTestCase {
     }
 
     func testNoticesKeepTheirYearsAndPartsTranslateOneByOne() {
-        XCTAssertEqual(trCredit("Contains modified Copernicus Sentinel data 2025, 2026"),
-                       tr("Contains modified Copernicus Sentinel data %@", "2025, 2026"))
-        XCTAssertEqual(trCredit("Ice: Copernicus Land Monitoring Service (Lake Ice Extent) · Contains modified Copernicus Service information 2026"),
-                       tr("Ice: Copernicus Land Monitoring Service (Lake Ice Extent)") + " · "
-                           + tr("Contains modified Copernicus Service information %@", "2026"))
+        let sentinel = trCredit("Contains modified Copernicus Sentinel data 2025, 2026")
+        XCTAssertEqual(sentinel, tr("Contains modified Copernicus Sentinel data %@", "2025, 2026"))
+        let ice = "Ice: Copernicus Land Monitoring Service (Lake Ice Extent)"
+        let notice = tr("Contains modified Copernicus Service information %@", "2026")
+        let credit = trCredit(ice + " · Contains modified Copernicus Service information 2026")
+        XCTAssertEqual(credit, tr(ice) + " · " + notice)
     }
 
     func testOtherCreditsTranslateAsBefore() {
