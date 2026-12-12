@@ -178,11 +178,6 @@ class RunCounts:
         self.old_water = 0  # club forecasts with a water reading older than gkd.MAX_AGE
         self.sleet_clubs: set[str] = set()  # clubs asked for rain and snowfall (sleet.py)
         self.sleet_calls = 0.0  # what that cost in Open-Meteo calls, also inside open_meteo.calls_counted
-        # Club forecast reuse, measured only (Nov 2026): clubs whose inputs were all the same as in the
-        # last run, how many were compared, and which inputs changed how often (see input_prints).
-        self.same_inputs = 0
-        self.compared_inputs = 0
-        self.changed_inputs: dict[str, int] = {}
         # The ICON-D2 run Open-Meteo named (its start, ISO), "unknown" when it could not be asked,
         # "too-old" when the run it named was older than MODEL_RUN_MAX_AGE; None when not asked.
         self.model_run: str | None = None
@@ -353,8 +348,6 @@ class State:
         self.model_runs: list[dict[str, str]] = []
         # Per club, the model run its saved forecast came from ({"started", "available"}).
         self.club_runs: dict[str, dict[str, str]] = {}
-        # Per club, a fingerprint of each of its forecast's inputs in the last run (input_prints).
-        self.club_inputs: dict[str, dict[str, str]] = {}
         # Fingerprints of what save() last wrote (or load found), so an unchanged part is not written again.
         self._written: dict[str, str] = {}
         # Per published file, a print of what it says apart from its build time, and its size and
@@ -382,7 +375,6 @@ class State:
                 self.club_runs = saved.get("club_runs", {})
                 fog_blend.CACHE.clear()
                 fog_blend.CACHE.update(saved.get("ifs_vis", {}))
-                self.club_inputs = saved.get("club_inputs", {})
                 self.file_prints = saved.get("file_prints", {})
                 self.lake_areas = saved.get("lake_areas", (None, []))
                 helper_plan.load(saved.get("helpers"))
@@ -442,7 +434,6 @@ class State:
             "warn_cells": self.warn_cells,
             "maps_run": self.maps_run,
             "model_runs": self.model_runs,
-            "club_inputs": self.club_inputs,
             "file_prints": self.file_prints,
             "lake_areas": self.lake_areas,
             "helpers": helper_plan.HISTORY,  # per-item and start CPU of the last runs (decision 0101)
@@ -2079,38 +2070,6 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
     return views
 
 
-def input_prints(inputs: api.ClubInputs, now: datetime) -> dict[str, str]:
-    """A short fingerprint of each input a club forecast is built from, and of the hour it starts
-    at (forecasts begin at the current hour). Only measured for now: if a club's prints are all
-    the same as at its last build, its forecast could be kept instead of built again."""
-    prints = {"hour": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H")}
-    for field in dataclasses.fields(inputs):
-        blob = pickle.dumps(getattr(inputs, field.name), protocol=5)
-        prints[field.name] = hashlib.blake2b(blob, digest_size=8).hexdigest()
-    return prints
-
-
-def count_inputs(kept: dict[str, dict[str, str]], club_id: str, prints: dict[str, str]) -> None:
-    """Compares a club's input prints with those of its last build (in `kept`) and keeps the new ones."""
-    last = kept.get(club_id)
-    kept[club_id] = prints
-    if last is None:
-        return
-    RUN.compared_inputs += 1
-    changed = [k for k in prints if last.get(k) != prints[k]]
-    if not changed:
-        RUN.same_inputs += 1
-    for k in changed:
-        RUN.changed_inputs[k] = RUN.changed_inputs.get(k, 0) + 1
-
-
-def inputs_line() -> str:
-    """How many club forecasts had the same inputs as when last built, and what changed how often."""
-    changed = ", ".join(f"{k} {n}" for k, n in sorted(RUN.changed_inputs.items(), key=lambda kv: (-kv[1], kv[0])))
-    return (f"  club inputs: {RUN.same_inputs} of {RUN.compared_inputs} the same as when last built"
-            f"{' (changed: ' + changed + ')' if changed else ''}")
-
-
 # The fewest clubs for which club_forecasts starts worker processes. Below it the main thread is
 # as fast or faster on 2, 4 and 8 cores (Pi run study 5, 6 Dec 2026: 10 clubs 49 s alone vs 53-59 s
 # with 2 helpers; at 40 clubs all within 6 %; decision 0099).
@@ -2121,8 +2080,7 @@ CLUB_POOL_FROM = 40
 CLUB_INPUTS_AT_ONCE = 4
 
 
-def club_forecasts(part: list[locations.Club], workers: int | None = None, kept: dict[str, dict[str, str]] | None = None,
-                   used: set[str] | None = None):
+def club_forecasts(part: list[locations.Club], workers: int | None = None, used: set[str] | None = None):
     """(club, body, problem) for every club of the part, lake by lake. The inputs are loaded
     here, CLUB_INPUTS_AT_ONCE clubs side by side (default 4; 1 = one after another, as before);
     each lake's clubs are then built in one of `workers` processes while the next lake's inputs
@@ -2143,11 +2101,6 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
                 with call_log.part(None if used is None else club.id in used), timing.timed_item("club inputs", club.id):
                     inputs, at = asyncio.run(api.club_inputs(club))
                 task.append((club.id, inputs, at))
-                if kept is not None:
-                    try:
-                        count_inputs(kept, club.id, input_prints(inputs, at))
-                    except Exception as e:  # measuring only: never stops the forecast
-                        print(f"  club inputs {club.id}: {type(e).__name__}: {e}")
             except HTTPException as e:
                 results[club.id] = (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
             except Exception as e:
@@ -2159,7 +2112,7 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
     except ValueError:
         at_once = CLUB_INPUTS_AT_ONCE
     if at_once > 1:
-        load = _inputs_side_by_side(lakes, results, kept, used, at_once)
+        load = _inputs_side_by_side(lakes, results, used, at_once)
 
     pool_cpus: list[float] = []
 
@@ -2202,7 +2155,7 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
     return [(c, *results[c.id]) for c in part]
 
 
-def _inputs_side_by_side(lakes: dict, results: dict, kept, used, at_once: int):
+def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
     """load() for club_forecasts with `at_once` clubs' inputs loading side by side: one event loop
     in a thread of its own goes through the clubs in order, at most `at_once` at a time; load(clubs)
     waits for that lake's clubs only, so building a lake still overlaps loading the next ones.
@@ -2223,11 +2176,6 @@ def _inputs_side_by_side(lakes: dict, results: dict, kept, used, at_once: int):
                 return None, (None, f"{type(e).__name__}: {e}")
             finally:
                 timing.item("club inputs", club.id, time.monotonic() - started)
-            if kept is not None:
-                try:
-                    count_inputs(kept, club.id, input_prints(inputs, at))
-                except Exception as e:  # measuring only: never stops the forecast
-                    print(f"  club inputs {club.id}: {type(e).__name__}: {e}")
             return (club.id, inputs, at), None
 
     async def all_lakes():
@@ -2507,7 +2455,7 @@ def publish(args, now: datetime, state: "State") -> int:
         lake_count += len([i for i in part_lakes if i not in viewed])
         part_failed = []
         with timing.step("club builds"):
-            rows = club_forecasts(part, kept=state.club_inputs, used=used_clubs)
+            rows = club_forecasts(part, used=used_clubs)
         with timing.step("club writes and early upload"):
             for club, body, problem in rows:
                 if problem:
@@ -2555,7 +2503,6 @@ def publish(args, now: datetime, state: "State") -> int:
         f" ({RUN.no_water['no station']} have no station, {RUN.no_water['station without reading']} a station without"
         f" a reading), {RUN.old_water} with a water reading older than {gkd.MAX_AGE.total_seconds() / 3600:.0f} h"
     )
-    print(inputs_line())
     for line in water_lines():
         print(" ", line)
     with timing.step("water logs and state save"):
