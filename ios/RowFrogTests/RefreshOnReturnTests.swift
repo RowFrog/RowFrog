@@ -66,6 +66,53 @@ final class RefreshOnReturnTests: XCTestCase {
         XCTAssertEqual(ForecastStub.asked, ["b"])
     }
 
+    func testADownloadForOneClubDoesNotRedrawAnother() async {
+        let forecasts = store()
+        await forecasts.load("a")
+        await forecasts.load("b")
+        let redrawn = expectation(description: "the page of b was redrawn")
+        redrawn.isInverted = true
+        withObservationTracking {
+            _ = forecasts.state("b")
+            _ = forecasts.status("b")
+            _ = forecasts.forecasts["b"]
+        } onChange: {
+            redrawn.fulfill()
+        }
+        await forecasts.reload(["a"])
+        await fulfillment(of: [redrawn], timeout: 0.2)
+        XCTAssertEqual(ForecastStub.asked.filter { $0 == "a" }.count, 2)
+    }
+
+    func testAClubsFirstForecastRedrawsWhatAskedForIt() async {
+        let forecasts = store()
+        let redrawn = expectation(description: "the page asking for a was redrawn")
+        redrawn.assertForOverFulfill = false
+        withObservationTracking {
+            _ = forecasts.state("a")
+        } onChange: {
+            redrawn.fulfill()
+        }
+        await forecasts.load("a")
+        await fulfillment(of: [redrawn], timeout: 1)
+        XCTAssertNotNil(forecasts.state("a")?.forecast)
+        XCTAssertEqual(forecasts.states.keys.sorted(), ["a"])
+    }
+
+    func testAnUnchangedForecastCountsAsTheSame() throws {
+        func forecast(_ generated: String, club: String = "a") throws -> ClubForecast {
+            let json = """
+                {"clubId": "\(club)", "lakeId": "starnberger-see", "generatedAt": "\(generated)",
+                 "attribution": [], "hours": [], "daylight": []}
+                """
+            return try APIClient.decoder.decode(ClubForecast.self, from: Data(json.utf8))
+        }
+        let shown = try forecast("2026-10-28T13:51:00+00:00")
+        XCTAssertTrue(ForecastStore.isSame(shown, try forecast("2026-10-28T13:51:00+00:00")))
+        XCTAssertFalse(ForecastStore.isSame(shown, try forecast("2026-10-28T14:21:00+00:00")))
+        XCTAssertFalse(ForecastStore.isSame(shown, try forecast("2026-10-28T13:51:00+00:00", club: "b")))
+    }
+
     func testThePageNamesTheModelRunAndWhenTheServerUpdated() {
         // 06 UTC run, ready 07:26 UTC, file built 10:01 UTC (MRC 1880, 15 Nov 2026).
         let started = ISO8601DateFormatter().date(from: "2026-11-15T06:00:00Z")!

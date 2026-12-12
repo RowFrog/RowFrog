@@ -255,10 +255,12 @@ final class MainThreadWatch: @unchecked Sendable {
 
 /// The root view's part: the first frame, and what the club page in front shows.
 struct StartTimesSteps: ViewModifier {
-    let page: StartTimes.PageState
+    let forecasts: ForecastStore
+    let clubID: String
 
     func body(content: Content) -> some View {
-        content
+        let page = StartTimes.PageState(forecasts.state(clubID))
+        return content
             .onAppear {
                 // onAppear runs while the first frame is being built; the next turn of the main
                 // loop comes after it is handed to the screen.

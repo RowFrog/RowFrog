@@ -319,13 +319,51 @@ final class LocationStore {
     }
 }
 
+/// One club's forecast state, watched on its own (ForecastStore, decision 0108).
+@MainActor
+@Observable
+final class ClubLoad {
+    var state: ForecastLoad?
+
+    init(_ state: ForecastLoad?) { self.state = state }
+}
+
 /// Forecasts by club, shared by the list and the pages so each loads once.
 @MainActor
 @Observable
 final class ForecastStore {
     /// Where each club's forecast is (ForecastLoad, in ForecastStatus.swift):
     /// one state per club instead of separate lists that could disagree.
-    private(set) var states: [String: ForecastLoad] = [:]
+    /// Each club's state is watched on its own (decision 0108): a download for one club
+    /// redraws only what shows that club. With one dictionary, every club's two writes
+    /// per return redrew every page and the root view.
+    @ObservationIgnored private var clubs: [String: ClubLoad] = [:]
+    /// The clubs that have a state; changes only when a club gets its first one, so a
+    /// view that asked for a club with nothing yet is redrawn when it comes.
+    private var known: Set<String> = []
+
+    /// Every club's state, for what shows all of them (the list, the return reload).
+    var states: [String: ForecastLoad] {
+        known.reduce(into: [:]) { all, id in all[id] = clubs[id]?.state }
+    }
+
+    /// One club's state; a view reading it is redrawn only when this club changes.
+    func state(_ clubID: String) -> ForecastLoad? {
+        guard let club = clubs[clubID] else {
+            _ = known
+            return nil
+        }
+        return club.state
+    }
+
+    private func set(_ clubID: String, _ state: ForecastLoad?) {
+        if let club = clubs[clubID] {
+            club.state = state
+        } else if let state {
+            clubs[clubID] = ClubLoad(state)
+            known.insert(clubID)
+        }
+    }
     /// With the boat and limits chosen in the settings, worked out when read,
     /// so a change of limits shows at once.
     var forecasts: Forecasts { Forecasts(store: self) }
@@ -365,7 +403,7 @@ final class ForecastStore {
         }
         // A kept forecast shown at a cold start still gets its download.
         let primed = self.primed.remove(clubID) != nil
-        if !force, !primed, states[clubID]?.forecast != nil { return }
+        if !force, !primed, state(clubID)?.forecast != nil { return }
         // Only a real download is shared, so a forced load never ends with a skipped one.
         let task = Task { await fetch(clubID) }
         running[clubID] = task
@@ -375,16 +413,15 @@ final class ForecastStore {
 
     private func fetch(_ clubID: String) async {
         if UserDefaults.standard.bool(forKey: DefaultsKey.stayLoading) {
-            states[clubID] = .loading(lastFailure: nil)
+            set(clubID, .loading(lastFailure: nil))
             return
         }
         defer { applyTestOutcome(clubID) }
-        states[clubID] = ForecastLoad.started(from: states[clubID])
+        set(clubID, ForecastLoad.started(from: state(clubID)))
         await showKept(clubID)
         if let model = AppSettings.shared.pickedModel(for: clubID) {
             if let forecast = try? await api.forecast(clubID: clubID, model: model) {
-                applied[clubID] = nil
-                states[clubID] = .shown(forecast, loadedAt: .now, updating: false, failure: nil)
+                arrived(forecast, for: clubID)
                 pickedModelMissing.remove(clubID)
                 return
             }
@@ -400,18 +437,34 @@ final class ForecastStore {
             } else {
                 forecast = try await api.forecast(clubID: clubID)
             }
-            applied[clubID] = nil
-            states[clubID] = .shown(forecast, loadedAt: .now, updating: false, failure: nil)
+            arrived(forecast, for: clubID)
         } catch {
             // Called off (the view that asked went away): not a failure, the
             // forecast already shown stays and the next load fetches it.
             if error is CancellationError || (error as? URLError)?.code == .cancelled {
-                states[clubID] = states[clubID]?.calledOff()
+                set(clubID, state(clubID)?.calledOff())
                 return
             }
             let failure = RefreshFailure(error, ownPlace: clubID.hasPrefix(OwnPlace.idPrefix))
-            states[clubID] = ForecastLoad.started(from: states[clubID]).failing(with: failure)
+            set(clubID, ForecastLoad.started(from: state(clubID)).failing(with: failure))
         }
+    }
+
+    /// A download worked. When it brought the forecast already shown (an unchanged file
+    /// answers "304"), the shown one stays with its worked-out copy, so the page
+    /// doesn't work out every hour again for the same numbers (decision 0108).
+    private func arrived(_ forecast: ClubForecast, for clubID: String) {
+        if let shown = state(clubID)?.forecast, Self.isSame(shown, forecast) {
+            set(clubID, .shown(shown, loadedAt: .now, updating: false, failure: nil))
+            return
+        }
+        applied[clubID] = nil
+        set(clubID, .shown(forecast, loadedAt: .now, updating: false, failure: nil))
+    }
+
+    /// The same forecast again; the time it was worked out is compared first, as it is quick.
+    nonisolated static func isSame(_ shown: ClubForecast, _ new: ClubForecast) -> Bool {
+        shown.generatedAt == new.generatedAt && shown == new
     }
 
     /// Nothing shown yet (the app has just started): the forecast kept from the
@@ -419,14 +472,14 @@ final class ForecastStore {
     /// if that fails, as when the app was only in the background. Its time
     /// says how old it is; an old one gets the out-of-date line.
     private func showKept(_ clubID: String) async {
-        guard states[clubID]?.forecast == nil, !clubID.hasPrefix(OwnPlace.idPrefix) else { return }
+        guard state(clubID)?.forecast == nil, !clubID.hasPrefix(OwnPlace.idPrefix) else { return }
         let model = AppSettings.shared.pickedModel(for: clubID)
         var kept = await api.keptForecast(clubID: clubID, model: model)
         if kept == nil, model != nil { kept = await api.keptForecast(clubID: clubID) }
         // Another load may have finished meanwhile; its forecast is newer.
-        guard let kept, states[clubID]?.forecast == nil else { return }
+        guard let kept, state(clubID)?.forecast == nil else { return }
         applied[clubID] = nil
-        states[clubID] = .shown(kept.forecast, loadedAt: kept.at, updating: true, failure: states[clubID]?.failure)
+        set(clubID, .shown(kept.forecast, loadedAt: kept.at, updating: true, failure: state(clubID)?.failure))
     }
 
     /// Clubs whose kept forecast a cold start put up before the first frame;
@@ -438,13 +491,13 @@ final class ForecastStore {
     /// very first frame. Before, the page drew stand-in cards first and showed
     /// the kept forecast a moment later (owner's screen recording, 16 Nov 2026).
     func primeKept(_ clubID: String) {
-        guard states[clubID] == nil, !clubID.hasPrefix(OwnPlace.idPrefix) else { return }
+        guard state(clubID) == nil, !clubID.hasPrefix(OwnPlace.idPrefix) else { return }
         let model = AppSettings.shared.pickedModel(for: clubID)
         var kept = api.keptForecastNow(clubID: clubID, model: model)
         if kept == nil, model != nil { kept = api.keptForecastNow(clubID: clubID) }
         guard let kept else { return }
         applied[clubID] = nil
-        states[clubID] = .shown(kept.forecast, loadedAt: kept.at, updating: true, failure: nil)
+        set(clubID, .shown(kept.forecast, loadedAt: kept.at, updating: true, failure: nil))
         primed.insert(clubID)
     }
 
@@ -458,10 +511,11 @@ final class ForecastStore {
         guard let name = defaults.string(forKey: DefaultsKey.forecastFailure),
             let failure = RefreshFailure(name: name)
         else { return }
-        states[clubID] =
+        set(
+            clubID,
             defaults.bool(forKey: DefaultsKey.noForecast)
-            ? .failed(failure)
-            : ForecastLoad.started(from: states[clubID]).failing(with: failure)
+                ? .failed(failure)
+                : ForecastLoad.started(from: state(clubID)).failing(with: failure))
     }
 
     /// Counts the returns to the app, so the page in front renews its lake view and pictures too.
@@ -504,7 +558,7 @@ final class ForecastStore {
 
     /// The forecast for a club with the user's boat kept there and its limits.
     func forecast(_ clubID: String) -> ClubForecast? {
-        guard let base = states[clubID]?.forecast else { return nil }
+        guard let base = state(clubID)?.forecast else { return nil }
         let limits = AppSettings.shared.limits(at: clubID)
         if let cached = applied[clubID], cached.limits == limits { return cached.forecast }
         let forecast = base.applying(limits)
