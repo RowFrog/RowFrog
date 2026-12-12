@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The values the weather map can show. The model maps come from DWD's
 /// ICON-D2 grid, which the publish job cuts into tiles around the clubs
-/// (maps/index and maps/<tile>/<value>); lightning, fog and UV come live from
+/// (maps/index and maps/<run>/<tile>/<value>); lightning, fog and UV come live from
 /// DWD's and EUMETSAT's map servers, like the rain radar.
 enum WeatherMapLayer: String, CaseIterable, Identifiable {
     case wind, gust, temperature, feelsLike, humidity, pressure, visibility, rain, uv, lightning, fog
@@ -302,9 +302,13 @@ struct MapArea: Hashable {
     }
 }
 
-/// maps/index: the model run, its hours and the tiles.
+/// maps/index: the model run, its folder, its hours and the tiles.
 struct WeatherMapIndex: Decodable {
     let run: Date
+    /// The run's own folder under maps/ ("2026121209"): with one path for every run, a phone
+    /// holding the last index read the next run's files under the last run's hours (stale
+    /// copies audit #6, 12 Dec 2026). Nil in an index from before the folders.
+    var folder: String?
     let hours: [Date]
     let columns: Int
     let rows: Int
@@ -312,6 +316,11 @@ struct WeatherMapIndex: Decodable {
     let tiles: [Tile]
     let values: [String: Encoding]
     let credit: String
+
+    /// Where a tile's value file is: in the run's folder.
+    func path(tile: String, value: String) -> String {
+        folder.map { "maps/\($0)/\(tile)/\(value)" } ?? "maps/\(tile)/\(value)"
+    }
 
     struct Tile: Decodable, Hashable {
         let id: String
@@ -524,7 +533,7 @@ final class ModelMapStore {
         guard states[key]?.value == nil else { return }
         states[key] = .started(from: states[key])
         do {
-            let packed = try await api.weatherMapData(tile: tile, value: value)
+            let packed = try await api.weatherMapData(index.path(tile: tile, value: value))
             let raw = try (packed as NSData).decompressed(using: .zlib) as Data
             guard let encoding = index.values[value] else {
                 states[key] = states[key]?.calledOff()
@@ -549,8 +558,9 @@ final class ModelMapStore {
             try Self.decoder.decode(WeatherMapIndex.self, from: try await data("maps/index"))
         }
 
-        func weatherMapData(tile: String, value: String) async throws -> Data {
-            try await data("maps/\(tile)/\(value)")
+        /// A value file, at its path in the run's folder (WeatherMapIndex.path).
+        func weatherMapData(_ path: String) async throws -> Data {
+            try await data(path)
         }
 
         /// With the kept copy's ETag, so a map file that didn't change since it was

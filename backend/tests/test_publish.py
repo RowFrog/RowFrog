@@ -699,21 +699,23 @@ def test_written_files_go_online_while_the_run_goes_on(tmp_path, monkeypatch, ca
 
 
 def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
-    # The maps are written by icon_d2_maps, not by write(); a new map run hands them all to PUBLISH_UPLOAD.
+    # The maps are written by icon_d2_maps, not by write(); a new map run hands its files to PUBLISH_UPLOAD,
+    # and sends them before the index that names their folder (stale copies audit #6, 12 Dec 2026).
     # A stand-in for icon_d2_maps, which needs numpy and eccodes (the satellite extra).
     import types
 
     import rowfrog.sources
 
-    icon_d2_maps = types.SimpleNamespace(requests_made=0)
+    icon_d2_maps = types.SimpleNamespace(requests_made=0, run_folder=lambda run: run.strftime("%Y%m%d%H"))
     monkeypatch.setitem(sys.modules, "rowfrog.sources.icon_d2_maps", icon_d2_maps)
     monkeypatch.setattr(rowfrog.sources, "icon_d2_maps", icon_d2_maps, raising=False)
     out = tmp_path / "v1"
     run = datetime(2026, 11, 29, 15, tzinfo=timezone.utc)
 
     def build(folder, points, now, last):
-        (folder / "maps" / "t1").mkdir(parents=True)
-        (folder / "maps" / "t1" / "wind").write_bytes(b"x")
+        for name in ("2026112912/t1/wind", "2026112915/t1/wind"):  # the run before stays a run longer
+            (folder / "maps" / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / "maps" / name).write_bytes(b"x")
         (folder / "maps" / "index").write_text("{}")
         return run
 
@@ -724,17 +726,20 @@ def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
         def add(self, path):
             self.added.append(path.relative_to(out).as_posix())
 
+        def send(self):
+            self.added.append("(sent)")
+
     recorder = Recorder()
     icon_d2_maps.build = build
     monkeypatch.setattr(publish, "UPLOADER", recorder)
     state = publish.State(None)
     publish.weather_maps(state, out, [], run)
-    assert recorder.added == ["maps/index", "maps/t1/wind"]
+    assert recorder.added == ["maps/2026112915/t1/wind", "(sent)", "maps/index"]
     assert state.maps_run == run
     # No newer run: nothing is sent again.
     icon_d2_maps.build = lambda *a: None
     publish.weather_maps(state, out, [], run)
-    assert recorder.added == ["maps/index", "maps/t1/wind"]
+    assert recorder.added == ["maps/2026112915/t1/wind", "(sent)", "maps/index"]
 
 
 def test_a_failed_upload_is_left_to_the_copy_after_the_run(tmp_path, capsys):

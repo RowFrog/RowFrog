@@ -14,8 +14,13 @@ map tiles around the clubs and writes each value as one small file the app
 colours itself, so it can show any unit, read the value at the club and draw
 the wind arrows:
 
-    maps/index              run, hours, tiles, and how to read the values
-    maps/<tile>/<value>     raw deflate of uint8 [hour][row][column]
+    maps/index                    run, its folder, hours, tiles, and how to read the values
+    maps/<run>/<tile>/<value>     raw deflate of uint8 [hour][row][column]
+
+Each run's files have a folder of their own ("2026121209", the index's "folder"):
+with one path for every run, a phone holding the last index read the next run's
+files under the last run's hours (stale copies audit #6, 12 Dec 2026). The last
+run's folder stays a run longer, for phones that read its index a moment ago.
 
 Every hour for the first day, then every 3 hours to 48 hours, at about 4 km:
 some 300 KB a value and tile. The wind's direction is kept only where the
@@ -33,6 +38,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import shutil
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -135,6 +142,29 @@ def tiles_around(points: list[tuple[float, float]]) -> list[Tile]:
                 if t.east > DOMAIN_WEST and t.west < DOMAIN_EAST and t.north > DOMAIN_SOUTH and t.south < DOMAIN_NORTH:
                     tiles.add(t)
     return sorted(tiles, key=lambda t: t.id)
+
+
+# Run folders kept: this run's and the one before (an index is kept 30 minutes; runs come every 3 hours).
+KEEP_RUNS = 2
+_RUN_FOLDER = re.compile(r"\d{10}")
+
+
+def run_folder(run: datetime) -> str:
+    """The folder of a run's files under maps/: "2026121209"."""
+    return run.astimezone(timezone.utc).strftime("%Y%m%d%H")
+
+
+def drop_old_runs(maps: Path, keep: int = KEEP_RUNS) -> list[str]:
+    """Removes all but the newest `keep` run folders, and the tile folders of the layout before
+    run folders. Returns the names removed (the publisher's deleted_files.txt then names their files)."""
+    if not maps.is_dir():
+        return []
+    folders = sorted(f for f in maps.iterdir() if f.is_dir())
+    runs = [f for f in folders if _RUN_FOLDER.fullmatch(f.name)]
+    gone = [f for f in folders if f not in runs[-keep:]]
+    for folder in gone:
+        shutil.rmtree(folder, ignore_errors=True)
+    return [f.name for f in gone]
 
 
 def latest_run(client: httpx.Client, now: datetime) -> datetime | None:
@@ -382,7 +412,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     parts.done("combine")
 
     for tile in tiles:
-        folder = out / "maps" / tile.id
+        folder = out / "maps" / run_folder(run) / tile.id
         folder.mkdir(parents=True, exist_ok=True)
         for name, layers in cut[tile.id].items():
             packer = zlib.compressobj(PACK_LEVEL, zlib.DEFLATED, -15)  # raw deflate, as Apple's .zlib reads it
@@ -390,6 +420,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
             (folder / name).write_bytes(body)
     meta = {
         "run": run.isoformat().replace("+00:00", "Z"),
+        "folder": run_folder(run),
         "hours": [(run + timedelta(hours=s)).isoformat().replace("+00:00", "Z") for s in steps],
         "columns": COLS,
         "rows": ROWS,
@@ -400,6 +431,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     }
     (out / "maps").mkdir(parents=True, exist_ok=True)
     (out / "maps" / "index").write_text(json.dumps(meta, separators=(",", ":")))
+    drop_old_runs(out / "maps")
     parts.done("pack")
     print(parts.report())
     return run
