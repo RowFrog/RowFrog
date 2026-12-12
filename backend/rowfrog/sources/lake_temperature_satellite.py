@@ -64,6 +64,9 @@ LANDSAT_SHORE_PIXELS = 4
 LANDSAT_BAD_BITS = 0b11011
 LANDSAT_WATER_BIT = 1 << 7
 LANDSAT_DAYS = 16
+# Days the daily look searches back once readings exist. The Planetary Computer adds a Landsat scene
+# 2 to 4 days after it was taken (seen 7-12 Dec 2026), so a shorter window missed every new scene.
+LANDSAT_RECENT_DAYS = 8
 # Seconds one look at Landsat may take, so a slow day does not hold up the publishing job; newest scenes first.
 LANDSAT_SECONDS = 480
 # Skin temperatures outside this range are clouds or errors.

@@ -1185,8 +1185,9 @@ def satellite_water(state: State, lake_ids: list[str], now: datetime) -> None:
             # Lakes with a GKD station and no club, for the log only (no lake in the app has these ids).
             for s in water_log.STATION_LAKES:
                 shores.setdefault(s.id, water_log.circle(s.lon, s.lat, s.radius_m))
-        # Landsat scenes stay readable, so after the first look only the last days are searched.
-        days = 4 if readings else lake_temperature_satellite.LANDSAT_DAYS
+        # Landsat scenes stay readable, so after the first look only the last days are searched;
+        # enough of them for scenes the catalogue adds days late.
+        days = lake_temperature_satellite.LANDSAT_RECENT_DAYS if readings else lake_temperature_satellite.LANDSAT_DAYS
         lake_temperature_satellite.landsat_looks.clear()
         found = lake_temperature_satellite.fetch(shores, today, files, days)
         if WATER_LOG:
