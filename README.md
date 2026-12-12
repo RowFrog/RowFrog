@@ -332,7 +332,8 @@ an even grid that adds arrows as you zoom in, longer in stronger wind),
 gusts, air temperature, feels like, humidity, air pressure, visibility and the
 rain forecast, made by the publishing job from DWD's ICON-D2 model (about 2 km,
 its native grid) for each hour of the forecast, with no Open-Meteo calls;
-visibility comes from ICON-D2-RUC and ends at 27 hours (`docs/decisions/0089`). Lightning in the last
+visibility came from ICON-D2-RUC (up to 27 hours), but DWD has not published it
+since about 8 Dec 2026, so the visibility map is empty until a new source is chosen (`docs/decisions/0089`, `0096`). Lightning in the last
 hour and the UV index come live from DWD, fog and low cloud from the
 EUMETSAT satellite (`ios/RowFrog/WeatherMap.swift`,
 `backend/rowfrog/sources/icon_d2_maps.py`). In the detail view the map sits
@@ -734,7 +735,7 @@ bulk queries per run. Weather is only loaded again after
 a weather model has a new run, which keeps the job within Open-Meteo's free
 limit; for ICON-D2 each run first asks Open-Meteo's free `meta.json` whether
 the new run has arrived, and the arrival times are kept at
-`v1/status/model-runs` (last two weeks). Visibility (fog) comes straight from DWD's newest ICON-D2-RUC run (hourly runs, up to 27 hours ahead; empty after that for now), read once per weather load with no Open-Meteo calls, since Open-Meteo's ICON models have had none since 30 Nov 2026 and DWD's new folders have it only in ICON-D2-RUC (`docs/decisions/0087`, `0089`). A club forecast or lake view whose
+`v1/status/model-runs` (last two weeks). Visibility (fog) came straight from DWD's newest ICON-D2-RUC run (hourly runs, up to 27 hours ahead), read once per weather load with no Open-Meteo calls, since Open-Meteo's ICON models have had none since 30 Nov 2026 and DWD's new folders had it only in ICON-D2-RUC (`docs/decisions/0087`, `0089`). Since about 8 Dec 2026 DWD publishes no visibility for ICON-D2-RUC either (checked 12 Dec, `docs/decisions/0096`), so for now there is no visibility or fog in the forecast, until a new source is chosen. A club forecast or lake view whose
 content did not change keeps its published file (only its time stamp would
 differ), so the app's next load gets a 304 and downloads nothing. When a station's water temperature fails to load, the last good reading
 stands in for up to 6 hours. For clubs people use it also loads the 8-day outlook after each model
