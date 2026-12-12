@@ -82,6 +82,7 @@
     "string"
    ],
    "$.hours[].precipitationMm": [
+    "null",
     "number"
    ],
    "$.hours[].pressureHpa": [
@@ -110,6 +111,7 @@
     "number"
    ],
    "$.hours[].visibilityM": [
+    "null",
     "number"
    ],
    "$.hours[].waveHeightM": [
@@ -212,6 +214,7 @@
     "string"
    ],
    "$.outlook[].precipitationMm": [
+    "null",
     "number"
    ],
    "$.outlook[].pressureHpa": [
@@ -959,5 +962,8 @@
     "string"
    ]
   }
+ },
+ "widened": {
+  "2026-12-12": "club-forecast hours[].precipitationMm, hours[].visibilityM, outlook[].precipitationMm: number -> number or null (owner decision, plan row 12). Widening only: the app (Models.swift, Double?) and website already read them as optional, so no /v2 path is needed. Nulls are counted per run in the run info (schema_nulls)."
  }
 }
