@@ -813,11 +813,24 @@ class LadderWeather:
 LADDER: LadderWeather | None = None
 
 
+def _fog_inputs(step) -> list[str]:
+    """Runs one step of the fog-inputs test (fog_inputs, decision 0107): its lines, prefixed. Never
+    raises, so the test can't stop the ladder."""
+    from rowfrog.sources import fog_inputs
+
+    if not fog_inputs.on():
+        return []
+    try:
+        return [f"fog inputs {line}" for line in (step() or [])]
+    except Exception as e:
+        return [f"fog inputs failed: {type(e).__name__}: {e}"]
+
+
 def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | None:
     """Downloads what is new (run store, time budget) and builds every club point's 168 hours.
     None when the ladder is off, not installed or failed; never raises."""
     try:
-        from rowfrog.sources import dwd_ladder, dwd_store
+        from rowfrog.sources import dwd_ladder, dwd_store, fog_inputs
     except ImportError as e:
         print(f"  dwd ladder: not installed ({e})")
         return None
@@ -827,9 +840,12 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
     try:
         points = list(dict.fromkeys((c.launch_point.lat, c.launch_point.lon) for c in clubs))
         dwd_ladder.register(dwd_store, points)
+        _fog_inputs(lambda: fog_inputs.register(dwd_store))
         with httpx.Client(follow_redirects=True) as client:
             lines = dwd_ladder.refresh(dwd_store, client, now)
+            lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
         ladder, _ = dwd_ladder.build(dwd_store, points)
+        lines += _fog_inputs(lambda: fog_inputs.log(dwd_store, now))
         start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
         built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
     except Exception as e:  # the ladder must never stop the forecasts; Open-Meteo takes over
