@@ -53,7 +53,9 @@ export function withSummary(row) {
   let summary = null;
   try {
     summary = JSON.parse(row.summary);
-  } catch {}
+  } catch {
+    // Older reports have no summary or not as JSON: they show without one.
+  }
   return { ...row, summary };
 }
 

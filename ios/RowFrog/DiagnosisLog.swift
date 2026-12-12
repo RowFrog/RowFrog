@@ -121,10 +121,12 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
             if let handle = try? FileHandle(forWritingTo: url) {
                 defer { try? handle.close() }
                 _ = try? handle.seekToEnd()
-                try? handle.write(contentsOf: data)
+                FileErrors.attempt("adding to the diagnosis log") { try handle.write(contentsOf: data) }
             } else {
-                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? data.write(to: url)
+                FileErrors.attempt("starting the diagnosis log") {
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: url)
+                }
             }
             Self.trim(url)
         }
@@ -139,7 +141,7 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
         else { return }
         var kept = data.suffix(maxBytes / 2)
         if let newline = kept.firstIndex(of: UInt8(ascii: "\n")) { kept = kept[kept.index(after: newline)...] }
-        try? Data(kept).write(to: url)
+        FileErrors.attempt("trimming the diagnosis log") { try Data(kept).write(to: url) }
     }
 
     private static func memoryMB() -> Int {

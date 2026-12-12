@@ -23,7 +23,9 @@ export function load(name, fallback) {
 export function save(name, value) {
   try {
     localStorage.setItem(name, JSON.stringify(value));
-  } catch {}
+  } catch (error) {
+    console.warn(`RowFrog: saving ${name} failed`, error);
+  }
 }
 
 export const store = {
@@ -136,7 +138,9 @@ const openTopTiles = new Set();
 // Earlier versions saved one state for every club; it is no longer read.
 try {
   localStorage.removeItem("rf.topTileOpen");
-} catch {}
+} catch {
+  // Storage blocked: then there is nothing old to clean up either.
+}
 export function setPageClub(id) {
   pageClub = id ?? null;
 }
@@ -446,7 +450,9 @@ export async function keepForecast(id, forecast, at = Date.now()) {
   try {
     const box = await globalThis.caches?.open(KEPT_FORECASTS);
     await box?.put(keptKey(id), new Response(JSON.stringify({ at, forecast }), { headers: { "Content-Type": "application/json" } }));
-  } catch {}
+  } catch (error) {
+    console.warn("RowFrog: keeping the forecast failed", error);
+  }
 }
 
 /** The last forecast kept for a club and when it came; null = none, unreadable, or every hour of it is past. */
