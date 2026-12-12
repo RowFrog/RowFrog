@@ -22,7 +22,8 @@ Android may follow later.
 > `RowFrogWidget`, `RowFrogTests`, `RowFrogUITests`) and the Python package is `rowfrog`.
 
 Hidden switches, test steps, launch arguments, workflows and the secrets they
-need are in the **[handbook](docs/handbook.md)**.
+need are in the **[handbook](docs/handbook.md)**. How code here should read is in the
+**[coding guideline](docs/coding-guideline.md)**.
 
 ## What the app does
 
@@ -641,6 +642,7 @@ and loads it, unless a sheet, a full-screen map or list editing is open (#949).
 | `testdata/states/` | Cases that the app's and the website's tests both run: the statecharts in `ios/RowFrog/Charts/` (the route editor, and the first start since `docs/decisions/0084`) and the shared state tables (forecast status, shore lights season, warning groups). |
 | `testdata/units.json` | The unit table (values shown in each unit, Beaufort forces at the limits, decimals) that the app and website tests both check. |
 | `docs/handbook.md` | The handbook: hidden features, how to test them, launch arguments, workflows and secrets. |
+| `docs/coding-guideline.md` | How code here should read (Swift, Python, JavaScript), after *Clean Code*: a yardstick for new and touched code and for reviews (`docs/decisions/0112`). |
 | `docs/decisions/` | One short record per owner decision (date, decision, why, what was turned down, where in the code), with an index that says how to add one. |
 | `docs/screenshots/` | Not in git: the "App screenshots" workflow writes here on the runner and attaches each set to its run as the "screenshots" download and to the branch `screenshots/<branch>` without history (see the handbook). |
 | `scripts/` | Catalog imports, lake outlines, publishing, checks and background drawing. Finished research probes and their workflows are parked in `scripts/probes/`, with a note of where each result went. |
