@@ -1749,7 +1749,9 @@ def schema_info() -> dict:
     if SCHEMA_CHECK is None:
         return {}
     return {"schema": SCHEMA_CHECK.result(), "schema_checked": SCHEMA_CHECK.checked,
-            "schema_bad": SCHEMA_CHECK.bad, "schema_skipped": SCHEMA_SKIPPED, "schema_s": round(SCHEMA_SECONDS, 2)}
+            "schema_bad": SCHEMA_CHECK.bad, "schema_skipped": SCHEMA_SKIPPED, "schema_s": round(SCHEMA_SECONDS, 2),
+            # Fields that may be null, counted so a bug that empties them shows (owner, 12 Dec 2026).
+            "schema_nulls": {path: {"null": n, "all": total} for path, (n, total) in sorted(SCHEMA_CHECK.nulls.items())}}
 
 
 def write(path: Path, body) -> None:
