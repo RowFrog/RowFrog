@@ -63,10 +63,11 @@ LANDSAT_SHORE_PIXELS = 4
 # QA_PIXEL bits: fill, dilated cloud, cloud, cloud shadow; and water.
 LANDSAT_BAD_BITS = 0b11011
 LANDSAT_WATER_BIT = 1 << 7
-# Days every look searches back. The Planetary Computer adds a Landsat scene 2 to 4 days after it
+# Days every look searches back: four 8-day Landsat repeats, the same as
+# water_estimate.MAX_AGE_DAYS (owner, 12 Dec 2026). The Planetary Computer adds a Landsat scene 2 to 4 days after it
 # was taken (seen 7-12 Dec 2026); scenes already read are skipped (fetch_landsat's `read`), so the
 # daily look reads only the ones added since.
-LANDSAT_DAYS = 16
+LANDSAT_DAYS = 32
 # Seconds one look at Landsat may take, so a slow day does not hold up the publishing job; newest scenes first.
 LANDSAT_SECONDS = 480
 # Skin temperatures outside this range are clouds or errors.

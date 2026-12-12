@@ -27,7 +27,7 @@ from . import ice
 # as it was) and 2.9 °C (monthly typical value).
 LAYER_M = 10.0
 # A reading older than this is not carried forward any more.
-MAX_AGE_DAYS = 30
+MAX_AGE_DAYS = 32
 
 
 @dataclass(frozen=True)
