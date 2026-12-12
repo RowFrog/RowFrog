@@ -322,19 +322,29 @@ export let catalog = null;
 let countriesRunning = null;
 const countriesIndex = () => (countriesRunning ??= getJSON("countries/index").finally(() => (countriesRunning = null)));
 
+/** How long a catalog copy serves before the server is asked again: a day, as the app (APIClient.catalogAge). */
+export const CATALOG_AGE = 24 * 3600 * 1000;
+/** When this visit's catalog was downloaded: a tab left open asks the server again after a day too (stale copies audit #10, 12 Dec 2026). */
+let catalogAt = 0;
+
 export async function loadCatalog() {
-  if (catalog) return catalog;
+  if (catalog && Date.now() - catalogAt < CATALOG_AGE) return catalog;
   const kept = load("rf.catalog", null);
-  if (kept && Date.now() - kept.at < 24 * 3600 * 1000) return (catalog = kept.lakes);
+  if (kept && Date.now() - kept.at < CATALOG_AGE) {
+    catalogAt = kept.at;
+    return (catalog = kept.lakes);
+  }
   try {
     const countries = await countriesIndex();
     const lists = await Promise.all(countries.map((c) => getJSON(`countries/${c.code}/lakes`)));
     catalog = lists.flat();
-    save("rf.catalog", { at: Date.now(), lakes: catalog, countries });
+    catalogAt = Date.now();
+    save("rf.catalog", { at: catalogAt, lakes: catalog, countries });
     return catalog;
   } catch (error) {
     // Not kept as this visit's catalog, so the next look asks the server again.
     if (kept?.lakes) return kept.lakes;
+    if (catalog) return catalog;
     throw error;
   }
 }
@@ -1176,6 +1186,33 @@ export const adviceOnly = () => `<p class="advice">${icon("user-round-search")}<
 /** Build number and commit of this website, as the app's Settings > About (BuildInfo.swift);
  * scripts/build_web.py stamps the real ones into this line, so keep it exactly as it is. */
 export const BUILD = { build: "1", commit: "dev" };
+
+/**
+ * Whether the website on the server is a newer build than the code running here. A Home Screen
+ * web app left open kept its old JavaScript after a deploy, reading new data with old code until
+ * it was closed (stale copies audit #16, 12 Dec 2026). A build from the source (dev) never counts.
+ */
+export function newerBuild(found, running = BUILD) {
+  return Boolean(found?.commit) && running.commit !== "dev" && found.commit !== running.commit;
+}
+
+/** How often coming back to the page asks the server for its build: at most every 10 minutes. */
+export const BUILD_CHECK_GAP = 10 * 60 * 1000;
+let buildCheckedAt = 0;
+
+/**
+ * On coming back: the server's build (version.json), at most every 10 minutes; true when it is
+ * newer than this page's, so the page loads again. `fetchJSON` for the tests.
+ */
+export async function serverHasNewerBuild(now = Date.now(), fetchJSON = async () => (await fetch(new URL("version.json", import.meta.url), { cache: "no-cache" })).json()) {
+  if (now - buildCheckedAt < BUILD_CHECK_GAP) return false;
+  buildCheckedAt = now;
+  try {
+    return newerBuild(await fetchJSON());
+  } catch {
+    return false;
+  }
+}
 
 export function footerLinks() {
   return `<footer class="links">

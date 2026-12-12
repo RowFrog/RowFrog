@@ -16,7 +16,7 @@ import {
   precipitationText, lightTitle, reasonLabel, warningInfoOnly, warningSlippery, lakeTitle, hourExplanation, noteText, reasonExplanation, coldWaterText,
   coldWaterBadge, setTitle, dot, skySymbol, CONDITION_ICONS, conditionIcon, conditionGraphic, card as cardHtml, sunPath, openSheet, openMenu,
   loadLeaflet, adviceOnly, footerLinks, unitSymbol, inUnit, pressureNumber, usesAMPM, hourOnly,
-  applyAppearance, unitId, setUnit, TIME_FORMATS, DATE_FORMATS, dateText, dataSaving, clubNameHtml, refreshSavedClubs, refreshFailure, markIcon, closeX, keptForecast } from "./shared.js";
+  applyAppearance, unitId, setUnit, TIME_FORMATS, DATE_FORMATS, dateText, dataSaving, clubNameHtml, refreshSavedClubs, refreshFailure, markIcon, closeX, keptForecast, serverHasNewerBuild } from "./shared.js";
 import {
   isStale, shownLight, nowHour, nextHours, UNITS, compass, searchClubs, town, localDay, SKY_TITLES, skyIcon, REASONS,
   lightFor, reasonCondition, feelsLikeNote, pressureChange, pressureTrend, estimatedWater, iceOff, ICE_TITLES, iceValue, sunState,
@@ -3437,8 +3437,14 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("rf-boat-picked", () => route(false));
 // Back on the page after a while: show fresh numbers.
+// A newer website on the server (a deploy while the Home Screen app stayed open): load it, unless
+// something is open that a reload would lose (a sheet, a full-screen map, the list being edited).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshOnReturn();
+  if (document.visibilityState !== "visible") return;
+  refreshOnReturn();
+  serverHasNewerBuild().then((newer) => {
+    if (newer && document.visibilityState === "visible" && !editing && !document.querySelector("dialog[open], .wm-full")) location.reload();
+  });
 });
 
 applyAppearance();
