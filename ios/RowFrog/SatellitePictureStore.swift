@@ -47,6 +47,9 @@ struct SatellitePicture: Decodable, Hashable {
         let image: String
         /// A short mark of ice.png's content (always that name), as Shot.v.
         var v: String?
+        /// "Ice: Copernicus Land Monitoring Service (Lake Ice Extent) · Contains modified Copernicus
+        /// Service information 2026", shown after the picture's credit while the map is on (decision 0109).
+        var attribution: String?
 
         /// The day for the map's address, with its content mark where there is one.
         var addressDay: String { v.map { "\(date)-\($0)" } ?? date }

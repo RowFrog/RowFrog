@@ -5,7 +5,7 @@
 // (api.rowfrog.com/v1). No account and no cookies: the chosen clubs, units,
 // boat, language and the accepted safety notice stay in this browser.
 
-import { t, num, locale, setLanguage, savedLanguage, resolve, lang, intl } from "./i18n.js";
+import { t, num, locale, setLanguage, savedLanguage, resolve, lang, intl, credit } from "./i18n.js";
 import { icon, filledIcon, skyArt } from "./icons.js";
 import { baseMap } from "./basemap.js";
 import { followTextSize } from "./textsize.js";
@@ -2616,7 +2616,7 @@ function credits(forecast, club) {
       swissrowing: t("Club data: Swiss Rowing (swissrowing.ch). Launch point geocoded with © OpenStreetMap contributors, ODbL"),
     }[club.source] ?? t("Launch point from © OpenStreetMap contributors, ODbL");
   }
-  return `<div class="credits">${(forecast.attribution ?? []).map((a) => `<p>${h(t(a))}</p>`).join("")}${clubData ? `<p>${h(clubData)}</p>` : ""}</div>`;
+  return `<div class="credits">${(forecast.attribution ?? []).map((a) => `<p>${h(credit(a))}</p>`).join("")}${clubData ? `<p>${h(clubData)}</p>` : ""}</div>`;
 }
 
 // ---- Settings ----------------------------------------------------------------------

@@ -66,6 +66,20 @@ export function t(english, ...args) {
   return text.replace(/%@|%%/g, (m) => (m === "%%" ? "%" : String(args[i++] ?? "")));
 }
 
+/**
+ * A credit line from the API in the page's language, as the app's trCredit: each " · " part on its own,
+ * and the Commission's Copernicus notices with their years in BKG's German wording of the legal notice
+ * ("Enthält veränderte Copernicus Sentinel-Daten 2026"; decision 0109).
+ */
+export function credit(text) {
+  const sentinel = "Contains modified Copernicus Sentinel data ", service = "Contains modified Copernicus Service information ";
+  return String(text ?? "").split(" · ").map((part) => {
+    if (part.startsWith(sentinel)) return t("Contains modified Copernicus Sentinel data %@", part.slice(sentinel.length));
+    if (part.startsWith(service)) return t("Contains modified Copernicus Service information %@", part.slice(service.length));
+    return part ? t(part) : part;
+  }).join(" · ");
+}
+
 /** As t, for a short English word whose German differs by place: German comes from `key` (the app's tr(_:key:)). */
 export function tk(english, key) {
   return language === "de" ? german[key] ?? english : english;

@@ -2,7 +2,7 @@
 // with the hours, the layers, a tapped spot and route planning (LakeMapScreen).
 
 import { baseMap, siteConfig, darkMode, darkStreetUrl, OSM } from "./basemap.js";
-import { t, lang, intl } from "./i18n.js";
+import { t, lang, intl, credit as creditText } from "./i18n.js";
 import { icon } from "./icons.js";
 import {
   store, getJSON, h, time, dayTime, duration, wind, windRange, windPair, waves, distance, temperature, lightTitle, reasonLabel, coldWaterText,
@@ -1929,5 +1929,5 @@ function aboutSheet() {
     <p>${h(t("Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares. Cold water draws the shore blue and adds the life-jacket badge to the panel."))}</p>
     <p>${h(t("Waves are an estimate: there are no wave measurements on these lakes, and shelter from steep shores or currents is not taken into account."))}</p>
     <h3>${h(t("Data"))}</h3>
-    ${(page.view.attribution ?? []).map((a) => `<p class="sub small">${h(t(a))}</p>`).join("")}`;
+    ${(page.view.attribution ?? []).map((a) => `<p class="sub small">${h(creditText(a))}</p>`).join("")}`;
 }
