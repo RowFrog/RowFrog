@@ -146,8 +146,13 @@ SHARP_RETRY = timedelta(hours=3)
 
 # Each club's DWD warn cell (its municipality) is looked up once and again
 # after this many days; then a few queries read the local warnings of every
-# club, instead of one query per club and run.
+# club, instead of one query per club and run. The cell is kept with the launch
+# point it was looked up for: a club whose launch point moves is looked up again
+# in the next run, so it never gets another town's warnings (stale copies audit #9).
 WARN_CELL_DAYS = 90
+# Cells kept before the launch point was stored (Dec 2026) are looked up again a
+# few per run, so the first run after the change isn't slowed by every club at once.
+WARN_CELL_RENEW_OLD = 64
 # Cell lookups at the same time (only the first run looks up every club).
 WARN_CELL_LOOKUPS = 8
 
@@ -348,7 +353,8 @@ class State:
         self.water_logged: dict[str, str] = {}
         # Landsat scene ids read by the satellite water look, with the day each was taken.
         self.landsat_read: dict[str, str] = {}
-        self.warn_cells: dict[str, tuple[datetime, int | None]] = {}  # club -> looked up, DWD warn cell (None outside Germany)
+        # club -> (looked up, DWD warn cell or None, launch point "lat,lon" it was looked up for)
+        self.warn_cells: dict[str, tuple] = {}
         # The ICON-D2 run the weather maps were last made from.
         self.maps_run: datetime | None = None
         # When each ICON-D2 run started, came to Open-Meteo and was first seen by a run.
@@ -680,6 +686,11 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
             api.prepared.weather[club.id] = state.clubs[club.id][1]
 
 
+def warn_point(club: locations.Club) -> str:
+    """The launch point a warn cell was looked up for, to about 10 m."""
+    return f"{club.launch_point.lat:.4f},{club.launch_point.lon:.4f}"
+
+
 def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> None:
     """Reads the local DWD warnings of all `clubs` in a few queries and hands them to the API.
 
@@ -690,11 +701,23 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
     # DWD's warn cells cover Germany only; the API skips local warnings elsewhere.
     clubs = [c for c in clubs if c.country == "de"]
 
+    def due(club: locations.Club) -> str | None:
+        kept = state.warn_cells.get(club.id)
+        if kept is None:
+            return "new"
+        if now - kept[0] > timedelta(days=WARN_CELL_DAYS):
+            return "old"
+        if len(kept) < 3:
+            return "unplaced"
+        return None if kept[2] == warn_point(club) else "moved"
+
     async def load() -> tuple[int, dict[int, list] | None]:
-        due_ = [
-            c for c in clubs
-            if c.id not in state.warn_cells or now - state.warn_cells[c.id][0] > timedelta(days=WARN_CELL_DAYS)
-        ]
+        why = {c.id: due(c) for c in clubs}
+        unplaced = [c for c in clubs if why[c.id] == "unplaced"][:WARN_CELL_RENEW_OLD]
+        due_ = [c for c in clubs if why[c.id] in ("new", "old", "moved")] + unplaced
+        moved = sum(why[c.id] == "moved" for c in clubs)
+        if moved:
+            print(f"  warn cells: {moved} clubs moved their launch point, looked up again")
         gate = asyncio.Semaphore(WARN_CELL_LOOKUPS)
         async with httpx.AsyncClient() as client:
 
@@ -703,8 +726,10 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
                     try:
                         cell = await dwd_warnings.fetch_warn_cell(client, club.launch_point.lon, club.launch_point.lat)
                     except (httpx.HTTPError, ValueError, KeyError):
+                        if why[club.id] == "moved":  # the kept cell is another town's: the club asks DWD itself
+                            state.warn_cells.pop(club.id, None)
                         return
-                    state.warn_cells[club.id] = (now, cell)
+                    state.warn_cells[club.id] = (now, cell, warn_point(club))
 
             await asyncio.gather(*(look_up(c) for c in due_))
             cells = {state.warn_cells[c.id][1] for c in clubs if c.id in state.warn_cells} - {None}
