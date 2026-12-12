@@ -361,7 +361,7 @@ the club's forecast was last updated ("Model run 06 UTC · updated 10:01",
 `docs/decisions/0039`); the club list and the widgets show the same update
 time, and when the run was ready and when the phone loaded it are in "How
 often data is updated". The website shows the same header and sheet, and loads the club page again when you come back to
-its tab after more than 10 minutes (it has no Refresh button).
+its tab after more than 10 minutes (it has no Refresh button); an open lake map draws the newer lake view in place, keeping its time, layer, route and position, as the app does.
 
 **Data use.** Forecasts that have not changed are not downloaded again, and
 the club list is kept on the phone for a day. Each club's last forecast is kept
