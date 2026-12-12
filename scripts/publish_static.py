@@ -836,7 +836,6 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
     for line in lines:
         print(f"  dwd ladder {line}")
     print(f"  dwd ladder: {out.describe}; {len(points)} points, hours per model {out.coverage}, {out.seconds:.0f} s")
-    timing.value("dwd_ladder_s", out.seconds)
     return out
 
 

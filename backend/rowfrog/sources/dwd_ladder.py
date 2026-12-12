@@ -75,8 +75,8 @@ def steps(model: Model) -> list[int]:
 
 
 def mode() -> str:
-    """off, shadow (build and compare only; the default during the trial) or on (later phase)."""
-    return os.environ.get("RW_DWD_LADDER", "shadow")
+    """on (the default since 7 Dec 2026: club weather from the ladder), shadow (build and compare only) or off."""
+    return os.environ.get("RW_DWD_LADDER", "on")
 
 
 class Store(Protocol):
