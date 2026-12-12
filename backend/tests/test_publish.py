@@ -1177,9 +1177,9 @@ def test_club_inputs_side_by_side_give_the_same_forecasts(monkeypatch):
             api.prepared.weather.pop(club.id, None)
 
 
-def test_shared_loaders_ask_once_and_gkd_gets_one_request_at_a_time():
+def test_shared_loaders_ask_once_and_gkd_gets_at_most_two_requests_at_a_time():
     # Clubs loading side by side share stations: a shared loader runs one call per key at a time,
-    # so the second club finds the first one's answer; GKD never sees two requests at once.
+    # so the second club finds the first one's answer; GKD never sees more than gkd.AT_ONCE (2, decision 0111).
     import httpx
 
     from rowfrog import api
@@ -1219,7 +1219,7 @@ def test_shared_loaders_ask_once_and_gkd_gets_one_request_at_a_time():
             await asyncio.gather(*(gkd._page(client, str(n)) for n in range(4)))
 
     asyncio.run(pages())
-    assert gkd_most == 1
+    assert gkd_most == gkd.AT_ONCE == 2
 
 
 def test_the_radar_loads_beside_the_weather(monkeypatch):

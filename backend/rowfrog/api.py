@@ -76,6 +76,14 @@ SAMPLE_LAKE_WIND = os.environ.get("RW_SAMPLE_LAKE_WIND", "")
 # Lake ids that get a made-up Landsat reading from five days ago, for screenshots
 # of the satellite water estimate (the publishing job loads the real ones).
 SAMPLE_SATELLITE_WATER = {l for l in os.environ.get("RW_SAMPLE_SATELLITE_WATER", "").split(",") if l}
+# The Commission's legal notice for changed Copernicus Service information (Copernicus Land
+# Monitoring Service products): 'Contains modified Copernicus Service information [Year]'
+# (https://ewds.climate.copernicus.eu/licences/ec-sentinel; decision 0109). The apps show
+# a credit's " · " parts one by one, the notice in German as BKG's translation words it.
+SERVICE_NOTICE = "Contains modified Copernicus Service information {year}"
+# Added to the credits when the ice tile used the Copernicus Lake Ice Extent map, and on the
+# satellite card's ice map.
+ICE_CREDIT = "Ice: Copernicus Land Monitoring Service (Lake Ice Extent)"
 # Added to the credits when the forecast carries a satellite water estimate.
 SATELLITE_WATER_CREDIT = {
     "copernicus-lswt": "Water temperature estimate: Copernicus Land Monitoring Service (Lake Surface Water Temperature)",
@@ -832,6 +840,20 @@ def _water_estimate_json(e: water_estimate.WaterEstimate | None) -> dict | None:
     }
 
 
+def ice_credit(year: int) -> str:
+    """The credit for the Copernicus Lake Ice Extent map, with the notice for its year."""
+    return f"{ICE_CREDIT} · {SERVICE_NOTICE.format(year=year)}"
+
+
+def _water_estimate_credit(estimate) -> str:
+    """The satellite water estimate's credit; Copernicus' (LSWT, carried forward with the air
+    temperatures, so changed) with the notice for its reading's year."""
+    credit = SATELLITE_WATER_CREDIT[estimate.reading.source]
+    if estimate.reading.source == "copernicus-lswt":
+        return f"{credit} · {SERVICE_NOTICE.format(year=estimate.reading.day.year)}"
+    return credit
+
+
 def _ice_json(e: ice.IceEstimate | None) -> dict:
     if e is None:
         return {"status": "unavailable", "light": None, "days": []}
@@ -1245,7 +1267,8 @@ def build_club_forecast(
         "attribution": (ATTRIBUTION if picked is None else [picked.credit, *ATTRIBUTION[1:]])
         + ([STATION_CREDIT[station.network]] if water is not None and station.network in STATION_CREDIT else [])
         + ([WARNING_CREDIT[club.country]] if club.country in WARNING_CREDIT else [])
-        + ([] if estimate is None else [SATELLITE_WATER_CREDIT[estimate.reading.source]])
+        + ([] if estimate is None else [_water_estimate_credit(estimate)])
+        + ([] if ice_estimate is None or ice_estimate.satellite is None else [ice_credit(ice_estimate.satellite.day.year)])
         + (["River level: WSV PEGELONLINE, DL-DE Zero 2.0"] if river_now is not None else [])
         + (["Lake level: " + lake_level.ATTRIBUTION] if level_now is not None else []),
         "forecastSource": weather_models.source_json(chain, len(hours))

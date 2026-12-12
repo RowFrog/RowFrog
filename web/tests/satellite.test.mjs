@@ -78,3 +78,11 @@ test("a card opens on the clearest picture when the latest is covered over the c
   assert.equal(open({ latest: shot("2026-11-08", 1), clearest: shot("2026-11-08", 1) }), "latest");
   assert.equal(open({ latest: shot("2026-11-08", 1) }), "latest");
 });
+
+test("credits keep the Copernicus notices' years and read part by part (decision 0109)", async () => {
+  const { credit } = await import("../public/app/i18n.js");
+  assert.equal(credit("Contains modified Copernicus Sentinel data 2026"), "Contains modified Copernicus Sentinel data 2026");
+  assert.equal(credit("Ice: Copernicus Land Monitoring Service (Lake Ice Extent) · Contains modified Copernicus Service information 2025, 2026"),
+    "Ice: Copernicus Land Monitoring Service (Lake Ice Extent) · Contains modified Copernicus Service information 2025, 2026");
+  assert.equal(credit(undefined), "");
+});

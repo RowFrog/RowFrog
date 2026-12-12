@@ -237,8 +237,8 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
     api.reset_water_counts()
 
 
-def test_gkd_pages_go_one_at_a_time_unless_gkd_at_once_says_more(monkeypatch):
-    # Owner 29 Nov 2026: one GKD request at a time; GKD_AT_ONCE=2 is the Pi trial of 6 Dec 2026.
+def test_gkd_pages_go_two_at_a_time_unless_gkd_at_once_says_otherwise(monkeypatch):
+    # Two at a time since the Pi trial of 6-12 Dec 2026 (decision 0111); GKD_AT_ONCE overrides it.
     import asyncio
 
     busy, most = [0], [0]
@@ -255,7 +255,7 @@ def test_gkd_pages_go_one_at_a_time_unless_gkd_at_once_says_more(monkeypatch):
     async def four_at_once():
         await asyncio.gather(*(gkd._page(None, str(n)) for n in range(4)))
 
-    for setting, expected in ((None, 1), ("2", 2), ("0", 1), ("x", 1)):
+    for setting, expected in ((None, 2), ("1", 1), ("3", 3), ("0", 1), ("x", 2)):
         if setting is None:
             monkeypatch.delenv("GKD_AT_ONCE", raising=False)
         else:

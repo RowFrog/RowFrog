@@ -261,8 +261,11 @@ struct SatelliteCaption: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if let attribution = picture.attribution {
-                Text(attribution)
+            // While the ice map is on, its credit follows the picture's, as on the website.
+            let iceCredit = layers.on.contains(.ice) ? picture.ice?.attribution : nil
+            let credit = [picture.attribution, iceCredit].compactMap { $0 }.joined(separator: " · ")
+            if !credit.isEmpty {
+                Text(trCredit(credit))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
