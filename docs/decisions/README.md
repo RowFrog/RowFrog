@@ -126,3 +126,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 103 | 2026-12-09 | [One lake green everywhere](0103-one-lake-green-everywhere.md) |
 | 104 | 2026-12-09 | [Lake view inputs load side by side](0104-lake-inputs-side-by-side.md) |
 | 105 | 2026-12-10 | [Satellite pictures side by side (trial setting)](0105-pictures-side-by-side-trial.md) |
+| 106 | 2026-12-12 | [Fog visibility: blend of ECMWF IFS and humidity](0106-fog-visibility-blend.md) |

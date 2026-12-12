@@ -74,7 +74,7 @@ from fastapi.encoders import jsonable_encoder
 
 from rowfrog import api, call_log, file_names, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
-from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
+from rowfrog.sources import dwd_radar, dwd_warnings, fog_blend, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
 try:  # the usage counter (PR #15) may not be part of this checkout yet
     from rowfrog import usage
@@ -380,6 +380,8 @@ class State:
                 self.maps_run = saved.get("maps_run")
                 self.model_runs = saved.get("model_runs", [])
                 self.club_runs = saved.get("club_runs", {})
+                fog_blend.CACHE.clear()
+                fog_blend.CACHE.update(saved.get("ifs_vis", {}))
                 self.club_inputs = saved.get("club_inputs", {})
                 self.file_prints = saved.get("file_prints", {})
                 self.lake_areas = saved.get("lake_areas", (None, []))
@@ -427,6 +429,7 @@ class State:
             "outlooks": self.outlooks,
             "models": self.models,
             "club_runs": self.club_runs,
+            "ifs_vis": fog_blend.CACHE,  # per point, ECMWF IFS visibility and when it was asked (decision 0106)
         }
         rest = {
             "format": STATE_FORMAT,
@@ -526,21 +529,21 @@ def _rain_to_hour_start(value):
 
 
 def _without_visibility(hourly: list[str]) -> list[str]:
-    """icon_seamless has had no visibility of its own since 30 Nov 2026; it comes from DWD (dwd_visibility)."""
+    """icon_seamless has had no visibility of its own since 30 Nov 2026; it is blended in (fog_blend)."""
     return [v for v in hourly if v != "visibility"]
 
 
-def _dwd_visibility(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
-    try:
-        from rowfrog.sources import dwd_visibility  # needs numpy and eccodes, like the maps
-    except ImportError as e:
-        print(f"  visibility from DWD: not installed ({e})")
-        return forecasts
-    return dwd_visibility.fill(points, forecasts, dwd_visibility.get(datetime.now(timezone.utc), FETCH_HOURS))
+def _fog(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
+    """Visibility for the hours: blend of ECMWF IFS and the forecast's own humidity (fog_blend, decision 0106)."""
+    return asyncio.run(_fog_async(points, forecasts))
+
+
+async def _fog_async(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
+    return fog_blend.fill(forecasts, await fog_blend.ifs_for(points))
 
 
 async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tuple[list[list | None], list[str]]:
-    """Forecasts for `points` in batches of BATCH, visibility from DWD; None where a batch failed."""
+    """Forecasts for `points` in batches of BATCH, visibility blended (fog_blend); None where a batch failed."""
     out: list[list | None] = []
     problems = []
     hourly = _without_visibility(hourly)
@@ -557,7 +560,7 @@ async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tupl
                     detail = e.response.text[:200] if isinstance(e, httpx.HTTPStatusError) else ""
                     problems.append(f"batch {start // BATCH + 1} attempt {attempt + 1}: {e!r} {detail}")
             out += forecasts if forecasts else [None] * len(batch)
-    return _dwd_visibility(points, out), problems
+    return await _fog_async(points, out), problems
 
 
 def count_sleet(clubs: list[locations.Club], hours: int) -> None:
@@ -594,6 +597,12 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
             hours = LADDER.full((c.launch_point.lat, c.launch_point.lon), FETCH_HOURS)
             if hours is not None:
                 from_ladder[c.id] = hours
+        if from_ladder:
+            ids = list(from_ladder)
+            spots = [next((c.launch_point.lat, c.launch_point.lon) for c in clubs if c.id == i) for i in ids]
+            with call_log.part(True):
+                foggy = _fog(spots, [from_ladder[i] for i in ids])
+            from_ladder = dict(zip(ids, foggy))
         for c in clubs:
             if c.id in from_ladder:
                 state.clubs[c.id] = (now, from_ladder[c.id])
@@ -746,6 +755,7 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                     print(f"  outlook UV {club.id}: {e!r}")
                     uv = {}
                 hours = [dataclasses.replace(h, uv_index=uv.get(h.time)) for h in hours]
+                hours = (await _fog_async([point], [hours]))[0]
                 state.outlooks[club.id] = (now, before + hours)
 
     async def load(stale: list[locations.Club]) -> None:
@@ -761,7 +771,7 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                 except (httpx.HTTPError, ValueError, KeyError) as e:
                     print(f"  outlook {club.id}: {e!r}")
                     continue
-                state.outlooks[club.id] = (now, _dwd_visibility([point], [hours])[0])
+                state.outlooks[club.id] = (now, (await _fog_async([point], [hours]))[0])
 
     stale = [c for c in clubs if c.id in used and due(state.outlooks.get(c.id, (None,))[0], now, OUTLOOK_HOURS)]
     ladder = [
