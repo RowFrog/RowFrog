@@ -32,7 +32,7 @@ export const RESETS = {
 };
 
 // Open-Meteo categories by what they load: clubs, lakes, or neither.
-export const CLUB_CATEGORIES = ["club-48h", "outlook", "uv", "sleet", "daily-mean", "other-models"];
+export const CLUB_CATEGORIES = ["club-48h", "outlook", "uv", "fog-ifs", "sleet", "daily-mean", "other-models"];
 export const LAKE_CATEGORIES = ["lake-views"];
 
 // --- Pure helpers (also run in the page) --------------------------------------------------

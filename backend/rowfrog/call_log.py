@@ -146,6 +146,8 @@ def open_meteo_category(host: str, path: str, params: dict[str, str]) -> str:
     hourly = [v for v in (params.get("hourly") or "").split(",") if v]
     if hourly == ["uv_index"]:
         return "uv"
+    if hourly == ["visibility"] and params.get("models") == "ecmwf_ifs":
+        return "fog-ifs"  # fog_blend: ECMWF IFS visibility per point, kept 6 hours (decision 0106)
     if "past_hours" in params or int(params.get("forecast_hours") or 0) >= 7 * 24:
         return "outlook"
     if (params.get("models") or "icon_seamless") != "icon_seamless":
