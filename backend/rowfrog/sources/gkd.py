@@ -72,15 +72,18 @@ def latest(page: str, now: datetime, max_age: timedelta = MAX_AGE) -> WaterTempe
     return readings[0]
 
 
-# GKD's firewall turns requests away now and then (about 4 % of the Pi's runs, 23-29 Nov 2026),
-# so even when several clubs load side by side, GKD gets one request at a time (owner 29 Nov 2026).
-# GKD_AT_ONCE=2 lets two go at once, for a trial on the Pi (owner 6 Dec 2026): compare the
-# firewall rejects and the club inputs' wait with the days before.
+# GKD's firewall turns requests away now and then, so even when several clubs load side by side,
+# GKD gets at most AT_ONCE requests at a time. Two since the Pi trial of 6-12 Dec 2026 (decision
+# 0111): failed requests 14 % at one at a time, 11 % at two, with slightly more readings.
+# GKD_AT_ONCE=<n> overrides it (1 = one at a time, as before).
+AT_ONCE = 2
+
+
 def at_once() -> int:
     try:
-        return max(1, int(os.environ.get("GKD_AT_ONCE", "1")))
+        return max(1, int(os.environ.get("GKD_AT_ONCE", AT_ONCE)))
     except ValueError:
-        return 1
+        return AT_ONCE
 
 
 _gates: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()

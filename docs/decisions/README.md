@@ -131,3 +131,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 108 | 2026-12-12 | [Coming back to the app redraws only what changed](0108-coming-back-redraws-only-what-changed.md) |
 | 109 | 2026-12-12 | [The Copernicus notices: in the page's language, and on the Land Monitoring credits too](0109-copernicus-notice-in-the-page-language.md) |
 | 110 | 2026-12-12 | [Measuring code that has answered its question comes out](0110-measuring-code-cleanup.md) |
+| 111 | 2026-12-12 | [GKD: two pages at a time](0111-gkd-two-at-a-time.md) |
