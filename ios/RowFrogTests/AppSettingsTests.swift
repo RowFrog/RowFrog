@@ -338,6 +338,21 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(DistanceUnit.nauticalMiles.convert(1852), 1, accuracy: 0.001)
     }
 
+    /// Stale copies audit #11 (12 Dec 2026): the phone's time format is made once, and again
+    /// when the region, the 12/24-hour setting or the time zone changed.
+    func testDeviceTimeFormatFollowsRegionAndTimeZone() {
+        let date = ISO8601DateFormatter().date(from: "2026-10-19T13:05:00Z")!
+        let utc = TimeZone(identifier: "UTC")!
+        let german = Locale(identifier: "de_DE")
+        let first = TimeFormat.deviceFormatter(locale: german, timeZone: utc)
+        XCTAssertEqual(first.string(from: date), "13:05")
+        XCTAssertTrue(first === TimeFormat.deviceFormatter(locale: german, timeZone: utc), "made once")
+        let american = TimeFormat.deviceFormatter(locale: Locale(identifier: "en_US"), timeZone: utc).string(from: date)
+        XCTAssertNotNil(american.range(of: #"^1:05\sPM$"#, options: .regularExpression), american)
+        let berlin = TimeFormat.deviceFormatter(locale: german, timeZone: TimeZone(identifier: "Europe/Berlin")!)
+        XCTAssertEqual(berlin.string(from: date), "15:05")
+    }
+
     func testTimeAndDateFormats() {
         let date = ISO8601DateFormatter().date(from: "2026-10-19T13:05:00Z")!
         XCTAssertNotNil(TimeFormat.hours24.string(from: date).range(of: #"^\d\d:05$"#, options: .regularExpression))
