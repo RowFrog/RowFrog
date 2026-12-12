@@ -259,13 +259,14 @@ struct StartTimesSteps: ViewModifier {
     let clubID: String
 
     func body(content: Content) -> some View {
-        let page = StartTimes.PageState(forecasts.state(clubID))
-        return content
+        content
             .onAppear {
                 // onAppear runs while the first frame is being built; the next turn of the main
                 // loop comes after it is handed to the screen.
                 DispatchQueue.main.async { MainActor.assumeIsolated { StartTimes.reach(.firstFrame) } }
             }
-            .onChange(of: page, initial: true) { _, page in StartTimes.pageChanged(page) }
+            .onChange(of: StartTimes.PageState(forecasts.state(clubID)), initial: true) { _, page in
+                StartTimes.pageChanged(page)
+            }
     }
 }
