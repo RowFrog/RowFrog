@@ -130,8 +130,18 @@ After the ideas of Robert C. Martin's *Clean Architecture*, in our words.
 - **Boundaries are data.** Between programs, a file with a JSON Schema and a
   sample is the contract (`testdata/schema/`). Neither side reads the other's
   code.
-- **Folders say what the system does.** Group code by feature (club page,
-  lake view, routes, settings, widgets) with a small shared core.
+- **Folders or repositories say what the system does.** Group code by
+  feature (club page, lake view, routes, settings, widgets) with a small shared
+  core.
+- **Programs are thin.** A program (the forecast run, a job, a script) is a
+  thin entry point that calls use-case modules. One program never imports
+  another program; shared parts go into a common module. Shell wrappers and
+  workflow files only start a program and hold no rules.
+- **Shared code points one way.** The backend package (`backend/rowfrog/`)
+  never imports the scripts or programs that use it.
+- **In proportion.** A script under about 300 lines may keep fetching,
+  working out and writing in one file, as separate functions. The layers are
+  for code that grows, not a reason to split small scripts.
 - **Details decided late.** Hosting, storage and providers sit behind the
   gateways; moving hosts or weather sources should not touch the rules.
 
