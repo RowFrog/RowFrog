@@ -16,6 +16,10 @@
 
 After one to two weeks of runs, the owner sees the results (runs with "ok" vs "DIFF", seconds per run). Only then: a file that doesn't fit is not uploaded, and the last good one stays online, as with kept forecasts.
 
+## First week (5-12 Dec 2026, owner 12 Dec)
+
+353 of 354 runs said DIFF, all from null where the schema wanted a number: `hours[].nearby.visM` (DWD stopped publishing visibility; humidity can be missing) and, from 12 Dec, `outlook[].precipitationMm` at the outlook's end. These are real data and the app reads them as optional, so the schema now allows null for `hours[].precipitationMm`, `hours[].visibilityM`, `hours[].nearby.visM` and `outlook[].precipitationMm` (frozen.json `widened`: widening only, no /v2). To still catch a bug that empties them, every field marked `x-count-null` is counted per run in the run info (`schema_nulls`: null and all values per field). All-club runs hit the 10 s limit and skipped about 370 files, so the limit is 30 s (#936). One more report-only week, then keep-last-good is decided.
+
 ## Why
 
 The file contract (`testdata/schema/files/README.md`) says the side that writes a file checks what it writes. The forecast files are written by this app's code running on the Pi, so the check belongs here, tested in CI, and reaches the Pi through follow. The result sits next to `model_run` in the run info instead of only in a Pi log.

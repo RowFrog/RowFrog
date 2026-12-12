@@ -156,8 +156,7 @@ The club in Apple Maps
 
 # iPhone only: battery, Low Power and Low Data Mode, rotation, iPhone Settings, diagnosis log
 Dark uses less battery on most iPhones since the X.
-Draw as in Low Power Mode
-Draw as in Low Power Mode: solid tiles, bar buttons and clock strip instead of blur and glass, also with Low Power Mode off; a test for the closings on return. If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it.
+If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it.
 In the iPhone's Settings for Row Frog
 Low Data Mode is on: the app is saving data now.
 Off: the app stays upright.

@@ -56,8 +56,7 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
         note(text)
     }
 
-    /// UIKit's steps, plus how long the app was away on the way back and what
-    /// was on screen on the way out (for the watchdog kills on return).
+    /// UIKit's steps, plus how long the app was away on the way back.
     @MainActor private func handle(_ name: Notification.Name, _ text: String) {
         switch name {
         case UIApplication.willEnterForegroundNotification:
@@ -67,7 +66,6 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
             leftAt = .now
             StartTimes.leaving()
             Self.step(text)
-            Self.note("on leaving: " + Self.screenContext())
         case UIApplication.didBecomeActiveNotification:
             Self.step(text)
             StartTimes.reach(.active)
@@ -76,7 +74,7 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
         }
     }
 
-    // MARK: Context for the watchdog kills
+    // MARK: Launch context
 
     /// Who started this run. Xcode's Run attaches its debugger and loads its
     /// checkers (Main Thread Checker, view debugger); a Home-screen start has neither.
@@ -101,46 +99,6 @@ final class DiagnosisLog: NSObject, MXMetricManagerSubscriber {
         var bytes = [CChar](repeating: 0, count: size)
         guard sysctlbyname("hw.machine", &bytes, &size, nil, 0) == 0 else { return "?" }
         return bytes.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-    }
-
-    /// Window size and orientation, light or dark, Low Power Mode, heat,
-    /// debugger, and how many live blur and glass layers were on screen
-    /// (iOS redraws those outside the app when it comes back).
-    @MainActor private static func screenContext() -> String {
-        var parts: [String] = []
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            let geometry = scene.effectiveGeometry
-            let size = scene.windows.first?.bounds.size ?? .zero
-            let style = scene.traitCollection.userInterfaceStyle == .dark ? "dark" : "light"
-            parts.append("window \(Int(size.width))x\(Int(size.height)) \(orientationName(geometry.interfaceOrientation)) \(style)")
-            var counts = LayerCounts()
-            for window in scene.windows where !window.isHidden { counts.walk(window.layer) }
-            parts.append("\(counts.all) layers, \(counts.backdrop) blur, \(counts.glass) glass\(counts.capped ? " (count stopped)" : "")")
-            parts.append("layer kinds: " + counts.kinds)
-        }
-        parts.append("Low Power Mode \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off")")
-        parts.append("drawn solid \(PowerState.shared.lowPower ? "yes" : "no")")
-        parts.append("heat \(thermalName(ProcessInfo.processInfo.thermalState))")
-        parts.append("debugger \(debuggerAttached ? "attached" : "none")")
-        return parts.joined(separator: ", ")
-    }
-
-    private static func orientationName(_ orientation: UIInterfaceOrientation) -> String {
-        switch orientation {
-        case .portrait, .portraitUpsideDown: "portrait"
-        case .landscapeLeft, .landscapeRight: "landscape"
-        default: "orientation unknown"
-        }
-    }
-
-    private static func thermalName(_ state: ProcessInfo.ThermalState) -> String {
-        switch state {
-        case .nominal: "normal"
-        case .fair: "fair"
-        case .serious: "serious"
-        case .critical: "critical"
-        @unknown default: "unknown"
-        }
     }
 
     private static func duration(since date: Date) -> String {
@@ -242,39 +200,5 @@ struct DiagnosisSteps: ViewModifier {
             .onChange(of: page) { _, page in DiagnosisLog.note("page \(page)") }
             .onChange(of: list) { _, open in DiagnosisLog.note(open ? "club list opened" : "club list closed") }
             .onChange(of: settings) { _, open in DiagnosisLog.note(open ? "settings opened" : "settings closed") }
-    }
-}
-
-/// Counts the layers under a window: live blurs (backdrop layers) and Liquid
-/// Glass pieces, by their class names. Stops after 20 000 layers so leaving the app
-/// stays quick.
-private struct LayerCounts {
-    var all = 0
-    var backdrop = 0
-    var glass = 0
-    var capped = false
-    /// How many layers of each class other than plain CALayer, to find the
-    /// class names Liquid Glass uses.
-    var byClass: [String: Int] = [:]
-
-    /// The 12 most common special layer classes, e.g. "CABackdropLayer 7".
-    var kinds: String {
-        byClass.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-            .prefix(12).map { "\($0.key) \($0.value)" }.joined(separator: ", ")
-    }
-
-    mutating func walk(_ layer: CALayer) {
-        guard all < 20_000 else {
-            capped = true
-            return
-        }
-        all += 1
-        let name = String(describing: type(of: layer))
-        if name != "CALayer" { byClass[name, default: 0] += 1 }
-        if name.contains("Backdrop") { backdrop += 1 }
-        // Liquid Glass draws each piece through one SDF portal layer (checked
-        // 13 Nov: the SDF layers vanish when drawn as in Low Power Mode).
-        if name == "SDFPortalLayer" { glass += 1 }
-        for sublayer in layer.sublayers ?? [] { walk(sublayer) }
     }
 }

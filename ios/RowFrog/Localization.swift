@@ -312,17 +312,16 @@ enum German {
         "Dry": "Trocken",
         "Measured %@": "Gemessen %@",
         "No lake station": "Keine Messstation im See",
-        "No station measures the water of this lake, and no satellite has seen it clearly in the last 30 days.":
-            "Keine Messstelle misst das Wasser dieses Sees, und kein Satellit hat ihn in den letzten 30 Tagen klar gesehen.",
+        "No station measures the water of this lake, and no satellite has seen it clearly in the last 32 days.":
+            "Keine Messstelle misst das Wasser dieses Sees, und kein Satellit hat ihn in den letzten 32 Tagen klar gesehen.",
         "No fog": "Kein Nebel",
         "Next 48 hours": "Nächste 48 Stunden",
         "Show 24 more hours": "24 weitere Stunden zeigen",
         "Show fewer hours": "Weniger Stunden zeigen",
         "Club page columns": "Spalten der Vereinsseite",
         "Share diagnosis log": "Diagnoseprotokoll teilen",
-        "Draw as in Low Power Mode": "Wie im Stromsparmodus zeichnen",
-        "Draw as in Low Power Mode: solid tiles, bar buttons and clock strip instead of blur and glass, also with Low Power Mode off; a test for the closings on return. If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it.":
-            "Wie im Stromsparmodus zeichnen: Kacheln, Leistenknöpfe und Uhrzeitleiste deckend statt unscharf und Glas, auch ohne Stromsparmodus; ein Test für das Schließen beim Zurückkehren. Wenn iOS Row Frog beim Zurückkehren geschlossen hat, teile dieses Protokoll mit den Entwicklern. Es listet die letzten Schritte beim Verlassen und Öffnen der App mit Uhrzeit sowie die Berichte von iOS selbst. Es bleibt auf dem iPhone, bis du es teilst.",
+        "If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it.":
+            "Wenn iOS Row Frog beim Zurückkehren geschlossen hat, teile dieses Protokoll mit den Entwicklern. Es listet die letzten Schritte beim Verlassen und Öffnen der App mit Uhrzeit sowie die Berichte von iOS selbst. Es bleibt auf dem iPhone, bis du es teilst.",
         "Fold the 48 hours": "48 Stunden falten",
         "One line per night": "Eine Zeile pro Nacht",
         "Every night hour": "Jede Nachtstunde",

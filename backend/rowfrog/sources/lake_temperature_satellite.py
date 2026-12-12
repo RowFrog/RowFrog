@@ -63,7 +63,11 @@ LANDSAT_SHORE_PIXELS = 4
 # QA_PIXEL bits: fill, dilated cloud, cloud, cloud shadow; and water.
 LANDSAT_BAD_BITS = 0b11011
 LANDSAT_WATER_BIT = 1 << 7
-LANDSAT_DAYS = 16
+# Days every look searches back: four 8-day Landsat repeats, the same as
+# water_estimate.MAX_AGE_DAYS (owner, 12 Dec 2026). The Planetary Computer adds a Landsat scene 2 to 4 days after it
+# was taken (seen 7-12 Dec 2026); scenes already read are skipped (fetch_landsat's `read`), so the
+# daily look reads only the ones added since.
+LANDSAT_DAYS = 32
 # Seconds one look at Landsat may take, so a slow day does not hold up the publishing job; newest scenes first.
 LANDSAT_SECONDS = 480
 # Skin temperatures outside this range are clouds or errors.
@@ -287,8 +291,18 @@ def read_landsat(client: httpx.Client, scene: dict, shores: dict[str, list[tuple
     return found
 
 
-def fetch_landsat(client: httpx.Client, shores: dict[str, list[tuple[float, float]]], today: date, days: int = LANDSAT_DAYS) -> dict[str, list[Reading]]:
-    """Clear Landsat readings of the last `days` per lake, oldest first."""
+def fetch_landsat(
+    client: httpx.Client,
+    shores: dict[str, list[tuple[float, float]]],
+    today: date,
+    days: int = LANDSAT_DAYS,
+    read: dict[str, str] | None = None,
+) -> dict[str, list[Reading]]:
+    """Clear Landsat readings of the last `days` per lake, oldest first.
+
+    `read` maps the ids of scenes read before to the day they were taken; those are skipped,
+    scenes read now are added, and ids older than the window are dropped.
+    """
     global requests_made
     if not shores:
         return {}
@@ -303,7 +317,7 @@ def fetch_landsat(client: httpx.Client, shores: dict[str, list[tuple[float, floa
         # Only lakes this scene's footprint can hold are read.
         lon0, lat0, lon1, lat1 = scene.get("bbox", [min(xs), min(ys), max(xs), max(ys)])
         here = {k: r for k, r in shores.items() if lon0 <= min(x for x, _ in r) and max(x for x, _ in r) <= lon1 and lat0 <= min(y for _, y in r) and max(y for _, y in r) <= lat1}
-        if not here:
+        if not here or (read is not None and scene.get("id") in read):
             continue
         try:
             requests_made += 2
@@ -315,8 +329,14 @@ def fetch_landsat(client: httpx.Client, shores: dict[str, list[tuple[float, floa
                     when = datetime.fromisoformat(props["datetime"].replace("Z", "+00:00"))
                     clear = reading.pixels if reading else 0
                     landsat_looks.append(LandsatLook(lake_id, when, props.get("platform"), share, clear, reading))
+            if read is not None and scene.get("id"):
+                read[scene["id"]] = str(props.get("datetime", ""))[:10]
         except Exception as e:  # noqa: BLE001 - one bad scene must not stop the rest
             log.warning("Landsat scene %s unreadable: %r", scene.get("id"), e)
+    if read is not None:
+        oldest = (today - timedelta(days=days)).isoformat()
+        for sid in [k for k, day in read.items() if day < oldest]:
+            del read[sid]
     for found in readings.values():
         found.sort(key=lambda r: r.time)
     return readings
@@ -330,12 +350,13 @@ def fetch(
     today: date,
     lswt_cache: dict[str, dict[str, Reading]] | None = None,
     landsat_days: int = LANDSAT_DAYS,
+    landsat_read: dict[str, str] | None = None,
 ) -> dict[str, list[Reading]]:
     """The newest readings per lake (oldest first) from both sources.
 
     `lswt_cache` maps LSWT file names already read to their readings, so each
     ten-day file is downloaded once; new files are added to it. Landsat is
-    searched `landsat_days` back.
+    searched `landsat_days` back, skipping the scenes in `landsat_read` (see fetch_landsat).
     """
     try:
         import rasterio  # noqa: F401
@@ -360,7 +381,7 @@ def fetch(
             except (httpx.HTTPError, KeyError, StopIteration, zipfile.BadZipFile) as e:
                 log.warning("Copernicus lake temperature unavailable: %r", e)
         try:
-            for lake_id, found in fetch_landsat(client, shores, today, landsat_days).items():
+            for lake_id, found in fetch_landsat(client, shores, today, landsat_days, landsat_read).items():
                 readings.setdefault(lake_id, []).extend(found)
         except httpx.HTTPError as e:
             log.warning("Landsat lake temperature unavailable: %r", e)
