@@ -41,6 +41,37 @@ def test_a_bad_file_is_counted_and_the_first_problem_kept():
     assert checker.result() == "DIFF clubs/a/forecast $.clubId: missing"
 
 
+def test_empty_visibility_and_rain_fit_but_are_counted():
+    """Null visibility (no DWD VIS since Dec 2026, humidity missing) and null rain at the outlook's
+    end are real data (owner, 12 Dec 2026); the run info counts them so a bug that empties them shows."""
+    import copy
+    body = copy.deepcopy(SAMPLE)
+    body["hours"][0]["visibilityM"] = None
+    body["hours"][1]["precipitationMm"] = None
+    if body["hours"][2].get("nearby"):
+        body["hours"][2]["nearby"]["visM"] = None
+    body["outlook"][-1]["precipitationMm"] = None
+    checker = file_schema.Checker(file_schema.load())
+    assert checker.check("clubs/mrc-1880/forecast", body) == []
+    hours, outlook = len(body["hours"]), len(body["outlook"])
+    assert checker.nulls["$.hours[].visibilityM"][0] >= 1
+    assert checker.nulls["$.hours[].visibilityM"][1] == hours
+    assert checker.nulls["$.hours[].precipitationMm"][0] >= 1
+    assert checker.nulls["$.outlook[].precipitationMm"][1] == outlook
+    assert checker.nulls["$.outlook[].precipitationMm"][0] >= 1
+    if body["hours"][2].get("nearby"):
+        assert checker.nulls["$.hours[].nearby.visM"][0] >= 1
+    assert checker.result() == "ok"
+
+
+def test_a_text_where_a_number_belongs_is_still_a_problem():
+    import copy
+    body = copy.deepcopy(SAMPLE)
+    body["hours"][0]["precipitationMm"] = "0.2"
+    found = file_schema.Checker(file_schema.load()).check("clubs/mrc-1880/forecast", body)
+    assert found == ["$.hours[0].precipitationMm: str where the schema says number/null"]
+
+
 def test_the_quick_path_for_long_plain_arrays_still_names_the_bad_item():
     schema = {"type": "object", "properties": {"cells": {"type": "array", "items": {"type": "integer"}}}}
     assert file_schema.problems(schema, {"cells": list(range(1000))}) == []
@@ -84,6 +115,9 @@ def test_the_run_still_writes_a_bad_file_and_its_info_says_so(tmp_path, monkeypa
     assert info["schema"].startswith("DIFF clubs/c0/forecast $.")
     assert (info["schema_checked"], info["schema_bad"]) == (6, 5)
     assert info["schema_s"] >= 0
+    # The good file's hours: none of its visibility values is null.
+    vis = info["schema_nulls"]["$.hours[].visibilityM"]
+    assert vis == {"null": sum(h.get("visibilityM") is None for h in SAMPLE["hours"]), "all": len(SAMPLE["hours"])}
     # Only the first problems are printed; the rest are counted.
     assert capsys.readouterr().out.count("  schema: ") == publish.SCHEMA_LINES_MAX
     # An unchanged file is not written again, so not checked again.

@@ -280,6 +280,71 @@ def test_warn_cells_are_looked_up_once_and_warnings_read_in_bulk(monkeypatch):
     api.prepared.local_warnings.clear()
 
 
+def test_a_club_whose_launch_point_moved_gets_its_new_towns_warn_cell(monkeypatch):
+    """Stale copies audit #9: the cell is kept with the point it was looked up for."""
+    import dataclasses
+
+    from rowfrog import api, locations
+    from rowfrog.sources import dwd_warnings
+
+    looked, broken = [], {"on": False}
+
+    async def fake_cell(client, lon, lat):
+        if broken["on"]:
+            raise dwd_warnings.httpx.HTTPError("down")
+        looked.append((lon, lat))
+        return 800000000 + round(lat * 100)
+
+    async def fake_bulk(client, cells):
+        return {c: [] for c in cells}
+
+    monkeypatch.setattr(dwd_warnings, "fetch_warn_cell", fake_cell)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
+    club = next(c for c in locations.load().clubs.values() if c.country == "de")
+    state = publish.State(None)
+    publish.local_warnings(state, [club], utc(25, 12))
+    first = state.warn_cells[club.id][1]
+    moved = dataclasses.replace(club, launch_point=dataclasses.replace(club.launch_point, lat=club.launch_point.lat + 0.5))
+    publish.local_warnings(state, [moved], utc(25, 12, 30))
+    assert len(looked) == 2, "a moved launch point is looked up again at once"
+    assert state.warn_cells[club.id][1] != first and state.warn_cells[club.id][2] == publish.warn_point(moved)
+    publish.local_warnings(state, [moved], utc(25, 13))
+    assert len(looked) == 2, "and then kept as before"
+    # Moved again while DWD is down: the old town's cell is dropped, so the club asks DWD itself.
+    broken["on"] = True
+    api.prepared.local_warnings.clear()
+    publish.local_warnings(state, [club], utc(25, 13, 30))
+    assert club.id not in state.warn_cells and club.id not in api.prepared.local_warnings
+    api.prepared.local_warnings.clear()
+
+
+def test_cells_kept_without_a_point_are_renewed_a_few_per_run(monkeypatch):
+    from rowfrog import api, locations
+    from rowfrog.sources import dwd_warnings
+
+    looked = []
+
+    async def fake_cell(client, lon, lat):
+        looked.append((lon, lat))
+        return 809188139
+
+    async def fake_bulk(client, cells):
+        return {c: [] for c in cells}
+
+    monkeypatch.setattr(dwd_warnings, "fetch_warn_cell", fake_cell)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
+    monkeypatch.setattr(publish, "WARN_CELL_RENEW_OLD", 3)
+    clubs = [c for c in locations.load().clubs.values() if c.country == "de"][:5]
+    state = publish.State(None)
+    state.warn_cells = {c.id: (utc(20, 12), 809188139) for c in clubs}  # the old two-part form
+    api.prepared.local_warnings.clear()
+    publish.local_warnings(state, clubs, utc(25, 12))
+    assert len(looked) == 3 and set(api.prepared.local_warnings) == {c.id for c in clubs}
+    publish.local_warnings(state, clubs, utc(25, 12, 30))
+    assert len(looked) == 5 and all(len(state.warn_cells[c.id]) == 3 for c in clubs)
+    api.prepared.local_warnings.clear()
+
+
 def test_failed_bulk_warnings_leave_each_club_to_ask_itself(monkeypatch):
     from rowfrog import api, locations
     from rowfrog.sources import dwd_warnings
@@ -565,7 +630,7 @@ def test_lake_views_built_on_several_cores_match_the_api(tmp_path, monkeypatch):
                                      50.0, 10.0, 300.0 if h == 3 else 20_000.0, 0.0, 0.0, True) for h in range(12)]
             for p in range(len(grid.samples))
         ]
-        expected[lake_id] = json.loads(json.dumps(publish.jsonable_encoder(asyncio.run(api.lake_view_forecast(lake_id)))))
+        expected[lake_id] = json.loads(json.dumps(publish.plain(asyncio.run(api.lake_view_forecast(lake_id)))))
 
     class BrokenPool:  # a worker that dies after the first view (out of memory, say)
         def __init__(self, *args, **kwargs):
@@ -594,7 +659,7 @@ def test_lake_views_built_on_several_cores_match_the_api(tmp_path, monkeypatch):
     finally:
         for lake_id in lake_ids:
             api.prepared.lake_weather.pop(lake_id, None)
-            api._lake_view_cache.pop(lake_id, None)
+            api.run.lake_views.pop(lake_id, None)
 
 
 def _recorder(tmp_path):
@@ -634,21 +699,23 @@ def test_written_files_go_online_while_the_run_goes_on(tmp_path, monkeypatch, ca
 
 
 def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
-    # The maps are written by icon_d2_maps, not by write(); a new map run hands them all to PUBLISH_UPLOAD.
+    # The maps are written by icon_d2_maps, not by write(); a new map run hands its files to PUBLISH_UPLOAD,
+    # and sends them before the index that names their folder (stale copies audit #6, 12 Dec 2026).
     # A stand-in for icon_d2_maps, which needs numpy and eccodes (the satellite extra).
     import types
 
     import rowfrog.sources
 
-    icon_d2_maps = types.SimpleNamespace(requests_made=0)
+    icon_d2_maps = types.SimpleNamespace(requests_made=0, run_folder=lambda run: run.strftime("%Y%m%d%H"))
     monkeypatch.setitem(sys.modules, "rowfrog.sources.icon_d2_maps", icon_d2_maps)
     monkeypatch.setattr(rowfrog.sources, "icon_d2_maps", icon_d2_maps, raising=False)
     out = tmp_path / "v1"
     run = datetime(2026, 11, 29, 15, tzinfo=timezone.utc)
 
     def build(folder, points, now, last):
-        (folder / "maps" / "t1").mkdir(parents=True)
-        (folder / "maps" / "t1" / "wind").write_bytes(b"x")
+        for name in ("2026112912/t1/wind", "2026112915/t1/wind"):  # the run before stays a run longer
+            (folder / "maps" / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / "maps" / name).write_bytes(b"x")
         (folder / "maps" / "index").write_text("{}")
         return run
 
@@ -659,17 +726,20 @@ def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
         def add(self, path):
             self.added.append(path.relative_to(out).as_posix())
 
+        def send(self):
+            self.added.append("(sent)")
+
     recorder = Recorder()
     icon_d2_maps.build = build
     monkeypatch.setattr(publish, "UPLOADER", recorder)
     state = publish.State(None)
     publish.weather_maps(state, out, [], run)
-    assert recorder.added == ["maps/index", "maps/t1/wind"]
+    assert recorder.added == ["maps/2026112915/t1/wind", "(sent)", "maps/index"]
     assert state.maps_run == run
     # No newer run: nothing is sent again.
     icon_d2_maps.build = lambda *a: None
     publish.weather_maps(state, out, [], run)
-    assert recorder.added == ["maps/index", "maps/t1/wind"]
+    assert recorder.added == ["maps/2026112915/t1/wind", "(sent)", "maps/index"]
 
 
 def test_a_failed_upload_is_left_to_the_copy_after_the_run(tmp_path, capsys):
@@ -798,8 +868,8 @@ def test_the_run_ends_with_one_summary_line(monkeypatch):
     run.forecasts, run.no_water = 2, {"no station": 1, "station without reading": 0}
     monkeypatch.setattr(publish, "RUN", run)
     api.reset_water_counts()
-    api.water_counts["gkd"].asked = {"gkd:1", "gkd:2"}
-    api.water_counts["gkd"].readings = {"gkd:1": utc(23, 13)}
+    api.run.water_counts["gkd"].asked = {"gkd:1", "gkd:2"}
+    api.run.water_counts["gkd"].readings = {"gkd:1": utc(23, 13)}
     line = publish.run_summary(utc(23, 14, 0), utc(23, 14, 16))
     assert line == (
         "run summary (23 Oct 14:00 UTC, 16.0 min): clubs 1 fresh/1 kept/1 none · lakes 0 fresh/1 kept/0 none"
@@ -1112,9 +1182,9 @@ def test_club_inputs_side_by_side_give_the_same_forecasts(monkeypatch):
             api.prepared.weather.pop(club.id, None)
 
 
-def test_shared_loaders_ask_once_and_gkd_gets_one_request_at_a_time():
+def test_shared_loaders_ask_once_and_gkd_gets_at_most_two_requests_at_a_time():
     # Clubs loading side by side share stations: a shared loader runs one call per key at a time,
-    # so the second club finds the first one's answer; GKD never sees two requests at once.
+    # so the second club finds the first one's answer; GKD never sees more than gkd.AT_ONCE (2, decision 0111).
     import httpx
 
     from rowfrog import api
@@ -1154,7 +1224,7 @@ def test_shared_loaders_ask_once_and_gkd_gets_one_request_at_a_time():
             await asyncio.gather(*(gkd._page(client, str(n)) for n in range(4)))
 
     asyncio.run(pages())
-    assert gkd_most == 1
+    assert gkd_most == gkd.AT_ONCE == 2
 
 
 def test_the_radar_loads_beside_the_weather(monkeypatch):
@@ -1174,29 +1244,6 @@ def test_the_radar_loads_beside_the_weather(monkeypatch):
     release.set()  # the "weather" is loaded; now the radar is picked up
     assert job.result(5) == {"mrc-1880": {"steps": []}}
     assert publish.radar_started({}) is None
-
-
-def test_club_inputs_are_compared_with_their_last_build(monkeypatch):
-    # Measuring for club forecast reuse (Nov 2026): nothing is kept yet, only counted.
-    from rowfrog import api
-
-    monkeypatch.setattr(publish, "RUN", publish.RunCounts())
-    now = datetime(2026, 11, 22, 12, 10, tzinfo=timezone.utc)
-    inputs = api.ClubInputs(
-        weather=[1.0, 2.0], outlook=None, station=None, water=None, water_history=[], warnings_block={"active": []},
-        warnings=[], estimate=None, water_model_c=8.5, ice_estimate=None, air_days=None, gauge=None, readings=None,
-        level_lake=None, levels=None,
-    )
-    kept = {}
-    publish.count_inputs(kept, "a", publish.input_prints(inputs, now))
-    assert publish.RUN.compared_inputs == 0, "nothing to compare with the first time"
-    publish.count_inputs(kept, "a", publish.input_prints(inputs, now + timedelta(minutes=30)))
-    assert (publish.RUN.same_inputs, publish.RUN.compared_inputs) == (1, 1), "same hour, same inputs"
-    other = api.ClubInputs(**{**inputs.__dict__, "water_model_c": 8.6})
-    publish.count_inputs(kept, "a", publish.input_prints(other, now + timedelta(hours=1)))
-    assert (publish.RUN.same_inputs, publish.RUN.compared_inputs) == (1, 2)
-    assert publish.RUN.changed_inputs == {"hour": 1, "water_model_c": 1}
-    assert publish.inputs_line() == "  club inputs: 1 of 2 the same as when last built (changed: hour 1, water_model_c 1)"
 
 
 def _small_state(path):
@@ -1380,9 +1427,8 @@ def test_the_helper_history_is_kept_in_the_state(tmp_path, monkeypatch):
 def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
     # Pi speed-up, 9 Dec 2026 (decision 0104): LAKE_INPUTS_AT_ONCE lakes' view inputs load side by
     # side; the result keeps the order asked, a failing lake is left out, and 1 is one after another.
-    from fastapi import HTTPException
-
     from rowfrog import api
+    from rowfrog.errors import Unavailable
 
     running = {"now": 0, "most": 0}
 
@@ -1392,7 +1438,7 @@ def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
         try:
             await asyncio.sleep(0.01 if lake_id != "b" else 0.03)  # "b" answers last
             if lake_id == "bad":
-                raise HTTPException(status_code=404, detail="no outline for this lake")
+                raise Unavailable(status_code=404, detail="no outline for this lake")
             if lake_id == "boom":
                 raise RuntimeError("SSL record layer failure")
             return (lake_id, "inputs")
@@ -1477,3 +1523,111 @@ def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tm
     assert publish.pictures_at_once() == 2
     monkeypatch.setenv("PICTURES_AT_ONCE", "x")
     assert publish.pictures_at_once() == 1
+
+
+def test_a_look_that_fails_after_a_new_picture_keeps_the_old_one(tmp_path, monkeypatch):
+    # Stale copies audit #14 (12 Dec 2026): the new latest picture was in place while the
+    # clearest failed, so the old satellite file named the new picture with the old day.
+    small = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
+    old_day, new_day, clear_day = (sentinel2.Pass(date(2026, 12, d), c) for d, c in ((4, 0.5), (10, 0.6), (9, 0.05)))
+    fake_render(monkeypatch, lambda client, bbox, w, h, day: f"pass {day}".encode())
+    first = publish._picture_meta(None, tmp_path, small, {}, old_day, old_day)
+    assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-04"
+
+    def render(client, bbox, w, h, day):
+        if day == clear_day.day:
+            raise publish.httpx.ConnectError("Copernicus went away")
+        return f"pass {day}".encode()
+
+    fake_render(monkeypatch, render)
+    staged: list = []
+    try:
+        publish._picture_meta(None, tmp_path, small, first, new_day, clear_day, staged=staged)
+    except publish.httpx.HTTPError:
+        publish._discard_staged(staged)
+    assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-04", "the old picture beside the old file"
+    assert not list(tmp_path.glob("*.new")), "nothing left half-written"
+    # The next look that works puts the new pictures in place together.
+    fake_render(monkeypatch, lambda client, bbox, w, h, day: f"pass {day}".encode())
+    staged = []
+    body = publish._picture_meta(None, tmp_path, small, first, new_day, clear_day, staged=staged)
+    assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-04", "still waiting for the satellite file"
+    publish._commit_staged(staged)
+    assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-10"
+    assert body["latest"]["v"] == publish._picture_version(tmp_path / "satellite-latest.jpg")
+
+
+def test_a_failed_look_leaves_the_satellite_file_and_pictures_as_they_were(tmp_path, monkeypatch):
+    # The whole look in publish_pictures: the club cloud fails after the pictures were made.
+    calls = []
+    monkeypatch.setattr(publish, "_club_cloud", lambda *a: (_ for _ in ()).throw(ValueError("cloud")))
+    monkeypatch.setattr(publish.sentinel2, "client", lambda: types.SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(publish.sentinel2, "cloud_by_day", lambda *a: [sentinel2.Pass(date(2026, 12, 10), 0.6)])
+    monkeypatch.setattr(publish, "UPLOADER", None)
+    monkeypatch.setattr(publish, "DEFERRED_PICTURES", None)
+    fake_render(monkeypatch, lambda client, bbox, w, h, day: calls.append(day) or b"new")
+    folder = tmp_path / "lakes" / "test-see"
+    folder.mkdir(parents=True)
+    (folder / "satellite-latest.jpg").write_bytes(b"old")
+    ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
+    now = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+    publish.publish_pictures(tmp_path, ["test-see"], {"test-see"}, now, {"test-see": [ring]}, {})
+    assert calls, "the new picture was drawn"
+    assert (folder / "satellite-latest.jpg").read_bytes() == b"old"
+    assert not (folder / "satellite").exists() and not list(folder.glob("*.new"))
+
+
+def test_tiles_drawn_in_a_later_run_bring_the_picture_drawn_again(tmp_path, monkeypatch):
+    # Stale copies audit #15 (12 Dec 2026): tiles that waited for a later run came from that
+    # run's data, but kept the picture's "v": the full view and the card showed two drawings.
+    content = {"now": b"first"}
+    fake_render(monkeypatch, lambda client, bbox, w, h, day: content["now"])
+    monkeypatch.setattr(publish, "sharp_tiles_left", 3)
+    ring = [(11.0, 48.0), (11.4, 48.0), (11.4, 48.17), (11.0, 48.17)]
+    day = sentinel2.Pass(date(2026, 10, 8), 0.05)
+    body = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    assert "tiles" not in body["latest"]
+    content["now"] = b"filled in"
+    monkeypatch.setattr(publish, "sharp_tiles_left", 100)
+    again = publish._picture_meta(None, tmp_path, ring, body, day, None)
+    assert again["latest"]["tiles"] and again["latest"]["v"] != body["latest"]["v"]
+    assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"filled in"
+    assert (tmp_path / "satellite-latest-tiles" / "0-0.jpg").read_bytes() == b"filled in"
+    # No room for the tiles in this run: the picture stays as it is.
+    monkeypatch.setattr(publish, "sharp_tiles_left", 3)
+    kept = publish._picture_meta(None, tmp_path / "b", ring, {}, day, None)
+    assert publish._picture_meta(None, tmp_path / "b", ring, kept, day, None)["latest"]["v"] == kept["latest"]["v"]
+
+
+def test_folders_of_clubs_and_lakes_gone_from_the_catalogue_are_removed(tmp_path):
+    # Stale copies audit #13 (12 Dec 2026): their files stayed, frozen at the last build.
+    import dataclasses
+
+    from rowfrog import locations
+
+    every = list(locations.load().clubs.values())
+    clubs = [c for c in every if c.lake_id == "starnberger-see"][:2]
+    river = dataclasses.replace(clubs[0], id="river-club", lake_id="river-without-a-section")
+    keep = [f"clubs/{c.id}/forecast" for c in clubs] + ["lakes/starnberger-see/view", "lakes/club-river-club/satellite", "lakes/index"]
+    gone = ["clubs/gone-club/forecast", "clubs/gone-club/models/icon/forecast", "lakes/gone-see/view"]
+    for name in keep + gone:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("{}")
+    assert publish.remove_gone_places(tmp_path, clubs + [river]) == (1, 1)
+    assert all((tmp_path / n).exists() for n in keep)
+    assert not (tmp_path / "clubs/gone-club").exists() and not (tmp_path / "lakes/gone-see").exists()
+    # Nothing left to remove.
+    assert publish.remove_gone_places(tmp_path, clubs + [river]) == (0, 0)
+    # An empty catalogue removes nothing.
+    assert publish.remove_gone_places(tmp_path, []) is None
+
+
+def test_a_catalogue_that_did_not_load_whole_removes_nothing(tmp_path):
+    from rowfrog import locations
+
+    clubs = list(locations.load().clubs.values())[:40]
+    for c in clubs:
+        (tmp_path / "clubs" / c.id).mkdir(parents=True)
+    # Only 5 of the 40 in the catalogue: 35 would go, more than 25 and a tenth.
+    assert publish.remove_gone_places(tmp_path, clubs[:5]) is None
+    assert len(list((tmp_path / "clubs").iterdir())) == 40

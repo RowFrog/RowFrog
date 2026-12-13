@@ -71,6 +71,8 @@ def test_every_open_meteo_request_gets_its_category():
     assert cat(lake) == "lake-views"
     assert cat(outlook) == "outlook"
     assert cat(uv) == "uv"
+    fog = open_meteo.request_params(47.9, 11.1, 168, 24, hourly=["visibility"], models="ecmwf_ifs")
+    assert cat(fog) == "fog-ifs", "not counted as outlook although it reaches back 24 hours"
     assert cat(open_meteo.request_params(47.9, 11.1, 60, models="ecmwf_ifs025")) == "other-models"
     assert cat(open_meteo.daily_params(47.9, 11.1)) == "daily-mean"
     assert cat({"daily": "temperature_2m_mean"}, open_meteo.ARCHIVE_URL) == "archive"

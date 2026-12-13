@@ -141,7 +141,11 @@
                 "type": "number"
               },
               "visM": {
-                "type": "number"
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "x-count-null": true
               },
               "waveM": {
                 "type": "number"
@@ -162,7 +166,11 @@
             ]
           },
           "precipitationMm": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-count-null": true
           },
           "pressureHpa": {
             "type": "number"
@@ -207,7 +215,11 @@
             ]
           },
           "visibilityM": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-count-null": true
           },
           "waveHeightM": {
             "type": [
@@ -419,7 +431,11 @@
             "type": "string"
           },
           "precipitationMm": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-count-null": true
           },
           "pressureHpa": {
             "type": "number"
@@ -458,7 +474,8 @@
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "x-count-null": true
           },
           "waveHeightM": {
             "type": "number"

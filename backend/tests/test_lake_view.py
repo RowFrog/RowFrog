@@ -94,9 +94,9 @@ def test_lake_view_endpoint(monkeypatch):
     monkeypatch.setattr(open_meteo, "fetch_many", fake_fetch_many)
     monkeypatch.setattr(api.gkd, "fetch_latest", no_water)
     monkeypatch.setattr(api, "_warnings", no_warnings)
-    api._lake_view_cache.clear()
+    api.run.lake_views.clear()
     body = TestClient(api.app).get("/lakes/starnberger-see/view").json()
-    api._lake_view_cache.clear()
+    api.run.lake_views.clear()
     cells = body["grid"]["cells"]
     assert len(body["hours"]) == 2
     first = body["hours"][0]

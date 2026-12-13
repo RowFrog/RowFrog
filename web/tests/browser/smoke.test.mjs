@@ -783,6 +783,47 @@ test("the lake view opened twice while the map library loads builds one map (no 
   await context.close();
 });
 
+test("back in the tab, the lake map draws a newer lake view in place: the picked time, the map's position, one map", async () => {
+  // As the app's LakeMapScreen (stale copies audit, after #949): coming back loads the lake view again when the
+  // kept one is ten minutes old, and a newer one keeps the hour that was picked, not its place in the list.
+  const { page, errors, context } = await open(visitor(), { width: 1200, height: 800 });
+  const first = squareLake();
+  const later = new Date(new Date(first.generatedAt).getTime() + 3600e3).toISOString();
+  const newer = { ...first, generatedAt: later, hours: first.hours.slice(1).map((x) => ({ ...x, wavesMm: x.wavesMm.map(() => 400) })) };
+  let served = first, asked = 0;
+  await context.route((url) => url.pathname.endsWith(`/v1/lakes/${club.lakeId}/view`), (route) => {
+    asked++;
+    route.fulfill({ contentType: "application/json", body: JSON.stringify(served) });
+  });
+  await page.goto(`${base}/app/#/lake/${club.lakeId}/${club.id}`);
+  await page.locator("#hour-strip [data-hour]").first().waitFor({ timeout: 20000 });
+  await page.locator('#hour-strip [data-hour="2"]').click();
+  const picked = await page.locator("#hour-strip button.on").getAttribute("aria-label");
+  await page.evaluate(() => document.querySelector(".leaflet-container") && window.dispatchEvent(new Event("resize")));
+  const centre = () => page.evaluate(() => {
+    const pane = document.querySelector(".leaflet-map-pane");
+    return pane.style.transform;
+  });
+  const before = await centre();
+  const back = async () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // Within ten minutes nothing is asked again.
+  await back();
+  await page.waitForTimeout(300);
+  assert.equal(asked, 1);
+  served = newer;
+  await page.clock.fastForward("11:00");
+  await back();
+  await page.waitForFunction(() => document.querySelectorAll("#hour-strip [data-hour]").length === 5, null, { timeout: 10000 });
+  assert.equal(asked, 2);
+  assert.equal(await page.locator("#hour-strip button.on").getAttribute("aria-label"), picked);
+  assert.equal(await page.locator("#hour-strip button.on").getAttribute("data-hour"), "1");
+  assert.equal(await centre(), before);
+  assert.equal(await page.locator(".leaflet-container").count(), 1);
+  assert.match(page.url(), /#\/lake\//);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("on a phone, planning a route brings the pulled-up sheet back to its smaller height (owner's pick B)", async () => {
   const { page, errors, context } = await open(visitor());
   const lake = squareLake();

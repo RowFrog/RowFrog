@@ -10,6 +10,8 @@ struct LakeMapScreen: View {
     let view: LakeView
     let clubID: String?
     @State private var hourIndex: Int
+    /// The picked hour's time, so a reloaded lake view keeps it (stale copies audit #12).
+    @State private var hourTime: Date?
     @State private var layer: LakeLayer
     @State private var spot: Int?
     /// Where the water was tapped, for values blended at that very spot.
@@ -69,7 +71,9 @@ struct LakeMapScreen: View {
         self.clubID = clubID
         let args = UserDefaults.standard
         let start = view.hourIndex(at: date) + args.integer(forKey: DefaultsKey.lakeHour)
-        _hourIndex = State(initialValue: min(max(start, 0), max(view.hours.count - 1, 0)))
+        let first = min(max(start, 0), max(view.hours.count - 1, 0))
+        _hourIndex = State(initialValue: first)
+        _hourTime = State(initialValue: view.hours.indices.contains(first) ? view.hours[first].time : nil)
         _layer = State(initialValue: LakeLayer(rawValue: args.string(forKey: DefaultsKey.lakeLayer) ?? "") ?? firstLayer ?? .light)
         var spot: Int?
         if let text = args.string(forKey: DefaultsKey.lakeSpot) {
@@ -260,6 +264,11 @@ struct LakeMapScreen: View {
             screenSize = $0
         }
         .onChange(of: usesCard) { refit() }
+        .onChange(of: hourIndex) { hourTime = hour?.time }
+        // A newer lake view came in while the map is open: stay on the picked time, not its place.
+        .onChange(of: view.generatedAt) {
+            hourIndex = LakeView.hourIndex(keeping: hourTime, in: view.hours.map(\.time), else: hourIndex)
+        }
         .sheet(isPresented: $showingInfo) { LakeViewInfo(water: view.water) }
         .sheet(isPresented: $showingLegend) {
             LakeMapLegend(
@@ -1242,6 +1251,12 @@ struct LakeMapView: UIViewRepresentable {
         return map
     }
 
+    /// What the lake's colours were drawn from: file, hour, what the picture was drawn for, layer and land.
+    static func shownKey(_ view: LakeView, hour: LakeHour, layer: LakeLayer, land: Bool) -> String {
+        let drawnFor = LakeRaster.drawnFor(hour, layer: layer)
+        return "\(view.generatedAt.timeIntervalSince1970) \(hour.time.timeIntervalSince1970) \(drawnFor) \(layer.rawValue) \(land)"
+    }
+
     /// Room the buttons at the top take, in route mode too (the editing bar moved into the panel).
     static let routeTop: CGFloat = 130
 
@@ -1331,8 +1346,10 @@ struct LakeMapView: UIViewRepresentable {
             }
         }
         // With what the picture was drawn for: sunrise turns the hour's whole-lake light green (owner, 9 Dec 2026).
-        if let hour, c.shown != "\(hour.time.timeIntervalSince1970) \(LakeRaster.drawnFor(hour, layer: layer)) \(layer.rawValue) \(land != nil)" {
-            let shown = "\(hour.time.timeIntervalSince1970) \(LakeRaster.drawnFor(hour, layer: layer)) \(layer.rawValue) \(land != nil)"
+        // With the file's time too: a newer lake view for the same hour draws its own colours
+        // (stale copies audit #12, 12 Dec 2026).
+        if let hour, c.shown != Self.shownKey(view, hour: hour, layer: layer, land: land != nil) {
+            let shown = Self.shownKey(view, hour: hour, layer: layer, land: land != nil)
             c.shown = shown
             // The colours are drawn off the main thread (owner, 4 Dec 2026): until the new
             // hour's are there, the last hour's stay, so moving through time never shows a

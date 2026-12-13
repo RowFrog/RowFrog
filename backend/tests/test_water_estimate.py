@@ -152,3 +152,14 @@ def test_forecast_carries_todays_water_on_with_the_coming_air():
     # Cold air: the water cools a little each day, never below the air.
     assert all(a > b for a, b in zip(values, values[1:]))
     assert values[-1] > 2.0
+
+
+def test_copernicus_credits_carry_the_service_notice_for_their_year():
+    """Copernicus Land Monitoring Service products get the legal notice's 'Contains modified
+    Copernicus Service information [Year]' (decision 0109); Landsat's credit stays as it is."""
+    assert api.ice_credit(2026) == "Ice: Copernicus Land Monitoring Service (Lake Ice Extent) · Contains modified Copernicus Service information 2026"
+    lswt = type("E", (), {"reading": type("R", (), {"source": "copernicus-lswt", "day": date(2025, 12, 28)})()})()
+    assert api._water_estimate_credit(lswt) == (
+        api.SATELLITE_WATER_CREDIT["copernicus-lswt"] + " · Contains modified Copernicus Service information 2025")
+    landsat = type("E", (), {"reading": type("R", (), {"source": "landsat", "day": date(2026, 10, 15)})()})()
+    assert api._water_estimate_credit(landsat) == api.SATELLITE_WATER_CREDIT["landsat"]

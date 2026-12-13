@@ -13,20 +13,47 @@ import time
 import weakref
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass, fields, replace
+from dataclasses import fields, replace
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
 # Starlette's exception, not FastAPI's: FastAPI answers both the same way, and the
 # publish script's helper processes then never import FastAPI (see `app` below).
-from starlette.exceptions import HTTPException
 
-from . import ice, lake_level, lake_view, locations, outage, outlines, river, timing, water_estimate, warning_links, water_stations, weather_models
-from .forecast import LOCAL, RowingHour, _thunderstorm, rowing_forecast
+from . import ice, lake_level, lake_view, locations, outage, outlines, plain_json, river, timing, water_estimate, warning_links, water_stations, weather_models
+from .errors import Unavailable
+# Transition code: the names below are re-exported only so callers and tests that still say api.<name>
+# keep working. Remove once they import from club_forecast / run_state directly (next refactor PR).
+from .run_state import WATER_NETWORK_NAMES, RunState, WaterCounts  # noqa: F401
+from .club_forecast import ClubForecasts
+from .club_forecast import (  # noqa: F401
+    _from_now,
+    _hour_json,
+    _ice_json,
+    _reasons_json,
+    _section_width_m,
+    _utc,
+    _water_estimate_credit,
+    _water_estimate_json,
+    _water_station_json,
+    _with_nearby,
+    ATTRIBUTION,
+    ClubInputs,
+    finish_night,
+    FORECAST_HOURS,
+    ICE_CREDIT,
+    ice_credit,
+    NIGHT_TAIL_HOURS,
+    offers_choices,
+    SATELLITE_WATER_CREDIT,
+    SERVICE_NOTICE,
+    STATION_CREDIT,
+    WARNING_CREDIT,
+)
+from .forecast import LOCAL, _thunderstorm
 from .prepared import Prepared
 from .score import HAIL_CODES, Light
 from .sources import bafu, dwd_warnings, geosphere_warnings, gkd, meteoalarm, lake_temperature_satellite, open_meteo, pegelonline
-from .sun import sun_days
 
 # Clubs whose inputs load side by side (CLUB_INPUTS_AT_ONCE in the publisher) can need the same
 # station, gauge or lake. The loaders below then run one call at a time per key and event loop,
@@ -55,11 +82,6 @@ CACHE_SECONDS = 30 * 60
 # Warnings can be issued at short notice, so they are fetched more often than the forecast.
 WARNINGS_CACHE_SECONDS = 5 * 60
 LAKE_AREAS_CACHE_SECONDS = 24 * 3600
-# Hours of forecast the app gets, from the current hour.
-FORECAST_HOURS = 48
-# When the 48 hours end in the night, the table finishes that night (owner's option B,
-# 12 Nov 2026): up to this many more hours, from the chain's next, coarser model (ICON-EU).
-NIGHT_TAIL_HOURS = 18
 # Hours loaded per forecast: the 48 hours, the longest wait for the next load (12 hours for
 # clubs nobody uses) and the night after them. Open-Meteo counts a call by its values and
 # places, not its length (under two weeks), so the night costs no extra calls.
@@ -76,17 +98,6 @@ SAMPLE_LAKE_WIND = os.environ.get("RW_SAMPLE_LAKE_WIND", "")
 # Lake ids that get a made-up Landsat reading from five days ago, for screenshots
 # of the satellite water estimate (the publishing job loads the real ones).
 SAMPLE_SATELLITE_WATER = {l for l in os.environ.get("RW_SAMPLE_SATELLITE_WATER", "").split(",") if l}
-# Added to the credits when the forecast carries a satellite water estimate.
-SATELLITE_WATER_CREDIT = {
-    "copernicus-lswt": "Water temperature estimate: Copernicus Land Monitoring Service (Lake Surface Water Temperature)",
-    "landsat": "Water temperature estimate: Landsat courtesy of the U.S. Geological Survey",
-}
-ATTRIBUTION = [
-    "Weather: Deutscher Wetterdienst (DWD) via Open-Meteo, CC BY 4.0",
-    "Warnings: Deutscher Wetterdienst (DWD), CC BY 4.0",
-    "Lake outlines: © OpenStreetMap contributors, ODbL",
-    "Water temperature: Gewässerkundlicher Dienst Bayern (LfU), CC BY 4.0",
-]
 # Who issues the weather warnings for a place, by country: (source, name, page).
 # DWD's cover Germany only, GeoSphere's Austria and MeteoSwiss's (via MeteoAlarm)
 # Switzerland; where the app reads no service it says so instead of "no warning".
@@ -96,16 +107,6 @@ LOCAL_WARNING_SERVICES = {
     "ch": ("meteoswiss", "MeteoSwiss", "https://www.meteoswiss.admin.ch/weather/hazards/hazard-map.html"),
 }
 CHECKED_COUNTRIES = {"de", "at", "ch"}
-# Added to the credits for clubs whose warnings come from another service than DWD.
-WARNING_CREDIT = {
-    "at": "Warnings: GeoSphere Austria, CC BY 4.0",
-    "ch": "Warnings: MeteoSwiss, via MeteoAlarm (EUMETNET)",
-}
-# Added to the credits when the club's station is not a GKD Bayern one.
-STATION_CREDIT = {
-    "pegelonline": "Water temperature: PEGELONLINE, Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), DL-DE Zero 2.0",
-    "bafu": "Water temperature: Bundesamt für Umwelt BAFU (Swiss Federal Office for the Environment), via api.existenz.ch",
-}
 
 # The routes, kept here and handed to FastAPI only when `app` is first asked for
 # (uvicorn, the tests). The publish script's helper processes call the functions
@@ -121,12 +122,20 @@ def _get(path: str):
     return keep
 
 
+def _unavailable_answer(request, error: Unavailable):
+    """The same answer the framework gave for its own HTTPException: the status and {"detail": why}."""
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse({"detail": error.detail}, status_code=error.status_code)
+
+
 def __getattr__(name: str):
     if name != "app":
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from fastapi import FastAPI
 
     app = FastAPI(title="RowFrog")
+    app.add_exception_handler(Unavailable, _unavailable_answer)
     for path, endpoint in _ROUTES:
         app.get(path)(endpoint)
     globals()["app"] = app
@@ -134,60 +143,15 @@ def __getattr__(name: str):
 
 
 _locations = locations.load()
-_cache: dict[str, tuple[float, tuple]] = {}
-# River gauge readings per gauge (level, discharge, speed), shared by the clubs near it.
-_gauge_cache: dict[str, tuple[float, tuple]] = {}
-# A water station's answer per station key, shared by the clubs and lake view that read it.
-_water_cache: dict[str, tuple[float, tuple]] = {}
-# GKD pages its firewall turned away: station key -> monotonic time until which it is not asked again.
-_gkd_rejected_until: dict[str, float] = {}
-# Stations (water temperature, lake level, river gauge) whose last ask failed:
-# key -> monotonic time of that ask. A failed station is not asked again by the
-# next club or lake view of the same run; the kept reading stands in.
-_failed_at: dict[str, float] = {}
-
-
-class WaterCounts:
-    """What one network's water temperature stations did in a run, for the
-    publishing job's log line (water_lines). _water fills it; it starts empty
-    with every run (each run is a new process) and reset_water_counts() empties it."""
-
-    def __init__(self) -> None:
-        self.asked: set[str] = set()  # stations _water was called for
-        self.requests: dict[str, int] = {}  # station -> requests sent to the network
-        self.readings: dict[str, datetime] = {}  # station -> time of the reading it gave this run
-        self.kept: set[str] = set()  # the last good reading stood in
-        self.failed: set[str] = set()  # asked and no new reading (error, firewall or quiet)
-        self.paused: set[str] = set()  # not asked: GKD's firewall turned it away earlier
-        self.after_failure: set[str] = set()  # not asked: it failed earlier in the run
-
-    def line(self, network: str) -> str:
-        requests = sum(self.requests.values())
-        most = max(self.requests.values(), default=0)
-        times = sorted(self.readings.values())
-        span = f" (newest {_utc_short(times[-1])}, oldest {_utc_short(times[0])})" if times else ""
-        return (
-            f"{WATER_NETWORK_NAMES.get(network, network)}: {len(self.asked)} stations asked, {requests} requests"
-            f" (at most {most} per station), {len(self.readings)} with a value{span},"
-            f" {len(self.kept)} of them the last good reading, {len(self.failed)} failed,"
-            f" {len(self.paused)} skipped (firewall pause), {len(self.after_failure)} skipped (recent failure)"
-        )
-
-
-WATER_NETWORK_NAMES = {"gkd": "GKD", "pegelonline": "PEGELONLINE", "bafu": "BAFU"}
-water_counts: dict[str, WaterCounts] = {}
+# Everything kept between calls in this process (one publish run, or the server's life).
+run = RunState()
 
 
 def reset_water_counts() -> None:
-    water_counts.clear()
-    water_counts.update({n: WaterCounts() for n in WATER_NETWORK_NAMES})
+    """Transition code: remove with the re-exports above (callers use run.reset_water_counts())."""
+    run.reset_water_counts()
 
 
-reset_water_counts()
-
-
-def _utc_short(t: datetime) -> str:
-    return t.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
 # Long enough to cover one publish run, so each station is asked once per run,
 # not once per club. An all-clubs run took 15 to 22 min on GitHub but about
 # 60 min on the Raspberry Pi (Nov 2026), so this is the Pi's 90 min run limit;
@@ -199,13 +163,6 @@ GKD_REJECTED_PAUSE = WATER_CACHE_SECONDS
 LEVEL_MAX_AGE = timedelta(hours=24)
 # What the publishing job loaded ahead in bulk (rowfrog.prepared); empty when the API runs on its own.
 prepared = Prepared()
-_warnings_cache: dict[str, tuple[float, tuple]] = {}
-# All active lake warnings: one answer serves every lake club for a few minutes.
-_lake_warnings: tuple[float, list[tuple[int, dwd_warnings.Warning]]] | None = None
-_english: tuple[float, dict[str, dwd_warnings.EnglishText]] | None = None
-_lake_areas: tuple[float, list[dwd_warnings.LakeArea]] | None = None
-# All running Swiss warnings from MeteoAlarm: one answer serves every Swiss club for a few minutes.
-_swiss_alerts: tuple[float, list[meteoalarm.Alert]] | None = None
 for _lake_id in SAMPLE_SATELLITE_WATER:
     _day = datetime.now(LOCAL).date() - timedelta(days=5)
     prepared.satellite_water[_lake_id] = [
@@ -216,9 +173,6 @@ for _lake_id in SAMPLE_SATELLITE_WATER:
 # lake (about a minute each) while forecasts still loaded, so the publish run
 # overran; the ice estimate simply waits for a later run.
 AIR_DAYS_PAUSE = 600
-_air_days_failed = 0
-_air_days_paused_until = 0.0
-_lake_view_cache: dict[str, tuple[float, tuple]] = {}
 
 
 def _point(p: locations.Point) -> dict:
@@ -301,35 +255,12 @@ def country_lakes(code: str) -> list[dict]:
     A lake on a border (Lake Constance) is listed in each country with its own clubs.
     """
     if code not in _locations.countries():
-        raise HTTPException(status_code=404, detail="unknown country")
+        raise Unavailable(status_code=404, detail="unknown country")
     return [_lake_json(lake, code) for lake in _locations.lakes.values() if _locations.clubs_on(lake.id, code)]
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _from_now(weather: list, now: datetime, hours: int = FORECAST_HOURS) -> list:
-    """The forecast from the current hour on; stored forecasts can be a few hours old."""
-    hour = now.replace(minute=0, second=0, microsecond=0)
-    return [h for h in weather if h.time >= hour][:hours]
-
-
-def finish_night(hours: list[RowingHour], lat: float, lon: float, table_hours: int = FORECAST_HOURS) -> list[RowingHour]:
-    """The first `table_hours` hours and, when they end in the night, the rest of that night:
-    the hours after them that are dark all through, up to the one the sun rises in. So the
-    table's last night line reads "17–07" instead of stopping at the 48th hour."""
-    table = hours[:table_hours]
-    rest = hours[table_hours:]
-    if not table or not rest:
-        return table
-    days = sun_days(rest[0].weather.time, rest[-1].weather.time + timedelta(hours=1), lat, lon)
-    for h in rest:
-        start, end = h.weather.time, h.weather.time + timedelta(hours=1)
-        if any(d.sunrise < end and d.sunset > start for d in days):
-            break
-        table.append(h)
-    return table
 
 
 def lake_grid(lake_id: str, rings) -> lake_view.Grid:
@@ -342,13 +273,13 @@ def lake_grid(lake_id: str, rings) -> lake_view.Grid:
 def _failed_recently(key: str) -> bool:
     """Whether the station's last ask failed within WATER_CACHE_SECONDS, so it
     is not asked again in this run."""
-    return time.monotonic() - _failed_at.get(key, float("-inf")) < WATER_CACHE_SECONDS
+    return time.monotonic() - run.failed_at.get(key, float("-inf")) < WATER_CACHE_SECONDS
 
 
 @_one_at_a_time(lambda client, gauge: gauge.id)
 async def _gauge_readings(client: httpx.AsyncClient, gauge: river.Gauge):
     """The gauge's level, discharge and speed of the last two days, cached for clubs sharing it."""
-    cached = _gauge_cache.get(gauge.id)
+    cached = run.gauges.get(gauge.id)
     if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
         return cached[1]
     if _failed_recently(gauge.id):
@@ -363,10 +294,10 @@ async def _gauge_readings(client: httpx.AsyncClient, gauge: river.Gauge):
         except (httpx.HTTPError, ValueError, KeyError) as e:
             logging.getLogger(__name__).warning("PEGELONLINE %s %s failed: %r", gauge.name, series, e)
             if series == "W":
-                _failed_at[gauge.id] = time.monotonic()
+                run.failed_at[gauge.id] = time.monotonic()
                 return None
             found.append([])
-    _gauge_cache[gauge.id] = (time.monotonic(), tuple(found))
+    run.gauges[gauge.id] = (time.monotonic(), tuple(found))
     return tuple(found)
 
 
@@ -376,19 +307,19 @@ async def _lake_levels(client: httpx.AsyncClient, lake: lake_level.LevelLake):
     When GKD fails, the last good levels (kept between runs) stand in while
     their newest is younger than LEVEL_MAX_AGE."""
     key = "gkd:" + lake.station
-    cached = _gauge_cache.get(key)
+    cached = run.gauges.get(key)
     if cached and time.monotonic() - cached[0] < WATER_CACHE_SECONDS:
         return cached[1]
-    if _gkd_rejected_until.get(key, 0.0) <= time.monotonic() and not _failed_recently(key):
+    if run.gkd_rejected_until.get(key, 0.0) <= time.monotonic() and not _failed_recently(key):
         try:
             found = await gkd.fetch_levels(client, lake.station)
         except httpx.HTTPError as e:
             logging.getLogger(__name__).warning("GKD level %s failed: %r", lake.name, e)
-            _failed_at[key] = time.monotonic()
+            run.failed_at[key] = time.monotonic()
             if isinstance(e, gkd.Rejected):
-                _gkd_rejected_until[key] = time.monotonic() + GKD_REJECTED_PAUSE
+                run.gkd_rejected_until[key] = time.monotonic() + GKD_REJECTED_PAUSE
         else:
-            _gauge_cache[key] = (time.monotonic(), found)
+            run.gauges[key] = (time.monotonic(), found)
             if found:
                 prepared.last_levels[lake.station] = found
             return found
@@ -396,17 +327,6 @@ async def _lake_levels(client: httpx.AsyncClient, lake: lake_level.LevelLake):
     if saved and _now() - saved[-1][0] <= LEVEL_MAX_AGE:
         return saved
     return None
-
-
-def _section_width_m(lake: locations.Lake, rings) -> float | None:
-    """A river section's mean width: its water area over its length."""
-    if lake.section is None or not rings or not lake.section.length_km:
-        return None
-    lons = [x for ring in rings for x, _ in ring]
-    lats = [y for ring in rings for _, y in ring]
-    lon0, lat0 = (min(lons) + max(lons)) / 2, (min(lats) + max(lats)) / 2
-    area = lake_view._water_area_m2([[lake_view._local(x, y, lon0, lat0) for x, y in ring] for ring in rings])
-    return area / (lake.section.length_km * 1000)
 
 
 def _end_json(end: locations.SectionEnd | None) -> dict | None:
@@ -429,50 +349,6 @@ def _section_json(lake: locations.Lake, full: bool = False) -> dict | None:
             flow=[[[x, y] for x, y in line] for line in outlines.flow(lake.id)],
         )
     return out
-
-
-def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def _reasons_json(reasons: list[tuple[str, Light]], warning_topic: str | None) -> list[dict]:
-    """The weather warning reason also says what the warning is about ("wind", "thunderstorm", ...)."""
-    out = []
-    for name, light in reasons:
-        item = {"condition": name, "light": light.name.lower()}
-        if name == "weather_warning" and warning_topic:
-            item["topic"] = warning_topic
-        out.append(item)
-    return out
-
-
-def _hour_json(h: RowingHour) -> dict:
-    w = h.weather
-    return {
-        "time": w.time.isoformat(),
-        "light": h.assessment.light.name.lower(),
-        "reasons": _reasons_json(h.assessment.reasons, h.warning_topic),
-        "windSpeedMs": w.wind_speed_ms,
-        "windGustMs": w.wind_gust_ms,
-        "windFromDeg": w.wind_from_deg,
-        "waveHeightM": None if h.wave_height_m is None else round(h.wave_height_m, 2),
-        "fetchM": None if h.fetch_m is None else round(h.fetch_m),
-        "visibilityM": w.visibility_m,
-        "temperatureC": w.temperature_c,
-        "apparentTemperatureC": w.apparent_temperature_c,
-        "humidityPct": w.humidity_pct,
-        "dewPointC": w.dew_point_c,
-        "pressureHpa": w.pressure_hpa,
-        "cloudCoverPct": w.cloud_cover_pct,
-        "cloudCoverLowPct": w.cloud_cover_low_pct,
-        "cloudCoverMidPct": w.cloud_cover_mid_pct,
-        "cloudCoverHighPct": w.cloud_cover_high_pct,
-        "uvIndex": w.uv_index,
-        "capeJkg": w.cape_jkg,
-        "precipitationMm": w.precipitation_mm,
-        "weatherCode": w.weather_code,
-        "sunUp": h.sun_up,
-    }
 
 
 def _english_json(e: dwd_warnings.EnglishText | None) -> dict | None:
@@ -588,15 +464,14 @@ _SAMPLE_LOCAL_ENGLISH = dwd_warnings.EnglishText(
 @_one_at_a_time(lambda client: "all")
 async def _english_texts(client: httpx.AsyncClient) -> dict[str, dwd_warnings.EnglishText]:
     """DWD's English warnings, cached like the warnings; empty when they cannot be loaded."""
-    global _english
-    if _english is not None and time.monotonic() - _english[0] < WARNINGS_CACHE_SECONDS:
-        return _english[1]
+    if run.english is not None and time.monotonic() - run.english[0] < WARNINGS_CACHE_SECONDS:
+        return run.english[1]
     try:
         texts = await dwd_warnings.fetch_english_texts(client)
     except (httpx.HTTPError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError) as e:
         logging.getLogger(__name__).warning("DWD English warnings unavailable: %r", e)
         texts = {}
-    _english = (time.monotonic(), texts)
+    run.english = (time.monotonic(), texts)
     return texts
 
 
@@ -606,30 +481,26 @@ def _english_for(w: dwd_warnings.Warning, texts: dict[str, dwd_warnings.EnglishT
 
 @_one_at_a_time(lambda client, club: "all")
 async def _lake_area(client: httpx.AsyncClient, club: locations.Club) -> dwd_warnings.LakeArea | None:
-    global _lake_areas, lake_areas_note
-    if _lake_areas is None or time.monotonic() - _lake_areas[0] > LAKE_AREAS_CACHE_SECONDS:
+    if run.lake_areas is None or time.monotonic() - run.lake_areas[0] > LAKE_AREAS_CACHE_SECONDS:
         try:
             areas = await dwd_warnings.fetch_lake_areas(client)
-            if _lake_areas is not None:
-                same = _areas_print(areas) == _areas_print(_lake_areas[1])
-                lake_areas_note = (f"re-fetched, {len(areas)} unchanged" if same
-                                   else f"re-fetched, changed ({len(areas)} areas, were {len(_lake_areas[1])})")
+            if run.lake_areas is not None:
+                same = _areas_print(areas) == _areas_print(run.lake_areas[1])
+                run.lake_areas_note = (f"re-fetched, {len(areas)} unchanged" if same
+                                       else f"re-fetched, changed ({len(areas)} areas, were {len(run.lake_areas[1])})")
             else:
-                lake_areas_note = f"fetched, {len(areas)} areas"
-            _lake_areas = (time.monotonic(), areas)
+                run.lake_areas_note = f"fetched, {len(areas)} areas"
+            run.lake_areas = (time.monotonic(), areas)
         except (httpx.HTTPError, ValueError, KeyError) as e:
             # The areas hardly ever change: an older copy (kept_lake_areas) serves until DWD answers again.
-            if _lake_areas is None:
-                lake_areas_note = f"DWD failed, none kept ({e!r})"
+            if run.lake_areas is None:
+                run.lake_areas_note = f"DWD failed, none kept ({e!r})"
                 raise
-            age = (time.monotonic() - _lake_areas[0]) / 3600
-            lake_areas_note = f"DWD failed, kept copy {age:.0f} h old used ({e!r})"
+            age = (time.monotonic() - run.lake_areas[0]) / 3600
+            run.lake_areas_note = f"DWD failed, kept copy {age:.0f} h old used ({e!r})"
     p = club.launch_point
-    return dwd_warnings.lake_area_for(p.lon, p.lat, _lake_areas[1])
+    return dwd_warnings.lake_area_for(p.lon, p.lat, run.lake_areas[1])
 
-
-# What this run did with the lake warning areas, for the run log (None: kept copy used, nothing asked).
-lake_areas_note: str | None = None
 
 
 def _areas_print(areas: list[dwd_warnings.LakeArea]) -> str:
@@ -642,21 +513,19 @@ def _areas_print(areas: list[dwd_warnings.LakeArea]) -> str:
 def kept_lake_areas(areas: list[dwd_warnings.LakeArea], age_seconds: float) -> None:
     """Hands over DWD's lake warning areas from an earlier run, loaded `age_seconds` ago: they are
     asked again only once LAKE_AREAS_CACHE_SECONDS have passed, and serve longer if DWD fails."""
-    global _lake_areas
-    _lake_areas = (time.monotonic() - age_seconds, areas)
+    run.lake_areas = (time.monotonic() - age_seconds, areas)
 
 
 def lake_areas_now() -> tuple[float, list[dwd_warnings.LakeArea]] | None:
     """The lake warning areas this process has, with their age in seconds, to keep for the next run."""
-    return None if _lake_areas is None else (time.monotonic() - _lake_areas[0], _lake_areas[1])
+    return None if run.lake_areas is None else (time.monotonic() - run.lake_areas[0], run.lake_areas[1])
 
 
 @_one_at_a_time(lambda client: "all")
 async def _all_lake_warnings(client: httpx.AsyncClient) -> list[tuple[int, dwd_warnings.Warning]]:
-    global _lake_warnings
-    if _lake_warnings is None or time.monotonic() - _lake_warnings[0] > WARNINGS_CACHE_SECONDS:
-        _lake_warnings = (time.monotonic(), await dwd_warnings.fetch_lake_warnings(client))
-    return _lake_warnings[1]
+    if run.lake_warnings is None or time.monotonic() - run.lake_warnings[0] > WARNINGS_CACHE_SECONDS:
+        run.lake_warnings = (time.monotonic(), await dwd_warnings.fetch_lake_warnings(client))
+    return run.lake_warnings[1]
 
 
 def _local_service(club: locations.Club) -> dict:
@@ -671,16 +540,15 @@ async def _local_warnings(
 ) -> tuple[list[dwd_warnings.Warning], dict[str, dwd_warnings.EnglishText]]:
     """The weather warnings for the club's place from its country's service, with
     English texts where that service sends them (DWD's are looked up later)."""
-    global _swiss_alerts
     p = club.launch_point
     if club.country not in CHECKED_COUNTRIES:
         return [], {}
     if club.country == "at":
         return await geosphere_warnings.fetch(client, p.lon, p.lat)
     if club.country == "ch":
-        if _swiss_alerts is None or time.monotonic() - _swiss_alerts[0] > WARNINGS_CACHE_SECONDS:
-            _swiss_alerts = (time.monotonic(), await meteoalarm.fetch(client, _now()))
-        found = meteoalarm.for_point(_swiss_alerts[1], p.lon, p.lat)
+        if run.swiss_alerts is None or time.monotonic() - run.swiss_alerts[0] > WARNINGS_CACHE_SECONDS:
+            run.swiss_alerts = (time.monotonic(), await meteoalarm.fetch(client, _now()))
+        found = meteoalarm.for_point(run.swiss_alerts[1], p.lon, p.lat)
         return [a.warning for a in found], {a.warning.identifier: a.english for a in found if a.english}
     local = prepared.local_warnings.get(club.id)
     if local is None:
@@ -697,7 +565,7 @@ async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: dateti
     lake warning (Lake Constance) is read and `local` says the place's own
     service was not checked.
     """
-    cached = _warnings_cache.get(club.id)
+    cached = run.warnings.get(club.id)
     if cached and time.monotonic() - cached[0] < WARNINGS_CACHE_SECONDS:
         return cached[1]
     try:
@@ -716,7 +584,7 @@ async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: dateti
         # Retried in a minute; when the outage rule did not send it (DWD or the network is
         # down), not again in this run: the other-model forecasts reuse this answer.
         again = WARNINGS_CACHE_SECONDS if outage.is_down(e) else 60
-        _warnings_cache[club.id] = (time.monotonic() - WARNINGS_CACHE_SECONDS + again, result)
+        run.warnings[club.id] = (time.monotonic() - WARNINGS_CACHE_SECONDS + again, result)
         return result
     english = await _english_texts(client) if lake or any(w.source == "dwd" for w in local) else {}
     english = {**english, **own_english}
@@ -744,7 +612,7 @@ async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: dateti
             block["shoreLightsSeason"] = season
     block["checkedAt"] = now.replace(microsecond=0).isoformat()
     result = (block, current)
-    _warnings_cache[club.id] = (time.monotonic(), result)
+    run.warnings[club.id] = (time.monotonic(), result)
     before = prepared.last_warnings.get(club.id)
     prepared.last_warnings[club.id] = (now, block, current, None if before is None else now - before[0])
     return result
@@ -782,96 +650,24 @@ def _kept_warnings(club_id: str, now: datetime) -> tuple[dict, list] | None:
     return {**block, "items": items, "checkedAt": checked.replace(microsecond=0).isoformat()}, still
 
 
-def _water_station_json(
-    station: water_stations.Station | None, lake: locations.Lake | None = None, club: locations.Club | None = None
-) -> dict | None:
-    """Where the water temperature comes from, for the detail view: name, place, distance from the launch point
-    and, for GKD, the station's page. The lake's own GKD station takes its place from locations.json."""
-    if station is None:
-        return None
-    name, lat, lon = station.name, station.lat, station.lon
-    if lake is not None and station.network == "gkd" and station.id == lake.gkd_water_temperature_station:
-        name = name or lake.gkd_station_name
-        if lat is None and lake.gkd_station_point is not None:
-            lat, lon = lake.gkd_station_point.lat, lake.gkd_station_point.lon
-    if name is None:
-        return None
-    point = None if lat is None or lon is None else locations.Point(lat=lat, lon=lon)
-    distance_m = None if point is None or club is None else round(locations._distance_m(club.launch_point, point))
-    url = None
-    if station.network == "gkd":
-        url = gkd.PAGE_URL.format(kind=gkd.KINDS.get(station.kind, "lakes"), station=station.id).removesuffix("/table")
-    return {
-        "network": station.network,
-        "name": name,
-        "lat": lat,
-        "lon": lon,
-        "distanceKm": station.distance_km if station.distance_km is not None else (None if distance_m is None else round(distance_m / 1000, 1)),
-        "distanceM": distance_m,
-        "url": url,
-    }
-
-
-def _water_estimate_json(e: water_estimate.WaterEstimate | None) -> dict | None:
-    if e is None:
-        return None
-    r = e.reading
-    return {
-        "celsius": e.celsius,
-        "basis": "satellite",
-        "reading": {
-            "source": r.source,
-            # "landsat-8" / "landsat-9" for Landsat, None for Copernicus LSWT.
-            "platform": r.platform,
-            "date": r.day.isoformat(),
-            # The ten days an LSWT reading averages; None for Landsat.
-            "from": None if r.first is None else r.first.isoformat(),
-            "to": None if r.last is None else r.last.isoformat(),
-            "celsius": r.celsius,
-        },
-    }
-
-
-def _ice_json(e: ice.IceEstimate | None) -> dict:
-    if e is None:
-        return {"status": "unavailable", "light": None, "days": []}
-    return {
-        "status": e.status,
-        "light": Light(e.light).name.lower(),
-        "thicknessCm": e.thickness_cm,
-        "waterTemperatureC": e.water_c,
-        "basis": e.basis,
-        "frostDegreeDays7": e.frost_degree_days_7,
-        "satellite": None
-        if e.satellite is None
-        else {
-            "date": e.satellite.day.isoformat(),
-            "seenShare": round(e.satellite.seen_share, 2),
-            "iceShare": round(e.satellite.ice_share, 2),
-        },
-        "days": [{"date": d.day.isoformat(), "status": d.status, "thicknessCm": d.thickness_cm} for d in e.days],
-    }
-
-
 @_one_at_a_time(lambda client, lake, today: lake.id)
 async def _air_days(client: httpx.AsyncClient, lake: locations.Lake, today: date) -> list[ice.DayTemperature] | None:
     """The lake's daily mean air temperatures (92 days back, 7 ahead), loaded once a day; None when unavailable."""
-    global _air_days_failed, _air_days_paused_until
     cached = prepared.ice_temps.get(lake.id)
     if cached and cached[0] == today:
         return cached[1]
-    if time.monotonic() < _air_days_paused_until:
+    if time.monotonic() < run.air_days_paused_until:
         return None
     try:
         daily = await open_meteo.fetch_daily_mean(client, lake.center.lat, lake.center.lon)
     except (httpx.HTTPError, ValueError, KeyError) as e:
         logging.getLogger(__name__).warning("Daily air temperatures unavailable for %s: %r", lake.id, e)
-        _air_days_failed += 1
-        if _air_days_failed >= 2:
-            _air_days_paused_until = time.monotonic() + AIR_DAYS_PAUSE
+        run.air_days_failed += 1
+        if run.air_days_failed >= 2:
+            run.air_days_paused_until = time.monotonic() + AIR_DAYS_PAUSE
             logging.getLogger(__name__).warning("Daily air temperatures paused for %d s", AIR_DAYS_PAUSE)
         return None
-    _air_days_failed = 0
+    run.air_days_failed = 0
     temps = [ice.DayTemperature(d, t) for d, t in daily]
     prepared.ice_temps[lake.id] = (today, temps)
     return temps
@@ -918,11 +714,6 @@ def _filled(picked: list[open_meteo.ForecastHour], auto: list[open_meteo.Forecas
     return out
 
 
-def offers_choices(club: locations.Club) -> bool:
-    # Only the confirmed clubs, because each model costs extra Open-Meteo calls.
-    return club.source is None
-
-
 @_one_at_a_time(lambda client, station, now: station.key)
 async def _water(
     client: httpx.AsyncClient, station: water_stations.Station, now: datetime
@@ -933,15 +724,15 @@ async def _water(
     station share one answer, and a page GKD's firewall rejected is not asked
     again for GKD_REJECTED_PAUSE: from the same runner it only wastes time
     (the 5 Nov 2026 run timed out on such retries)."""
-    counts = water_counts.setdefault(station.network, WaterCounts())
+    counts = run.water_counts.setdefault(station.network, WaterCounts())
     counts.asked.add(station.key)
-    cached = _water_cache.get(station.key)
+    cached = run.water.get(station.key)
     if cached and time.monotonic() - cached[0] < WATER_CACHE_SECONDS:
         water, history = cached[1]
         if water is not None and now - water.time <= gkd.MAX_AGE:
             return water, history
     for attempt in (1, 2):
-        if _gkd_rejected_until.get(station.key, 0.0) > time.monotonic():
+        if run.gkd_rejected_until.get(station.key, 0.0) > time.monotonic():
             if attempt == 1:
                 counts.paused.add(station.key)
             break
@@ -960,12 +751,12 @@ async def _water(
         except (httpx.HTTPError, ValueError) as e:
             logging.getLogger(__name__).warning("%s failed for %s (try %d): %r", station.network, station.id, attempt, e)
             if isinstance(e, gkd.Rejected):
-                _gkd_rejected_until[station.key] = time.monotonic() + GKD_REJECTED_PAUSE
+                run.gkd_rejected_until[station.key] = time.monotonic() + GKD_REJECTED_PAUSE
                 counts.failed.add(station.key)
                 break
             status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
             if not outage.own_retry(e, status):  # the outage rule takes over: no second try
-                _failed_at[station.key] = time.monotonic()
+                run.failed_at[station.key] = time.monotonic()
                 counts.failed.add(station.key)
                 break
             if attempt == 1:
@@ -973,15 +764,15 @@ async def _water(
             continue
         if water is not None:
             prepared.last_water[station.key] = (water, history)
-            _water_cache[station.key] = (time.monotonic(), (water, history))
+            run.water[station.key] = (time.monotonic(), (water, history))
             counts.readings[station.key] = water.time
             counts.failed.discard(station.key)
             return water, history
-        _failed_at[station.key] = time.monotonic()
+        run.failed_at[station.key] = time.monotonic()
         counts.failed.add(station.key)
         break  # the station has gone quiet; an older reading would be older still
     else:
-        _failed_at[station.key] = time.monotonic()  # both tries failed
+        run.failed_at[station.key] = time.monotonic()  # both tries failed
         counts.failed.add(station.key)
     saved = prepared.last_water.get(station.key)
     if saved and now - saved[0].time <= gkd.MAX_AGE:
@@ -1002,46 +793,17 @@ async def club_forecast_with_model(club_id: str, model_id: str) -> dict:
     club = _locations.clubs.get(club_id)
     picked = None if club is None else weather_models.choice(club.launch_point.lat, club.launch_point.lon, model_id)
     if club is None or picked is None or not offers_choices(club):
-        raise HTTPException(status_code=404, detail="no such model for this club")
+        raise Unavailable(status_code=404, detail="no such model for this club")
     return await _club_forecast(club_id, picked)
 
 
 async def _club_forecast(club_id: str, picked: weather_models.Choice | None) -> dict:
     club = _locations.clubs.get(club_id)
     if club is None:
-        raise HTTPException(status_code=404, detail="unknown club")
+        raise Unavailable(status_code=404, detail="unknown club")
     now = _now()
     inputs = await _club_inputs(club, picked, now)
     return build_club_forecast(club, _locations.lakes[club.lake_id], inputs, picked, now)
-
-
-@dataclass
-class ClubInputs:
-    """Everything a club's forecast is built from, as loaded (or prepared) for it.
-
-    _club_inputs loads it; build_club_forecast turns it into the JSON without
-    any network, so the building can be tested and reused on its own (code
-    review finding 4).
-    """
-
-    weather: list
-    outlook: list | None
-    station: water_stations.Station | None
-    water: gkd.WaterTemperature | None
-    water_history: list
-    warnings_block: dict
-    warnings: list
-    estimate: water_estimate.WaterEstimate | None
-    water_model_c: float | None
-    ice_estimate: ice.IceEstimate | None
-    air_days: list | None
-    gauge: river.Gauge | None
-    readings: tuple | None
-    level_lake: lake_level.LevelLake | None
-    levels: tuple | None
-    # The lake view's forecast points, for the water near the launch point (option C);
-    # only when already loaded for the lake view, never fetched for the club alone.
-    lake_weather: list | None = None
 
 
 async def _club_inputs(club: locations.Club, picked: weather_models.Choice | None, now: datetime) -> ClubInputs:
@@ -1050,7 +812,7 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
     lake = _locations.lakes[club.lake_id]
     station = water_stations.for_club(club, lake)
     async with httpx.AsyncClient() as client:
-        cached = _cache.get(club_id)
+        cached = run.forecasts.get(club_id)
         if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
             weather, water, water_history, outlook = cached[1]
         else:
@@ -1060,7 +822,7 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                     weather = await open_meteo.fetch(client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS)
                 except httpx.HTTPError as e:
                     logging.getLogger(__name__).warning("Open-Meteo unavailable for %s: %r", club_id, e)
-                    raise HTTPException(status_code=503, detail="weather service unavailable, try again shortly")
+                    raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
             water, water_history = None, []
             if station:
                 water, water_history = await _water(client, station, now)
@@ -1072,10 +834,10 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                     outlook = await open_meteo.fetch_outlook(client, club.launch_point.lat, club.launch_point.lon)
                 except httpx.HTTPError:
                     outlook = None
-            _cache[club_id] = (time.monotonic(), (weather, water, water_history, outlook))
+            run.forecasts[club_id] = (time.monotonic(), (weather, water, water_history, outlook))
         if picked is not None:
             key = f"{club_id}@{picked.id}"
-            cached = _cache.get(key)
+            cached = run.forecasts.get(key)
             if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
                 weather = cached[1]
             else:
@@ -1086,9 +848,9 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                             client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS, models=picked.id
                         )
                     except httpx.HTTPError:
-                        raise HTTPException(status_code=503, detail="weather service unavailable, try again shortly")
+                        raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
                 weather = _filled(other, weather)
-                _cache[key] = (time.monotonic(), weather)
+                run.forecasts[key] = (time.monotonic(), weather)
         warnings_block, warnings = await _warnings(client, club, now)
         estimate = None
         if water is None and prepared.satellite_water.get(lake.id):
@@ -1116,7 +878,7 @@ def _loaded_lake_weather(lake_id: str) -> list | None:
     """The lake view's point forecasts where the publish job or the short cache has them."""
     if (primed := prepared.lake_weather.get(lake_id)) is not None:
         return primed
-    cached = _lake_view_cache.get(lake_id)
+    cached = run.lake_views.get(lake_id)
     if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
         return cached[1][0]
     return None
@@ -1133,7 +895,7 @@ def _nearby(club: locations.Club, lake_weather: list | None, water_c: float | No
         return {}
     key = (club.lake_id, id(lake_weather), len(lake_weather), club.launch_point.lat, club.launch_point.lon, water_c,
            now.replace(minute=0, second=0, microsecond=0), SAMPLE_LAKE_WIND)
-    if (entry := _nearby_cache.get(key)) is not None and entry[0] is lake_weather:
+    if (entry := run.nearby.get(key)) is not None and entry[0] is lake_weather:
         return entry[1]
     weather = [_from_now(w, now) for w in lake_weather]
     if SAMPLE_LAKE_WIND:
@@ -1141,126 +903,21 @@ def _nearby(club: locations.Club, lake_weather: list | None, water_c: float | No
     if len(weather) != len(grid.samples):
         return {}
     found = lake_view.nearby_water(grid, weather, club.launch_point.lat, club.launch_point.lon, water_c)
-    if len(_nearby_cache) > 64:
-        _nearby_cache.clear()
-    _nearby_cache[key] = (lake_weather, found)  # holding the list keeps its id from being reused
+    if len(run.nearby) > 64:
+        run.nearby.clear()
+    run.nearby[key] = (lake_weather, found)  # holding the list keeps its id from being reused
     return found
 
 
 # Clubs sharing a launch point, and each club's forecasts with other weather models, reuse it.
-_nearby_cache: dict[tuple, tuple[list, dict]] = {}
-
-
-def _with_nearby(hour: dict, n: lake_view.Nearby | None) -> dict:
-    """Adds the water near the launch point to an hour: its values for the app's boat limits,
-    and where it is worse than the launch point, a "nearby_water" reason that sets the light."""
-    if n is None:
-        return hour
-    hour["nearby"] = {
-        "light": n.light.name.lower(),
-        "windMs": round(n.wind_ms, 1),
-        "gustMs": round(n.gust_ms, 1),
-        "waveM": round(n.wave_m, 2),
-        "visM": None if n.vis_m is None else round(n.vis_m),
-        "rainMm": None if n.rain_mm is None else round(n.rain_mm, 1),
-        "other": n.other.name.lower(),
-        "otherCause": n.other_cause,
-    }
-    own = Light[hour["light"].upper()]
-    if n.light > own and n.cause:
-        value = None if n.value is None else round(n.value, 2 if n.cause == "waves" else 1 if n.cause != "fog" else 0)
-        hour["reasons"] = [{"condition": "nearby_water", "light": n.light.name.lower(), "topic": n.cause, "value": value}] + hour["reasons"]
-        hour["light"] = n.light.name.lower()
-    return hour
 
 
 def build_club_forecast(
     club: locations.Club, lake: locations.Lake, inputs: ClubInputs, picked: weather_models.Choice | None, now: datetime
 ) -> dict:
-    """A club's forecast JSON from its inputs; no network."""
-    weather, outlook, station = inputs.weather, inputs.outlook, inputs.station
-    water, water_history, warnings_block, warnings = inputs.water, inputs.water_history, inputs.warnings_block, inputs.warnings
-    estimate, water_model_c, ice_estimate, air_days = inputs.estimate, inputs.water_model_c, inputs.ice_estimate, inputs.air_days
-    gauge, readings, level_lake, levels = inputs.gauge, inputs.readings, inputs.level_lake, inputs.levels
-    ice_by_day = {} if ice_estimate is None else {d.day: Light(ice.STATUS_LIGHT[d.status]) for d in ice_estimate.days}
-    weather = _from_now(weather, now, FORECAST_HOURS + NIGHT_TAIL_HOURS)
-    if not weather:
-        raise HTTPException(status_code=503, detail="forecast too old, try again shortly")
-    rings = outlines.load(club.lake_id)
-    river_now = None
-    if gauge and readings:
-        river_now = river.now_at(gauge, *readings, _section_width_m(lake, rings), lake.name, now)
-    river_reason = river_now.light if river_now else None
-    river_until = now + timedelta(hours=river.GAUGE_HOURS)
-    level_now = lake_level.now_at(level_lake, levels, now) if level_lake and levels else None
-    if level_now is not None and level_now.light:
-        # A lake's level changes over days, so a lowered lake counts for the whole forecast.
-        river_reason, river_until = level_now.light, now + timedelta(days=30)
-    # The light follows the water as measured, else as estimated (satellite or
-    # air), so two clubs with water below 15 °C get the same advice.
-    water_c = water.celsius if water else estimate.celsius if estimate else water_model_c
-    water_forecast = water_by_day = None
-    if water_c is not None and air_days:
-        water_forecast = water_estimate.forecast(water_c, air_days, now.astimezone(LOCAL).date())
-        water_by_day = dict(water_forecast)
-    hours = rowing_forecast(club, weather, rings, water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day,
-                            river=river_reason, river_until=river_until)
-    hours = finish_night(hours, club.launch_point.lat, club.launch_point.lon)
-    outlook_hours = (
-        rowing_forecast(club, outlook, rings, water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day,
-                        river=river_reason, river_until=river_until)
-        if outlook
-        else None
-    )
-    chain = weather_models.chain_for(club.launch_point.lat, club.launch_point.lon)
-    # Option C: the light also counts the water within 1 km of the launch point.
-    nearby = _nearby(club, inputs.lake_weather, water_c, now)
-    return {
-        "clubId": club.id,
-        "lakeId": club.lake_id,
-        "generatedAt": now.replace(microsecond=0).isoformat(),
-        "waterTemperature": None
-        if water is None
-        else {
-            "celsius": water.celsius,
-            "measuredAt": water.time.astimezone(timezone.utc).isoformat(),
-            # The station page's history, one value per hour, for the water temperature chart.
-            "history": [{"time": _utc(r.time), "celsius": r.celsius} for r in water_history],
-            "station": _water_station_json(station, lake, club),
-        },
-        # Without a station: the newest satellite reading carried forward to today (water_estimate.py).
-        "waterEstimate": _water_estimate_json(estimate),
-        "waterModelC": water_model_c,
-        # Today's water carried on with the forecast air, one value per day (lakes only).
-        "waterForecast": None if water_forecast is None else [{"date": d.isoformat(), "celsius": c} for d, c in water_forecast],
-        "warnings": warnings_block,
-        "ice": _ice_json(ice_estimate),
-        # Rivers: level, trend and current now from the gauge, for the Current tile (river.py);
-        # without a gauge an empty block, so the app still shows the tile instead of the ice tile.
-        "river": river.to_json(river_now, gauge) if gauge else {"gauge": None, "now": None} if lake.kind == "river" else None,
-        # Lakes lowered on purpose: the level from the lake's gauge (lake_level.py); while
-        # the lake is lowered the app shows the Water level tile instead of the ice tile.
-        "waterLevel": lake_level.to_json(level_now, level_lake) if level_lake else None,
-        # A picked model gets its own weather credit; the hours past its reach stay DWD's.
-        "attribution": (ATTRIBUTION if picked is None else [picked.credit, *ATTRIBUTION[1:]])
-        + ([STATION_CREDIT[station.network]] if water is not None and station.network in STATION_CREDIT else [])
-        + ([WARNING_CREDIT[club.country]] if club.country in WARNING_CREDIT else [])
-        + ([] if estimate is None else [SATELLITE_WATER_CREDIT[estimate.reading.source]])
-        + (["River level: WSV PEGELONLINE, DL-DE Zero 2.0"] if river_now is not None else [])
-        + (["Lake level: " + lake_level.ATTRIBUTION] if level_now is not None else []),
-        "forecastSource": weather_models.source_json(chain, len(hours))
-        if picked is None
-        else weather_models.picked_source_json(chain, picked, len(hours)),
-        "modelChoices": weather_models.choices_json(club.launch_point.lat, club.launch_point.lon)
-        if offers_choices(club)
-        else [],
-        "daylight": [
-            {"date": d.day.isoformat(), "sunrise": _utc(d.sunrise), "sunset": _utc(d.sunset)}
-            for d in sun_days(now, now + timedelta(hours=len(hours)), club.launch_point.lat, club.launch_point.lon)
-        ],
-        "hours": [_with_nearby(_hour_json(h), nearby.get(h.weather.time)) for h in hours],
-        "outlook": None if outlook_hours is None else [_hour_json(h) for h in outlook_hours],
-    }
+    """A club's forecast JSON from its inputs; no network (club_forecast.ClubForecasts, with the nearby water).
+    _nearby is looked up at each call, so a test can still replace it."""
+    return ClubForecasts(lambda *where: _nearby(*where)).build(club, lake, inputs, picked, now)
 
 
 async def club_inputs(club: locations.Club) -> tuple[ClubInputs, datetime]:
@@ -1270,21 +927,9 @@ async def club_inputs(club: locations.Club) -> tuple[ClubInputs, datetime]:
 
 
 def _plain_json(x):
-    """jsonable_encoder(x), but quick for what a forecast is made of: dicts with text keys, lists,
-    text, numbers, true/false and null are copied as they are; anything else (an enum, a date, a
-    tuple's items, a dict with other keys) still goes through jsonable_encoder, so the result is
-    the same. jsonable_encoder alone was about 10 % of an all-clubs run (profile, 29 Nov 2026)."""
-    t = type(x)
-    if t is str or t is int or t is float or t is bool or x is None:
-        return x
-    if t is dict:
-        if all(type(k) is str for k in x):
-            return {k: _plain_json(v) for k, v in x.items()}
-    elif t is list or t is tuple:
-        return [_plain_json(v) for v in x]
-    from fastapi.encoders import jsonable_encoder
-
-    return jsonable_encoder(x)
+    """The forecast as plain JSON types (plain_json.plain). FastAPI's jsonable_encoder gave the
+    same and was about 10 % of an all-clubs run (profile, 29 Nov 2026)."""
+    return plain_json.plain(x)
 
 
 def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str | None, float, float]]:
@@ -1299,7 +944,7 @@ def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str |
         try:
             body = build_club_forecast(club, _locations.lakes[club.lake_id], inputs, None, now)
             row = (club_id, _plain_json(body), None)
-        except HTTPException as e:
+        except Unavailable as e:
             row = (club_id, None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
         except Exception as e:  # one broken club must not stop the others
             row = (club_id, None, f"{type(e).__name__}: {e}")
@@ -1323,19 +968,19 @@ async def lake_view_inputs(lake_id: str) -> tuple:
     lake = _locations.lakes.get(lake_id)
     rings = outlines.load(lake_id) if lake else None
     if lake is None or rings is None:
-        raise HTTPException(status_code=404, detail="no outline for this lake")
+        raise Unavailable(status_code=404, detail="no outline for this lake")
     grid = lake_grid(lake_id, rings)
     clubs = _locations.clubs_on(lake_id)
     now = _now()
     async with httpx.AsyncClient() as client:
-        cached = _lake_view_cache.get(lake_id)
+        cached = run.lake_views.get(lake_id)
         if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
             weather, water = cached[1]
         elif (primed := prepared.lake_weather.pop(lake_id, None)) is not None:
             weather, water = primed, None
             if station := water_stations.for_lake(lake, clubs):
                 water = (await _water(client, station, now))[0]
-            _lake_view_cache[lake_id] = (time.monotonic(), (weather, water))
+            run.lake_views[lake_id] = (time.monotonic(), (weather, water))
         else:
             try:
                 weather = await open_meteo.fetch_many(
@@ -1344,11 +989,11 @@ async def lake_view_inputs(lake_id: str) -> tuple:
             except httpx.HTTPError as e:
                 body = e.response.text[:300] if isinstance(e, httpx.HTTPStatusError) else ""
                 logging.getLogger(__name__).warning("Open-Meteo failed for lake view %s: %r %s", lake_id, e, body)
-                raise HTTPException(status_code=503, detail="weather service unavailable, try again shortly")
+                raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
             water = None
             if station := water_stations.for_lake(lake, clubs):
                 water = (await _water(client, station, now))[0]
-            _lake_view_cache[lake_id] = (time.monotonic(), (weather, water))
+            run.lake_views[lake_id] = (time.monotonic(), (weather, water))
         # DWD lake warnings are per lake area, so any club on the lake finds them.
         warnings = (await _warnings(client, clubs[0], now))[1] if clubs else []
     return lake_id, grid, weather, warnings, water.celsius if water else None, now

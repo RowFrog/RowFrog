@@ -22,7 +22,8 @@ Android may follow later.
 > `RowFrogWidget`, `RowFrogTests`, `RowFrogUITests`) and the Python package is `rowfrog`.
 
 Hidden switches, test steps, launch arguments, workflows and the secrets they
-need are in the **[handbook](docs/handbook.md)**.
+need are in the **[handbook](docs/handbook.md)**. How code here should read is in the
+**[coding guideline](docs/coding-guideline.md)**.
 
 ## What the app does
 
@@ -332,7 +333,10 @@ an even grid that adds arrows as you zoom in, longer in stronger wind),
 gusts, air temperature, feels like, humidity, air pressure, visibility and the
 rain forecast, made by the publishing job from DWD's ICON-D2 model (about 2 km,
 its native grid) for each hour of the forecast, with no Open-Meteo calls;
-visibility comes from ICON-D2-RUC and ends at 27 hours (`docs/decisions/0089`). Lightning in the last
+visibility came from ICON-D2-RUC (up to 27 hours) until DWD stopped publishing
+it about 8 Dec 2026; since 12 Dec the visibility map is estimated from ICON-D2's
+humidity for every map hour to 48 hours, the same formula as the club pages but
+without ECMWF IFS (`docs/decisions/0089`, `0106`). Lightning in the last
 hour and the UV index come live from DWD, fog and low cloud from the
 EUMETSAT satellite (`ios/RowFrog/WeatherMap.swift`,
 `backend/rowfrog/sources/icon_d2_maps.py`). In the detail view the map sits
@@ -357,7 +361,7 @@ the club's forecast was last updated ("Model run 06 UTC · updated 10:01",
 `docs/decisions/0039`); the club list and the widgets show the same update
 time, and when the run was ready and when the phone loaded it are in "How
 often data is updated". The website shows the same header and sheet, and loads the club page again when you come back to
-its tab after more than 10 minutes (it has no Refresh button).
+its tab after more than 10 minutes (it has no Refresh button); an open lake map draws the newer lake view in place, keeping its time, layer, route and position, as the app does.
 
 **Data use.** Forecasts that have not changed are not downloaded again, and
 the club list is kept on the phone for a day. Each club's last forecast is kept
@@ -610,7 +614,8 @@ layers, browsing by country and adding a place, Arrange this page, units,
 appearance, background pictures, the tour (on a first visit with the
 home base and more clubs to pick, as in the app) and the tips, the River and Canal view with the Current tile, and the rain radar in
 the rain tile (the radar card is off by default, as in the app). What a visitor picks stays in their browser. On iPhone and iPad its text
-follows the device's text size, as the app does. Added to the Home Screen, it opens straight on the forecasts, without the welcome page.
+follows the device's text size, as the app does. Added to the Home Screen, it opens straight on the forecasts, without the welcome page. Coming back to the page, it checks for a newer build at most every 10 minutes
+and loads it, unless a sheet, a full-screen map or list editing is open (#949).
 
 ## Layout
 
@@ -629,6 +634,7 @@ follows the device's text size, as the app does. Added to the Home Screen, it op
 | `testdata/api/v1/` | Sample API files (MRC 1880's forecast, the Starnberger See lake view since #725, the lake list and the country lists) that the backend, app and website tests all read, so a change to the format shows up in all three (see the handbook's Tests section). |
 | `testdata/coverage-floor.json` | The lowest test coverage each part may drop to (backend, scripts, Workers, website, app); CI fails a job more than 0.5 points below it. Raise a floor in the PR that adds tests; lower one only with a decision record (`docs/decisions/0091`). |
 | `testdata/known-flakes.json` | Known flaky iOS CI failures, each with a pattern, a note and where it was seen; when an iOS job fails, `scripts/known_flakes.py` labels each failure in the run summary as one of these or as NEW (plan row 27). Add an entry once a flake is understood, remove it once its cause is fixed. |
+| `testdata/lint-counts.json` | ruff's readability findings per rule in `backend/` and `scripts/`; CI fails when one grows (decision 0113). |
 | `testdata/limits.json` | The app's starting boat limits that the backend, app and website tests all check, so the three give the same light. |
 | `testdata/reasons.json` | Every reason the backend may send for an amber or red light; the backend test checks its modules and the sample files against it, and the app and website tests check each has a label and sentence (an unknown one shows "Other condition"). |
 | `testdata/rules/` | Shared rule tables (lake view colours, route rules, the cold-water badge and shore) with expected values from a separate implementation, which the app and website tests both check. |
@@ -637,9 +643,11 @@ follows the device's text size, as the app does. Added to the Home Screen, it op
 | `testdata/states/` | Cases that the app's and the website's tests both run: the statecharts in `ios/RowFrog/Charts/` (the route editor, and the first start since `docs/decisions/0084`) and the shared state tables (forecast status, shore lights season, warning groups). |
 | `testdata/units.json` | The unit table (values shown in each unit, Beaufort forces at the limits, decimals) that the app and website tests both check. |
 | `docs/handbook.md` | The handbook: hidden features, how to test them, launch arguments, workflows and secrets. |
+| `docs/coding-guideline.md` | How code here should read (Swift, Python, JavaScript), after *Clean Code*: a yardstick for new and touched code and for reviews (`docs/decisions/0112`). |
 | `docs/decisions/` | One short record per owner decision (date, decision, why, what was turned down, where in the code), with an index that says how to add one. |
 | `docs/screenshots/` | Not in git: the "App screenshots" workflow writes here on the runner and attaches each set to its run as the "screenshots" download and to the branch `screenshots/<branch>` without history (see the handbook). |
 | `scripts/` | Catalog imports, lake outlines, publishing, checks and background drawing. Finished research probes and their workflows are parked in `scripts/probes/`, with a note of where each result went. |
+| `CLAUDE.md` | The short rules every session that changes this repository starts with (guideline, git identity, no personal data, checks; decision 0113). The PR template (`.github/pull_request_template.md`) has five tick boxes. |
 | `CREDITS.md` | Data sources, licences and the credits the app must show. |
 
 ## Club catalog
@@ -734,7 +742,7 @@ bulk queries per run. Weather is only loaded again after
 a weather model has a new run, which keeps the job within Open-Meteo's free
 limit; for ICON-D2 each run first asks Open-Meteo's free `meta.json` whether
 the new run has arrived, and the arrival times are kept at
-`v1/status/model-runs` (last two weeks). Visibility (fog) comes straight from DWD's newest ICON-D2-RUC run (hourly runs, up to 27 hours ahead; empty after that for now), read once per weather load with no Open-Meteo calls, since Open-Meteo's ICON models have had none since 30 Nov 2026 and DWD's new folders have it only in ICON-D2-RUC (`docs/decisions/0087`, `0089`). A club forecast or lake view whose
+`v1/status/model-runs` (last two weeks). Visibility (fog) came straight from DWD's newest ICON-D2-RUC run (hourly runs, up to 27 hours ahead), read once per weather load with no Open-Meteo calls, since Open-Meteo's ICON models have had none since 30 Nov 2026 and DWD's new folders had it only in ICON-D2-RUC (`docs/decisions/0087`, `0089`). Since about 8 Dec 2026 DWD publishes no visibility for ICON-D2-RUC either (checked 12 Dec, `docs/decisions/0096`). Since 12 Dec 2026 each hour's visibility at a club's point is the blend of two estimates: ECMWF IFS visibility from Open-Meteo (one call per point every 6 hours) and one worked out from the forecast's own humidity (95 % about 10 km, 100 % fog); with one missing, the other alone (`docs/decisions/0106`, to be checked against stations again after a few weeks). A club forecast or lake view whose
 content did not change keeps its published file (only its time stamp would
 differ), so the app's next load gets a 304 and downloads nothing. When a station's water temperature fails to load, the last good reading
 stands in for up to 6 hours. For clubs people use it also loads the 8-day outlook after each model
@@ -788,6 +796,7 @@ More detail, including the secrets each one needs, is in the
 | **Usage limits** (`budget-check.yml`) | Once a day compares the calls with Open-Meteo's and Copernicus' free limits and Cloudflare's free Worker and database limits and comments on the "Usage limits" issue at 70 % (warning) and 85 % (alert), plus a monthly summary. Its report has a "Calls by category" table (yesterday with the 7-day average, and the app's requests by kind). |
 | **Austria and Switzerland club catalogs** (`alpine-catalogs.yml`) | Rebuilds the `at-*` and `ch-*` catalogs (Swiss Rowing only when ticked by hand). By hand, or when its scripts change on `main`. |
 | **Merge Dependabot updates** (`dependabot-merge.yml`) | Dependabot (`.github/dependabot.yml`) opens one PR a month per kind with the minor and patch updates (backend `uv.lock`, the npm tools in `package.json`, the GitHub Actions; a release must be 7 days old first), each major update as its own PR, and a PR for each security fix straight away. Once CI passes on a backend PR that changes only those versions and moves no package to a new major (`scripts/lock_majors.py`), this workflow merges it; majors, npm and Actions PRs, and any PR whose CI fails, wait for a person. |
+| **PR rules** (`pr-rules.yml`) | Fails a PR with personal data in it (a hidden comment, a "Requested by" line, an e-mail address other than the project's, an @-mention outside code, an assignee or a review request) or a commit without the project's git identity (`scripts/check_pr_rules.py`, decision 0113). Runs again when the PR's text is edited. |
 | **Pins installable everywhere** (`pins.yml`) | Fails a PR that sets `.python-version`, `.nvmrc`, `.uv-version` or `.xcodegen-version` to a version GitHub, the Pi or the Mac can't install (`scripts/check_pins_available.py`; owner rule, 21 Nov 2026). Runs on such PRs and on `main`, and by hand before the monthly dependency check proposes new pins. |
 | **Forecast timer** (`timer-worker.yml`) | Deploys the Cloudflare Worker in `cloudflare/timer/` that starts Publish forecasts at :00 and :30. By hand with `deploy` ticked, and by itself when `cloudflare/timer/` changes on `main`. Needs `PUBLISH_TIMER_TOKEN`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. |
 | **Place suggestions** (`suggestions-worker.yml`) | Deploys the Cloudflare Worker that turns place and launch point suggestions into GitHub issues. Needs `SUGGESTIONS_GITHUB_TOKEN`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. |

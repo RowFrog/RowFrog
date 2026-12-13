@@ -112,11 +112,11 @@ def test_river_clubs_forecast_carries_the_gauge(monkeypatch):
     monkeypatch.setattr(api, "_air_days", nothing)
     monkeypatch.setattr(river, "gauge_for", lambda club_id: KOELN if club_id == club.id else None)
     monkeypatch.setattr(api.pegelonline, "fetch_series", series)
-    api._cache.clear()
-    api._gauge_cache.clear()
+    api.run.forecasts.clear()
+    api.run.gauges.clear()
     body = TestClient(api.app).get(f"/clubs/{club.id}/forecast").json()
-    api._cache.clear()
-    api._gauge_cache.clear()
+    api.run.forecasts.clear()
+    api.run.gauges.clear()
     assert body["river"]["now"]["state"] == "shipping_stopped"
     assert body["river"]["gauge"]["name"] == "Köln"
     first = body["hours"][0]

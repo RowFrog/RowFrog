@@ -8,6 +8,19 @@ func tr(_ english: String) -> String {
     return Device.words(German.table[english] ?? english)
 }
 
+/// A credit line from the API in the app's language: each " · " part on its own, and the
+/// Commission's Copernicus notices with their years in BKG's German wording of the legal notice
+/// ("Enthält veränderte Copernicus Sentinel-Daten 2026"; decision 0109). The website's credit()
+/// (i18n.js) does the same.
+func trCredit(_ credit: String) -> String {
+    credit.components(separatedBy: " · ").map { part in
+        let sentinel = "Contains modified Copernicus Sentinel data ", service = "Contains modified Copernicus Service information "
+        if part.hasPrefix(sentinel) { return tr("Contains modified Copernicus Sentinel data %@", String(part.dropFirst(sentinel.count))) }
+        if part.hasPrefix(service) { return tr("Contains modified Copernicus Service information %@", String(part.dropFirst(service.count))) }
+        return tr(part)
+    }.joined(separator: " · ")
+}
+
 /// As `tr`, for a short English word whose German differs by place (the
 /// route's "Clear" is "Löschen", the sky's is "Klar"): German comes from `key`.
 func tr(_ english: String, key: String) -> String {
@@ -299,17 +312,16 @@ enum German {
         "Dry": "Trocken",
         "Measured %@": "Gemessen %@",
         "No lake station": "Keine Messstation im See",
-        "No station measures the water of this lake, and no satellite has seen it clearly in the last 30 days.":
-            "Keine Messstelle misst das Wasser dieses Sees, und kein Satellit hat ihn in den letzten 30 Tagen klar gesehen.",
+        "No station measures the water of this lake, and no satellite has seen it clearly in the last 32 days.":
+            "Keine Messstelle misst das Wasser dieses Sees, und kein Satellit hat ihn in den letzten 32 Tagen klar gesehen.",
         "No fog": "Kein Nebel",
         "Next 48 hours": "Nächste 48 Stunden",
         "Show 24 more hours": "24 weitere Stunden zeigen",
         "Show fewer hours": "Weniger Stunden zeigen",
         "Club page columns": "Spalten der Vereinsseite",
         "Share diagnosis log": "Diagnoseprotokoll teilen",
-        "Draw as in Low Power Mode": "Wie im Stromsparmodus zeichnen",
-        "Draw as in Low Power Mode: solid tiles, bar buttons and clock strip instead of blur and glass, also with Low Power Mode off; a test for the closings on return. If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it.":
-            "Wie im Stromsparmodus zeichnen: Kacheln, Leistenknöpfe und Uhrzeitleiste deckend statt unscharf und Glas, auch ohne Stromsparmodus; ein Test für das Schließen beim Zurückkehren. Wenn iOS Row Frog beim Zurückkehren geschlossen hat, teile dieses Protokoll mit den Entwicklern. Es listet die letzten Schritte beim Verlassen und Öffnen der App mit Uhrzeit sowie die Berichte von iOS selbst. Es bleibt auf dem iPhone, bis du es teilst.",
+        "If iOS closed Row Frog as you came back to it, share this log with the developers. It lists the last steps in and out of the app, with times, and iOS's own reports. It stays on the phone until you share it.":
+            "Wenn iOS Row Frog beim Zurückkehren geschlossen hat, teile dieses Protokoll mit den Entwicklern. Es listet die letzten Schritte beim Verlassen und Öffnen der App mit Uhrzeit sowie die Berichte von iOS selbst. Es bleibt auf dem iPhone, bis du es teilst.",
         "Fold the 48 hours": "48 Stunden falten",
         "One line per night": "Eine Zeile pro Nacht",
         "Every night hour": "Jede Nachtstunde",
@@ -525,6 +537,14 @@ enum German {
         "%@ · lake free of cloud": "%@ · See wolkenfrei",
         "%@ · lake %@%% cloudy": "%@ · See zu %@ %% bewölkt",
         "Satellite ice map, %@": "Satelliten-Eiskarte, %@",
+        // BKG's German translation of the Commission's Copernicus legal notice (sentinel_data_legal_notice_deu.pdf).
+        "Contains modified Copernicus Sentinel data %@": "Enthält veränderte Copernicus Sentinel-Daten %@",
+        "Contains modified Copernicus Service information %@": "Enthält veränderte Copernicus Diensteinformationen %@",
+        "Ice: Copernicus Land Monitoring Service (Lake Ice Extent)": "Eis: Copernicus Land Monitoring Service (Seeeis-Ausdehnung)",
+        "Water temperature estimate: Copernicus Land Monitoring Service (Lake Surface Water Temperature)":
+            "Wassertemperatur-Schätzung: Copernicus Land Monitoring Service (Seeoberflächentemperatur)",
+        "Water temperature estimate: Landsat courtesy of the U.S. Geological Survey":
+            "Wassertemperatur-Schätzung: Landsat mit freundlicher Genehmigung des U.S. Geological Survey",
         "Shore": "Ufer",
         "Ice map": "Eiskarte",
         "Why only every few days?": "Warum nur alle paar Tage?",

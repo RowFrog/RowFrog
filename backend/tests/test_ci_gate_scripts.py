@@ -29,7 +29,7 @@ def write(root, files):
 
 
 BACKEND = {
-    "backend/rowfrog/api.py": 'ATTRIBUTION = ["Weather data by Open-Meteo"]\nWARNING_CREDIT = {\n    "dwd": "Warnings by DWD",\n}\n',
+    "backend/rowfrog/club_forecast.py": 'ATTRIBUTION = ["Weather data by Open-Meteo"]\nWARNING_CREDIT = {\n    "dwd": "Warnings by DWD",\n}\n',
     "backend/rowfrog/weather_models.py": 'CHOICES = {\n    "icon": "German model",\n}\n',
 }
 TABLE = ('let german = [\n    "Wind": "Wind",\n    "Gusts %@": "Böen %@",\n    "Weather data by Open-Meteo": "Wetterdaten von Open-Meteo",\n'

@@ -33,6 +33,29 @@ test("without a kept copy the error still shows", async () => {
   await assert.rejects(loadCountryIndex());
 });
 
+test("a tab left open asks for the catalog again after a day (stale copies audit #10)", async () => {
+  const renamed = [{ ...lakes[0], name: "Starnberger See (renamed)" }];
+  let lists = lakes;
+  answer = (url) => new Response(JSON.stringify(String(url).endsWith("countries/index") ? countries : lists), { status: 200 });
+  globalThis.fetch = async (url) => answer(url);
+  assert.deepEqual(await loadCatalog(), lakes);
+  lists = renamed;
+  // Within the day: this visit's copy, no download.
+  assert.deepEqual(await loadCatalog(), lakes);
+  const realNow = Date.now;
+  try {
+    const later = realNow() + 25 * 3600e3;
+    Date.now = () => later;
+    assert.deepEqual(await loadCatalog(), renamed);
+    // The server down a day later still: the last good copy serves.
+    Date.now = () => later + 25 * 3600e3;
+    answer = () => new Response("Bad gateway", { status: 502 });
+    assert.deepEqual(await loadCatalog(), renamed);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test("map links follow the device until picked: Apple Maps on iPhone and iPad, Google Maps elsewhere", async () => {
   const { deviceMapsApp } = await import("../public/app/shared.js");
   assert.equal(deviceMapsApp("Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X)", 5), "apple");

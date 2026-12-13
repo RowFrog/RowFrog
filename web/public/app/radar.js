@@ -427,15 +427,24 @@ export function radarRegion(point) {
   };
 }
 
-export function radarUrl(region, at) {
+/**
+ * One radar picture of the region. `reference`: the latest radar picture's time. DWD draws its
+ * nowcast again every 5 minutes for the same times, and a forecast time later becomes a
+ * measurement, so a frame after the reference carries the reference it was drawn from (`made`,
+ * which DWD ignores): a newer nowcast, or the measurement, is a new picture, not the one kept
+ * by time alone (stale copies audit #7, 12 Dec 2026).
+ */
+export function radarUrl(region, at, reference = null) {
   const query = new URLSearchParams({
     SERVICE: "WMS", VERSION: "1.3.0", REQUEST: "GetMap", LAYERS: LAYER, STYLES: "", CRS: "EPSG:3857", BBOX: region.bbox.join(","),
     WIDTH: "1024", HEIGHT: "1024", FORMAT: "image/png8", TRANSPARENT: "TRUE", TIME: iso(at),
   });
+  const made = base(reference);
+  if (at > made) query.set("made", iso(made));
   return `${DWD_WMS}?${query}`;
 }
 
-/** Pictures loaded in this visit, by URL; a frame shown again needs nothing new. */
+/** Pictures loaded in this visit, by URL (time, and for a forecast the picture it starts from); a frame shown again needs nothing new. */
 const pictures = new Map();
 
 function picture(url) {
@@ -466,8 +475,8 @@ export function radarOverlay(L, map, point) {
   let overlay = null;
   let wanted = null;
   return {
-    async show(at) {
-      const url = radarUrl(region, at);
+    async show(at, reference = null) {
+      const url = radarUrl(region, at, reference);
       wanted = url;
       if (!(await picture(url)) || wanted !== url) return;
       if (overlay) overlay.setUrl(url);
@@ -505,6 +514,8 @@ export async function openRadarMap(point, reference, mark = "house") {
   closeTip(document, "rainRadar");
   const step = radarStep();
   const frames = radarFrames(reference, step);
+  // Fixed while the map is open, so the pictures loaded first are the ones shown.
+  const made = base(reference);
   const nowIndex = 60 / step;
   const region = radarRegion(point);
   const panel = document.createElement("div");
@@ -521,7 +532,7 @@ export async function openRadarMap(point, reference, mark = "house") {
   }).addTo(map);
   map.fitBounds([[point.lat - 0.6, point.lon - 0.8], [point.lat + 0.6, point.lon + 0.8]], { animate: false });
   L.marker([point.lat, point.lon], { icon: clubPin(L, mark), interactive: false, keyboard: false }).addTo(map);
-  const overlay = L.imageOverlay(radarUrl(region, frames[nowIndex]), region.bounds, { opacity: 0.75, interactive: false }).addTo(map);
+  const overlay = L.imageOverlay(radarUrl(region, frames[nowIndex], made), region.bounds, { opacity: 0.75, interactive: false }).addTo(map);
   let index = nowIndex;
   let playing = false;
   let timer = null;
@@ -542,7 +553,7 @@ export async function openRadarMap(point, reference, mark = "house") {
   panel.querySelector("#rm-done").addEventListener("click", close);
 
   const show = () => {
-    const url = radarUrl(region, frames[index]);
+    const url = radarUrl(region, frames[index], made);
     // A picture still loading keeps the last one rather than an empty map.
     if (loaded.has(frames[index])) overlay.setUrl(url);
   };
@@ -608,7 +619,7 @@ export async function openRadarMap(point, reference, mark = "house") {
   const worker = async () => {
     while (next < order.length && panel.isConnected) {
       const i = order[next++];
-      if (await picture(radarUrl(region, frames[i]))) loaded.add(frames[i]);
+      if (await picture(radarUrl(region, frames[i], made))) loaded.add(frames[i]);
       else failedCount++;
       if (!panel.isConnected) return;
       if (i === index) show();

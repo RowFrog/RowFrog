@@ -57,9 +57,11 @@ extension ForecastStore {
     /// The state of a club's forecast as the page shows it.
     func status(_ clubID: String, at date: Date = .now) -> ForecastStatus {
         let shown = forecast(clubID)
+        // This club's state only, so a page isn't redrawn for other clubs' downloads (decision 0108).
+        let load = state(clubID)
         return .of(
             hasForecast: shown != nil, outOfDate: shown?.isStale(at: date) ?? false,
-            loading: loading.contains(clubID), failure: failures[clubID])
+            loading: load?.isLoading ?? false, failure: load?.failure)
     }
 }
 

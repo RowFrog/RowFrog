@@ -5,7 +5,7 @@
 // (api.rowfrog.com/v1). No account and no cookies: the chosen clubs, units,
 // boat, language and the accepted safety notice stay in this browser.
 
-import { t, num, locale, setLanguage, savedLanguage, resolve, lang, intl } from "./i18n.js";
+import { t, num, locale, setLanguage, savedLanguage, resolve, lang, intl, credit } from "./i18n.js";
 import { icon, filledIcon, skyArt } from "./icons.js";
 import { baseMap } from "./basemap.js";
 import { followTextSize } from "./textsize.js";
@@ -16,7 +16,7 @@ import {
   precipitationText, lightTitle, reasonLabel, warningInfoOnly, warningSlippery, lakeTitle, hourExplanation, noteText, reasonExplanation, coldWaterText,
   coldWaterBadge, setTitle, dot, skySymbol, CONDITION_ICONS, conditionIcon, conditionGraphic, card as cardHtml, sunPath, openSheet, openMenu,
   loadLeaflet, adviceOnly, footerLinks, unitSymbol, inUnit, pressureNumber, usesAMPM, hourOnly,
-  applyAppearance, unitId, setUnit, TIME_FORMATS, DATE_FORMATS, dateText, dataSaving, clubNameHtml, refreshSavedClubs, refreshFailure, markIcon, closeX, keptForecast } from "./shared.js";
+  applyAppearance, unitId, setUnit, TIME_FORMATS, DATE_FORMATS, dateText, dataSaving, clubNameHtml, refreshSavedClubs, refreshFailure, markIcon, closeX, keptForecast, serverHasNewerBuild } from "./shared.js";
 import {
   isStale, shownLight, nowHour, nextHours, UNITS, compass, searchClubs, town, localDay, SKY_TITLES, skyIcon, REASONS,
   lightFor, reasonCondition, feelsLikeNote, pressureChange, pressureTrend, estimatedWater, iceOff, ICE_TITLES, iceValue, sunState,
@@ -24,7 +24,7 @@ import {
   waterForHour, key, nightParts, nightSummary, sky, hourHalves, sunDaysOf, nearbyCondition, shownReasons, shownWind, shownWaveHeightM, shownVisibilityM,
   forecastStatus, coarserModel, endsAtSunrise, loadable, shoreLightsState, daylightAt, warningGroups, dataTime,
 } from "./logic.js";
-import { fillLakeCard, renderLakeMap, renderAllRoutes, openSharedRoutes, forgetView, splitClubPins } from "./lakeview.js";
+import { fillLakeCard, renderLakeMap, refreshLakeMap, renderAllRoutes, openSharedRoutes, forgetView, splitClubPins } from "./lakeview.js";
 import { clubhouseOf, showsOars } from "./lake.js";
 import { suggestRow, openSuggestLaunchPoint } from "./suggest.js";
 import { osmPlaceCard } from "./osmplace.js";
@@ -1443,11 +1443,16 @@ function reloadOthers(except, onlyDue) {
 
 /**
  * Back in the tab: the club page or the list in front loads again first, its
- * lake view too, then the other saved clubs; clubs loaded in the last ten
+ * lake view too (or the open lake map, in place), then the other saved clubs; clubs loaded in the last ten
  * minutes stay as they are (ForecastStore.refreshOnReturn).
  */
 function refreshOnReturn() {
   const hash = location.hash.replace(/^#/, "");
+  // The lake map stays where it is: a newer lake view is drawn in place, keeping the time, the route and the map's position.
+  if (hash.startsWith("/lake/")) {
+    refreshLakeMap().finally(() => reloadOthers(null, true));
+    return;
+  }
   const club = hash.match(/^\/club\/([^/?]+)$/);
   const onList = hash === "/list" || hash === "" || hash === "/";
   const shown = club ? decodeURIComponent(club[1]) : !onList ? null : hash === "/list" || !store.clubs.length ? null : store.clubs[0].id;
@@ -2616,7 +2621,7 @@ function credits(forecast, club) {
       swissrowing: t("Club data: Swiss Rowing (swissrowing.ch). Launch point geocoded with © OpenStreetMap contributors, ODbL"),
     }[club.source] ?? t("Launch point from © OpenStreetMap contributors, ODbL");
   }
-  return `<div class="credits">${(forecast.attribution ?? []).map((a) => `<p>${h(t(a))}</p>`).join("")}${clubData ? `<p>${h(clubData)}</p>` : ""}</div>`;
+  return `<div class="credits">${(forecast.attribution ?? []).map((a) => `<p>${h(credit(a))}</p>`).join("")}${clubData ? `<p>${h(clubData)}</p>` : ""}</div>`;
 }
 
 // ---- Settings ----------------------------------------------------------------------
@@ -2967,14 +2972,18 @@ function renderSettings(topic = null) {
     await forgetOwnPictures();
     try {
       for (const name of Object.keys(localStorage)) if (name.startsWith("rf.") && !FACTORY_KEEPS.includes(name)) localStorage.removeItem(name);
-    } catch {}
+    } catch (error) {
+      console.warn("RowFrog: resetting the settings failed", error);
+    }
     location.reload();
   });
   root.querySelector("#reset")?.addEventListener("click", () => {
     if (!confirm(t("Delete your clubs, settings and the accepted safety notice from this browser?"))) return;
     try {
       for (const name of Object.keys(localStorage)) if (name.startsWith("rf.")) localStorage.removeItem(name);
-    } catch {}
+    } catch (error) {
+      console.warn("RowFrog: deleting the saved data failed", error);
+    }
     location.hash = "#/";
     route();
   });
@@ -3437,8 +3446,14 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("rf-boat-picked", () => route(false));
 // Back on the page after a while: show fresh numbers.
+// A newer website on the server (a deploy while the Home Screen app stayed open): load it, unless
+// something is open that a reload would lose (a sheet, a full-screen map, the list being edited).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshOnReturn();
+  if (document.visibilityState !== "visible") return;
+  refreshOnReturn();
+  serverHasNewerBuild().then((newer) => {
+    if (newer && document.visibilityState === "visible" && !editing && !document.querySelector("dialog[open], .wm-full")) location.reload();
+  });
 });
 
 applyAppearance();

@@ -9,7 +9,7 @@ The files are plain GRIB2 on the native triangular grid: one value per cell,
 542,040 cells for ICON-D2 and ICON-D2-RUC, which share the grid. The cells'
 centres are the run's CLAT and CLON files (degrees). This module reads values
 and finds the cell nearest to any point, for the weather maps (icon_d2_maps)
-and the visibility (dwd_visibility).
+and the DWD ladder (dwd_ladder, dwd_store).
 
 Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 """

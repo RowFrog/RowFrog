@@ -26,6 +26,36 @@ final class LakeViewTests: XCTestCase {
         try APIClient.decoder.decode(LakeView.self, from: Data(json.utf8))
     }
 
+    /// Stale copies audit #12 (12 Dec 2026): a lake view loaded again while the map is open
+    /// keeps the picked time, not its place in the list.
+    func testAReloadedLakeViewKeepsThePickedTime() {
+        let t = { (h: Int) in Date(timeIntervalSince1970: 1_800_000_000 + Double(h) * 3600) }
+        // The newer file starts an hour later: the picked 3 o'clock moves from place 3 to 2.
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(3), in: (1...6).map(t), else: 3), 2)
+        // The picked hour is over and gone: the first hour.
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(0), in: (1...6).map(t), else: 0), 0)
+        // Not in the new file (3-hour steps later on): the hour running at that time.
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(4), in: [t(1), t(3), t(6)], else: 5), 1)
+        // No time known: the old place, kept inside the list.
+        XCTAssertEqual(LakeView.hourIndex(keeping: nil, in: (1...3).map(t), else: 7), 2)
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(2), in: [], else: 1), 0)
+    }
+
+    /// Stale copies audit #12: a newer file for the same hour redraws the lake's colours.
+    func testANewerFileForTheSameHourIsDrawnAgain() throws {
+        let old = try decode()
+        let later = json.replacingOccurrences(
+            of: "\"generatedAt\": \"2026-10-20T12:00:00+00:00\"", with: "\"generatedAt\": \"2026-10-20T12:30:00+00:00\"")
+        let newer = try APIClient.decoder.decode(LakeView.self, from: Data(later.utf8))
+        XCTAssertNotEqual(old.generatedAt, newer.generatedAt)
+        XCTAssertNotEqual(
+            LakeMapView.shownKey(old, hour: old.hours[0], layer: .light, land: false),
+            LakeMapView.shownKey(newer, hour: newer.hours[0], layer: .light, land: false))
+        XCTAssertEqual(
+            LakeMapView.shownKey(old, hour: old.hours[0], layer: .light, land: false),
+            LakeMapView.shownKey(old, hour: old.hours[0], layer: .light, land: false))
+    }
+
     func testStripesCrossTheLakesLongSide() {
         /// A course 3 km long and 100 m wide near Oberschleißheim, turned `degrees` from east.
         func course(_ degrees: Double) -> [[[Double]]] {

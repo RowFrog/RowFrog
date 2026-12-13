@@ -2,7 +2,7 @@
 // club page with the choice of picture, the layers drawn over it and their
 // legend, and the picture full screen with zoom and pan.
 
-import { t, tk, num, locale, intl } from "./i18n.js";
+import { t, tk, num, locale, intl, credit } from "./i18n.js";
 import { icon } from "./icons.js";
 import { API, key } from "./logic.js";
 import { store, getJSON, h, dayLabel, windNumber, openSheet, savingData, mapLimits, temperature, boatControl, closeX } from "./shared.js";
@@ -152,7 +152,7 @@ function caption(lake, shot) {
   // under it in caption size, 2 px below (SatelliteCaption: VStack spacing 2, footnote and caption2).
   return `<div class="sat-caption"><p class="sub small sat-line"><span>${h(overLake(lake) ? (cloud < 1 ? t("%@ · lake free of cloud", dayLabel(shot.date)) : t("%@ · lake %@%% cloudy", dayLabel(shot.date), num(cloud))) : (cloud < 1 ? t("%@ · no cloud", dayLabel(shot.date)) : t("%@ · %@%% cloudy", dayLabel(shot.date), num(cloud))))}</span><button class="link sub sat-why${gap ? " has-gap" : ""}" data-sat-why${gap ? ` data-gap-day="${h(dayLabel(shot.date))}"` : ""} aria-label="${h(gap ? t("Grey area") : t("Why only every few days?"))}">${icon(gap ? "info-fill" : "info")}</button></p>
     ${ice ? `<p class="sub small">${h(t("Satellite ice map, %@", dayLabel(meta.ice.date)))}</p>` : ""}
-    <p class="sub sat-credit">${h(meta.attribution)}${ice && meta.ice.attribution ? ` · ${h(meta.ice.attribution)}` : ""}</p></div>`;
+    <p class="sub sat-credit">${h(credit(meta.attribution))}${ice && meta.ice.attribution ? ` · ${h(credit(meta.ice.attribution))}` : ""}</p></div>`;
 }
 
 /**
@@ -280,7 +280,7 @@ export async function satelliteCard(box, lakeId, clubId, changed) {
     if (savingData() && !tapped.has(lakeId)) {
       box.innerHTML = `<header class="card-title">${icon("earth")}<span>${h(t("Satellite picture"))}</span></header>
         <button class="picture tap-to-load" style="aspect-ratio:${meta.width}/${meta.height}">${icon("circle-arrow-down")}<span>${h(t("Tap to load the picture"))}</span><small>${h(t("Saving data: satellite pictures load only when asked for."))}</small></button>
-        <p class="sub small">${h(meta.attribution)}</p>`;
+        <p class="sub small">${h(credit(meta.attribution))}</p>`;
       box.querySelector(".tap-to-load").addEventListener("click", () => {
         tapped.add(lakeId);
         show();

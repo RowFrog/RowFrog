@@ -97,6 +97,20 @@ struct LakeView: Decodable, Hashable {
     func hourIndex(at date: Date = .now) -> Int {
         hours.lastIndex { $0.time <= date } ?? 0
     }
+
+    /// The hour to show once the lake view was loaded again while the map was open: the same
+    /// time as before, else the hour running at it, else the old place (stale copies audit #12,
+    /// 12 Dec 2026). A newer file usually starts an hour later, so the old place showed the
+    /// next hour, not the one picked.
+    static func hourIndex(keeping time: Date?, in times: [Date], else index: Int) -> Int {
+        guard !times.isEmpty else { return 0 }
+        if let time {
+            if let same = times.firstIndex(of: time) { return same }
+            if let running = times.lastIndex(where: { $0 <= time }) { return running }
+            return 0
+        }
+        return min(max(index, 0), times.count - 1)
+    }
 }
 
 struct LakeGrid: Decodable, Hashable {

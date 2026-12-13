@@ -19,6 +19,15 @@ final class WeatherMapCoverTests: XCTestCase {
 
     private let starnberg = Coordinate(lat: 47.9, lon: 11.3)
 
+    /// Stale copies audit #6 (12 Dec 2026): each run's value files are in the run's own folder.
+    func testValueFilesAreReadFromTheRunsFolder() throws {
+        var old = try index()
+        XCTAssertNil(old.folder)
+        XCTAssertEqual(old.path(tile: "e9n46", value: "wind"), "maps/e9n46/wind")
+        old.folder = "2026102612"
+        XCTAssertEqual(old.path(tile: "e9n46", value: "wind"), "maps/2026102612/e9n46/wind")
+    }
+
     func testStartAreaNeedsOnlyTheClubsTile() throws {
         let cover = try index().cover(MapArea(around: starnberg, km: 50))
         XCTAssertEqual(cover.map(\.tile.id), ["e9n46"])

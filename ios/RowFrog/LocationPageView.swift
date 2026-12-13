@@ -395,7 +395,7 @@ struct LocationPageView: View {
                     .cardBackground(surface, cornerRadius: 18)
             }
             .id("arrange")
-            UpdateCyclesButton(forecast: forecast, loaded: forecasts.loadedAt[club.id])
+            UpdateCyclesButton(forecast: forecast, loaded: forecasts.state(club.id)?.loadedAt)
             credits(forecast)
         }
         .frame(maxWidth: .infinity)
@@ -564,7 +564,7 @@ private extension LocationPageView {
 
     private func credits(_ forecast: ClubForecast) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(forecast.attribution, id: \.self) { Text(tr($0)) }
+            ForEach(forecast.attribution, id: \.self) { Text(trCredit($0)) }
             if club.isOwnPlace {
                 Text(tr("Your own place, kept on this iPhone. No waves, water temperature or warnings here."))
             } else if !club.launchPointVerified {

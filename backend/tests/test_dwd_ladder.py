@@ -93,7 +93,7 @@ def test_rows_in_open_meteos_meaning():
     assert row["wind_direction_10m"][0] == pytest.approx(270.0), "u > 0 blows from the west"
     assert row["precipitation"][0] == pytest.approx(0.5), "the hour before the time stamp"
     assert row["pressure_msl"][0] == pytest.approx(1013.0)
-    assert row["visibility"][0] == 800
+    assert "visibility" not in row, "DWD stopped publishing VIS for ICON-D2-RUC (8 Dec 2026)"
     start = part.rows[run]
     assert start["temperature_2m"][0] == pytest.approx(10.0), "the run's own hour has a row"
     assert "precipitation" not in start, "no rain of the hour before the run"
@@ -164,10 +164,10 @@ def test_forecasts_parse_like_open_meteo_and_name_their_model():
     assert first.time == start and first.temperature_c == pytest.approx(10.0)
     assert first.precipitation_mm == pytest.approx(0.5), "rain under the hour it falls (parse)"
     assert first.dew_point_c is not None and first.apparent_temperature_c is not None
-    assert first.visibility_m == 800
+    assert first.visibility_m is None, "no VIS from DWD since 8 Dec 2026"
     assert hours[-1].precipitation_mm is not None, "the last hour keeps its rain"
     assert sources[0] == "ICON-D2-RUC" and sources[-1] == "ICON global"
-    assert hours[40].visibility_m is None, "no visibility after RUC"
+    assert hours[40].visibility_m is None
 
 
 def test_points_outside_a_model_get_none():
