@@ -55,10 +55,9 @@ line-length = 140
 target-version = "py312"
 
 [tool.ruff.lint]
-# B (likely bugs) since plan row 21. B905 (zip without strict=) follows in its own
-# PR, as each zip needs a look at whether its lengths must match.
+# B (likely bugs) since plan row 21. Each zip says whether its lengths must match
+# (strict=True) or one side may be shorter on purpose (strict=False).
 select = ["F", "E9", "B"]
-ignore = ["B905"]
 
 [tool.ruff.lint.flake8-bugbear]
 # Frozen dataclass: one shared default is safe.

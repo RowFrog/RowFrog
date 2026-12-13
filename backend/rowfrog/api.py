@@ -1077,11 +1077,11 @@ def build_lake_view(
                         "rainMm": None if w.precipitation_mm is None else round(w.precipitation_mm, 1),
                         "hail": w.weather_code in HAIL_CODES,
                     }
-                    for w, other in zip(h.wind, h.point_other or [Light.GREEN] * len(h.wind))
+                    for w, other in zip(h.wind, h.point_other or [Light.GREEN] * len(h.wind), strict=True)
                 ],
                 "zones": [
                     {"light": light.name.lower(), "maxWaveM": round(wave, 2)}
-                    for light, wave in zip(h.zone_lights, h.zone_max_wave_m)
+                    for light, wave in zip(h.zone_lights, h.zone_max_wave_m, strict=True)
                 ],
             }
             for h in hours

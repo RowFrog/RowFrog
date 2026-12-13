@@ -129,9 +129,9 @@ def section(name: str, lat: float, lon: float, data: dict) -> dict:
         if tags.get("tunnel") or tags.get("boat") == "no":
             continue
         ids, geom = e["nodes"], e["geometry"]
-        for nid, p in zip(ids, geom):
+        for nid, p in zip(ids, geom, strict=False):
             coords[nid] = to_m(p["lon"], p["lat"])
-        for a, b in zip(ids, ids[1:]):
+        for a, b in zip(ids, ids[1:], strict=False):
             d = math.dist(coords[a], coords[b])
             info = (e["id"], tags.get("name", ""), e["id"] in lock_ways)
             graph.setdefault(a, []).append((b, d, True, info))

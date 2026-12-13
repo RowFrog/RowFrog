@@ -150,7 +150,7 @@ def test_forecast_carries_todays_water_on_with_the_coming_air():
     assert [d for d, _ in days] == [today + timedelta(days=i) for i in range(8)]
     values = [c for _, c in days]
     # Cold air: the water cools a little each day, never below the air.
-    assert all(a > b for a, b in zip(values, values[1:]))
+    assert all(a > b for a, b in zip(values, values[1:], strict=False))
     assert values[-1] > 2.0
 
 

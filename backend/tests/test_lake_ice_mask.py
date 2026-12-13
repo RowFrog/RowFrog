@@ -14,7 +14,7 @@ GRID = affine.Affine(0.0025, 0.0, -11.00125, 0.0, -0.0025, 72.00125)
 
 
 def window_over(ring, grid=GRID):
-    xs, ys = zip(*ring)
+    xs, ys = zip(*ring, strict=True)
     col0, row0 = ~grid @ (min(xs), max(ys))
     col1, row1 = ~grid @ (max(xs), min(ys))
     col0, row0 = int(col0) - 2, int(row0) - 2

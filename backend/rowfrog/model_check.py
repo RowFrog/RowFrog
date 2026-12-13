@@ -125,7 +125,7 @@ def rows_from_payload(payload, points: list[Point], model: str, issued: datetime
     `issued` None means archived forecasts, whose lead time is unknown."""
     answers = payload if isinstance(payload, list) else [payload]
     rows = []
-    for point, answer in zip(points, answers):
+    for point, answer in zip(points, answers, strict=False):
         h = answer.get("hourly") or {}
         times = h.get("time") or []
 
@@ -134,7 +134,7 @@ def rows_from_payload(payload, points: list[Point], model: str, issued: datetime
 
         for t, ws, wg, wd, tt, pr in zip(
             times, col("wind_speed_10m"), col("wind_gusts_10m"), col("wind_direction_10m"),
-            col("temperature_2m"), col("precipitation"),
+            col("temperature_2m"), col("precipitation"), strict=False,
         ):
             if ws is None:
                 continue

@@ -243,7 +243,7 @@ def main(first: date) -> int:
             age = (d - newest.day).days
             ages.append(age)
             bucket = "1-5" if age <= 5 else "6-10" if age <= 10 else "11-20" if age <= 20 else "21-30"
-            for h, name in zip(LAYERS, header):
+            for h, name in zip(LAYERS, header, strict=False):
                 guess = newest.celsius if h is None else water_estimate.carry(newest.day, newest.celsius, temps[lake.id], d, h)
                 errors[name].append(guess - measured)
                 by_age[(name, bucket)].append(guess - measured)

@@ -661,7 +661,7 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
             spots = [next((c.launch_point.lat, c.launch_point.lon) for c in clubs if c.id == i) for i in ids]
             with call_log.part(True):
                 foggy = _fog(spots, [from_ladder[i] for i in ids])
-            from_ladder = dict(zip(ids, foggy))
+            from_ladder = dict(zip(ids, foggy, strict=True))
         for c in clubs:
             if c.id in from_ladder:
                 state.clubs[c.id] = (now, from_ladder[c.id])
@@ -701,7 +701,7 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
             if group:
                 with call_log.part(in_use):
                     loaded, trouble = asyncio.run(_batched([(s[0], s[1]) for s in group], hourly))
-                forecasts.update(zip(group, loaded))
+                forecasts.update(zip(group, loaded, strict=True))
                 problems += trouble
         points = len(due_spots)
         count_sleet([at[s][0] for s in due_spots if s[2]], FETCH_HOURS)
@@ -930,7 +930,7 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
         print(f"  dwd ladder failed: {type(e).__name__}: {e}")
         return None
     out = LadderWeather(
-        at=dict(zip(points, built)),
+        at=dict(zip(points, built, strict=True)),
         run=ladder.parts[0].run if ladder.parts else None,
         lines=lines,
         describe=ladder.describe(now),
@@ -1031,7 +1031,7 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
     for model, model_clubs in by_model.items():
         stale = [c for c in model_clubs if due(state.models.get(f"{c.id}@{model}", (None,))[0], now, WEATHER_HOURS["used"])]
         if stale:
-            for club, weather in zip(stale, asyncio.run(load(model, stale)) or []):
+            for club, weather in zip(stale, asyncio.run(load(model, stale)) or [], strict=False):
                 state.models[f"{club.id}@{model}"] = (now, weather)
         for club in model_clubs:
             key = f"{club.id}@{model}"
@@ -1077,7 +1077,7 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
         for line in problems:
             print("  lake weather", line)
         per_lake: dict[str, list] = {}
-        for lake_id, weather in zip(owners, forecasts):
+        for lake_id, weather in zip(owners, forecasts, strict=True):
             per_lake.setdefault(lake_id, []).append(weather)
         for lake_id, weathers in per_lake.items():
             if all(w is not None for w in weathers):
@@ -1458,7 +1458,7 @@ def publish_pictures(
             # asked again at the end, one after another, as with one at a time.
             jobs = [job for job in (due(lake_id) for lake_id in queue) if job is not None]
             with ThreadPoolExecutor(at_once, thread_name_prefix="pictures") as pool:
-                for job, result in zip(jobs, pool.map(lambda j: look(*j), jobs)):
+                for job, result in zip(jobs, pool.map(lambda j: look(*j), jobs), strict=True):
                     outcome(job[0], result)
             for lake_id in sorted(again):
                 job = due(lake_id)
@@ -2296,7 +2296,7 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
             build = functools.partial(helper_plan.in_helper, functools.partial(timing.timed, api.lake_view_json))
             # "spawn": fresh processes that import rowfrog themselves, not copies of this one.
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-                for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs)):
+                for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs), strict=True):
                     keep(lake_id, result)
                     if start is not None:
                         starts.append(start)
@@ -2427,7 +2427,7 @@ def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
                 done[lake_id].set_exception(e)
                 continue
             task = []
-            for club, (row, problem) in zip(clubs, outs):
+            for club, (row, problem) in zip(clubs, outs, strict=True):
                 if problem is not None:
                     results[club.id] = problem
                 else:

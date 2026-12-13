@@ -64,7 +64,7 @@ def area_km2(ring: list[tuple[float, float]]) -> float:
         abs(
             sum(
                 x1 * kx * y2 * ky - x2 * kx * y1 * ky
-                for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1])
+                for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True)
             )
         )
         / 2e6
@@ -106,7 +106,7 @@ def read(
             temp = st.read(1, window=window, boundless=True, fill_value=0)
             bits = qa.read(1, window=window, boundless=True, fill_value=1)
             lake = rasterize(
-                [{"type": "Polygon", "coordinates": [list(zip(xs, ys))]}],
+                [{"type": "Polygon", "coordinates": [list(zip(xs, ys, strict=True))]}],
                 out_shape=temp.shape,
                 transform=st.window_transform(window),
             ).astype(bool)

@@ -133,7 +133,7 @@ def place(clubs: list[dict], country: str, report: list[str], id_prefix: str = "
             tags = e.get("tags", {})
             if "waterway" in tags:
                 rings = [[(p["lon"], p["lat"]) for p in e.get("geometry", [])]]
-                segments = [[a, b] for r in rings for a, b in zip(r, r[1:])]
+                segments = [[a, b] for r in rings for a, b in zip(r, r[1:], strict=False)]
                 if segments:
                     waters.append(("river", tags["name"], f"way/{e['id']}", segments))
                 continue

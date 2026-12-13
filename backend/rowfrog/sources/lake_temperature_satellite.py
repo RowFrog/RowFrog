@@ -121,7 +121,7 @@ def shore_distance_m(lon: float, lat: float, ring: list[tuple[float, float]]) ->
     kx = 111_320 * math.cos(math.radians(lat))
     ky = 110_540
     best = math.inf
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
         ax, ay = (x1 - lon) * kx, (y1 - lat) * ky
         bx, by = (x2 - lon) * kx, (y2 - lat) * ky
         dx, dy = bx - ax, by - ay
@@ -173,7 +173,7 @@ def read_lswt(temperature_path: str, quality_path: str, first: date, shores: dic
     found = {}
     with rasterio.open(temperature_path) as ds, rasterio.open(quality_path) as qs:
         for lake_id, ring in shores.items():
-            xs, ys = zip(*ring)
+            xs, ys = zip(*ring, strict=True)
             window = from_bounds(min(xs), min(ys), max(xs), max(ys), ds.transform).round_offsets().round_lengths()
             data = ds.read(1, window=window, boundless=True, masked=True)
             quality = qs.read(1, window=window, boundless=True, fill_value=0)
@@ -272,7 +272,7 @@ def read_landsat(client: httpx.Client, scene: dict, shores: dict[str, list[tuple
             window = from_bounds(left, bottom, right, top, st.transform).round_offsets().round_lengths()
             temp = st.read(1, window=window, boundless=True, fill_value=0)
             bits = qa.read(1, window=window, boundless=True, fill_value=1)
-            lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys))]}], out_shape=temp.shape, transform=st.window_transform(window)).astype(bool)
+            lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys, strict=True))]}], out_shape=temp.shape, transform=st.window_transform(window)).astype(bool)
             for _ in range(LANDSAT_SHORE_PIXELS):
                 lake[1:, :] &= lake[:-1, :].copy()
                 lake[:-1, :] &= lake[1:, :].copy()

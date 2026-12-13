@@ -207,7 +207,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
     rows: dict[datetime, dict[str, np.ndarray]] = {}
     rain_names = [n for n in ("RAIN_GSP", "RAIN_CON") if n in values]
     snow_names = [n for n in ("SNOW_GSP", "SNOW_CON") if n in values]
-    for prev, step in zip(kept, kept[1:]):
+    for prev, step in zip(kept, kept[1:], strict=False):
         gap = step - prev
         tot = values["TOT_PREC"]
         precip = np.maximum(tot[step] - tot[prev], 0) / gap
@@ -369,7 +369,7 @@ def compare(
     same points: temperature (°C), wind and gusts (m/s), cloud cover (%), rain (mm/h), whether it
     rains (share of hours that agree), visibility (share agreeing on below 1000 m)."""
     acc: dict[str, dict[str, list[float]]] = {f"{a}-{b}": {} for a, b in BANDS}
-    for mine, theirs in zip(ladder_hours, other):
+    for mine, theirs in zip(ladder_hours, other, strict=True):
         if not theirs:
             continue
         by_time = {h.time: h for h in theirs}

@@ -38,7 +38,7 @@ def nearest_shore(lon: float, lat: float, rings) -> tuple[float, float, float]:
     best = (math.inf, lon, lat)
     for ring in rings:
         pts = [_to_local_m(x, y, lon, lat) for x, y in ring]
-        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True):
             ex, ey = x2 - x1, y2 - y1
             length2 = ex * ex + ey * ey
             t = 0.0 if length2 == 0 else max(0.0, min(1.0, -(x1 * ex + y1 * ey) / length2))
@@ -55,7 +55,7 @@ def in_water(lon: float, lat: float, rings) -> bool:
     """Even-odd rule over all rings, so a point on an island counts as land."""
     inside = False
     for ring in rings:
-        for (x1, y1), (x2, y2) in zip(ring, list(ring[1:]) + [ring[0]]):
+        for (x1, y1), (x2, y2) in zip(ring, list(ring[1:]) + [ring[0]], strict=True):
             if (y1 > lat) != (y2 > lat) and lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1):
                 inside = not inside
     return inside

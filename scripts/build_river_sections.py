@@ -199,10 +199,10 @@ class River:
         river = [w for w in ways if w["tags"].get("name", "") == name or w["id"] in continues]
         for w in river:
             self.kind[w["tags"]["waterway"]] += len(w["nodes"])
-            for nid, p in zip(w["nodes"], w["geometry"]):
+            for nid, p in zip(w["nodes"], w["geometry"], strict=False):
                 self.coords[nid] = frame.m(p["lon"], p["lat"])
                 way_of.setdefault(nid, set()).add(w["id"])
-            for a, b in zip(w["nodes"], w["nodes"][1:]):
+            for a, b in zip(w["nodes"], w["nodes"][1:], strict=False):
                 d = math.dist(self.coords[a], self.coords[b])
                 lock = lock_ways.get(w["id"], "")
                 self.graph.setdefault(a, []).append((b, d, True, lock))

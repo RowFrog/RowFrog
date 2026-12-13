@@ -341,7 +341,7 @@ class Timing:
                     # An item's start: when it was recorded minus its seconds. Exact for what the main
                     # process times itself (club inputs, lake view inputs, pictures); for work done in a
                     # helper process it is when the result came back, so only roughly when it ran.
-                    for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends):
+                    for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends, strict=True):
                         f.write(f"item\t{kind}\t{item_id}\t{end - seconds - self.started:.3f}\t{seconds:.3f}"
                                 f"\t{'' if cpu is None else f'{cpu:.3f}'}\n")
             _prune(self.folder, "items_", ITEMS_DAYS)

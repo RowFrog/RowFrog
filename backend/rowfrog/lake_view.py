@@ -146,7 +146,7 @@ def _simplify(ring: list[tuple[float, float]], tolerance: float) -> list[tuple[f
             if worst > tolerance:
                 keep[index] = True
                 stack += [(a, index), (index, b)]
-        return [p for p, k in zip(pts, keep) if k]
+        return [p for p, k in zip(pts, keep, strict=True) if k]
 
     # Split the ring at its farthest point from the start so both halves are open lines.
     far = max(range(len(ring)), key=lambda i: math.dist(ring[0], ring[i]))
@@ -157,7 +157,7 @@ def _simplify(ring: list[tuple[float, float]], tolerance: float) -> list[tuple[f
 
 
 def _area_m2(ring: list[tuple[float, float]]) -> float:
-    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]))) / 2
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True))) / 2
 
 
 def _water_area_m2(rings: list[list[tuple[float, float]]]) -> float:
@@ -256,7 +256,7 @@ class _Edges:
         self.size = size
         self.buckets: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
         for ring in rings:
-            for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+            for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
                 edge = (x1, y1, x2, y2)
                 for i in range(math.floor(min(x1, x2) / size), math.floor(max(x1, x2) / size) + 1):
                     for j in range(math.floor(min(y1, y2) / size), math.floor(max(y1, y2) / size) + 1):
@@ -402,7 +402,7 @@ def _spread(points_m: list[tuple[float, float]], count: int) -> list[tuple[float
     while len(found) < min(count, len(points_m)):
         i = max(range(len(points_m)), key=gap.__getitem__)
         found.append(points_m[i])
-        gap = [min(g, math.dist(p, points_m[i])) for g, p in zip(gap, points_m)]
+        gap = [min(g, math.dist(p, points_m[i])) for g, p in zip(gap, points_m, strict=True)]
     return found
 
 
@@ -691,7 +691,7 @@ def _cells_loop(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thresh
             z = grid.zone_of[i]
             zone_lights[z] = max(zone_lights[z], light)
             zone_waves[z] = max(zone_waves[z], wave)
-        for part, value in zip(out, (lights, waves, zone_lights, zone_waves)):
+        for part, value in zip(out, (lights, waves, zone_lights, zone_waves), strict=True):
             part.append(value)
     return out
 
@@ -776,12 +776,12 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
         calm = (np.abs(u) < 1e-9) & (np.abs(v) < 1e-9)
         out = np.where(no_dir, dirs[near], np.where(calm, dirs[top], nan))
         arrows = ~(calm | no_dir)
-        out[arrows] = [math.degrees(math.atan2(a, b)) % 360 for a, b in zip(u[arrows].tolist(), v[arrows].tolist())]
+        out[arrows] = [math.degrees(math.atan2(a, b)) % 360 for a, b in zip(u[arrows].tolist(), v[arrows].tolist(), strict=True)]
         c_dir[cells] = out
         no_vis = missing(vis)
         lv = _python_sum([wts[:, m, None] * log_vis[idx[:, m]] for m in range(k)])
         blended = np.full(lv.shape, np.inf)
-        for r, h in zip(*np.nonzero(~no_vis & (lv <= fog_limit))):
+        for r, h in zip(*np.nonzero(~no_vis & (lv <= fog_limit)), strict=True):
             blended[r, h] = math.exp(lv[r, h])
         c_vis[cells] = np.where(no_vis, np.where(np.isnan(vis[near]), np.inf, vis[near]), blended)
 
@@ -800,7 +800,7 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
     developed = 0.2433 * (s * s) / G
     calm = ~has_dir | (s <= 0) | (f <= 0)
     wave = np.where(calm, 0.0, limited)
-    for r, h in zip(*np.nonzero(~calm & (developed <= limited * (1 + _WAVE_MARGIN)))):
+    for r, h in zip(*np.nonzero(~calm & (developed <= limited * (1 + _WAVE_MARGIN))), strict=True):
         wave[r, h] = significant_wave_height(float(s[r, h]), float(f[r, h]))
 
     def rising(value, amber, red):
@@ -894,10 +894,10 @@ def nearby_water(
     dir_at = [[p.wind_from_deg for p in r] for r in rows]
     speed = table(speed_at)
     gust = table([[p.wind_gust_ms for p in r] for r in rows])
-    u_at = table([[(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(sr, dr)]
-                  for sr, dr in zip(speed_at, dir_at)])
-    v_at = table([[(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(sr, dr)]
-                  for sr, dr in zip(speed_at, dir_at)])
+    u_at = table([[(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(sr, dr, strict=True)]
+                  for sr, dr in zip(speed_at, dir_at, strict=True)])
+    v_at = table([[(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(sr, dr, strict=True)]
+                  for sr, dr in zip(speed_at, dir_at, strict=True)])
     log_vis = table([[math.log(max(p.visibility_m, 1.0)) if p.visibility_m is not None else None for p in r] for r in rows])
     rain_at = table([[p.precipitation_mm for p in r] for r in rows])
     storm_at = [[_thunderstorm(p) for p in r] for r in rows]
@@ -931,9 +931,9 @@ def nearby_water(
         low_vis = np.fmin(low_vis, np.fmin.reduce(mix(log_vis), axis=0))
         rain = np.fmax(rain, np.fmax.reduce(mix(rain_at), axis=0))
         us, vs = mix(u_at).tolist(), mix(v_at).tolist()
-        for (_, n, fetch), sp, ur, vr in zip(group, cell_speed.tolist(), us, vs):
+        for (_, n, fetch), sp, ur, vr in zip(group, cell_speed.tolist(), us, vs, strict=True):
             dirs = dir_at[n]
-            for h, (s, u, v) in enumerate(zip(sp, ur, vr)):
+            for h, (s, u, v) in enumerate(zip(sp, ur, vr, strict=True)):
                 if u != u or v != v:  # NaN: no wind direction here
                     continue
                 direction = math.degrees(math.atan2(u, v)) % 360 if abs(u) > 1e-9 or abs(v) > 1e-9 else dirs[h]
@@ -989,8 +989,8 @@ def _nearby_water_loop(
         dir_at = [p.wind_from_deg for p in at_points]
         vis_at = [p.visibility_m for p in at_points]
         rain_at = [p.precipitation_mm for p in at_points]
-        u_at = [(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at)]
-        v_at = [(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at)]
+        u_at = [(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at, strict=True)]
+        v_at = [(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at, strict=True)]
         log_vis = [math.log(max(v, 1.0)) if v is not None else None for v in vis_at]
         storm_at = [_thunderstorm(p) for p in at_points]
         hail_at = [p.weather_code in HAIL_CODES for p in at_points]
