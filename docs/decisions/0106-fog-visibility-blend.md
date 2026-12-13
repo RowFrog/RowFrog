@@ -13,7 +13,7 @@ DWD removed the visibility field (VIS) from all ICON open data after 30 Nov 2026
 Each hour's visibility at the club's point is the geometric mean of two estimates; with one missing, the other alone:
 
 1. From the forecast's own 2 m relative humidity (Gultepe & Milbrandt 2006): 95 % ≈ 10 km, 97 % ≈ 6 km, 99 % ≈ 2 km, 100 % = fog. No extra data.
-2. ECMWF IFS visibility via Open-Meteo (`models=ecmwf_ifs`, one variable). Each point's series (24 h back, 168 h ahead) is kept for 6 hours in the publish state (`ifs_vis`), so a point costs one call (weight 1.0) per 6 hours, whether its weather comes from Open-Meteo or the DWD ladder.
+2. ECMWF IFS visibility via Open-Meteo (`models=ecmwf_ifs`, one variable). Each point's series (24 h back, 168 h ahead) is kept for 12 hours in the publish state (`ifs_vis`), and points are snapped to a 0.1 degree grid (IFS is about 9 km), so a grid cell costs one call (weight 1.0) per 12 hours, whether its weather comes from Open-Meteo or the DWD ladder.
 
 `RW_FOG_IFS=off` leaves out the IFS call (humidity alone; the tests).
 
@@ -33,3 +33,7 @@ DMI, UKMO, KNMI and GFS scored worse. No source is good at fog; the blend balanc
 ## Weather map (owner, 12 Dec 2026: "Humidity estimate")
 
 The map's visibility layer read ICON-D2-RUC VIS (0-27 h), which DWD stopped, so it was empty from 8 Dec. It now shows the humidity estimate above for every cell and every map hour to 48 h (hourly to 24 h, then every 3 h), from the ICON-D2 2 m humidity the map already downloads (`icon_d2_maps.visibility_from_humidity`, the same formula as the club pages, capped at the layer's 25.4 km top). ECMWF IFS is not used on the map: one Open-Meteo call per grid cell would be far too many. A later step may compute ICON's own method on the grid (decision 0107).
+
+## Fewer IFS calls (13 Dec 2026)
+
+The Pi's call log showed the IFS part at about 3,600 Open-Meteo calls a day (1,808 by 12:30 CET on 13 Dec; total 7,095 on 12 Dec, of about 10,000 allowed). Most points were lake sample points a few hundred metres apart. Snapping to 0.1 degree cuts the lake points from 1,275 to 622 (count over the 378 lake outlines in the repository), and keeping a series 12 hours instead of 6 halves the rest. IFS runs every 6 hours, so a value can be up to one run older than before.

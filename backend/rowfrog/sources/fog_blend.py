@@ -18,10 +18,13 @@ false fog hours, the right class (< 1 km, 1-5 km, > 5 km) in 62 % of hours; IFS 
 68 % / 404 / 49 %; old ICON-D2 VIS 49 % / 94 of 448 h / 41 %.
 (/mnt/project-files/dwd-ladder/visibility-sources-2026-12-12.md in the project.)
 
-IFS runs every 6 hours, so each point's IFS series is kept for MAX_AGE (in the publish
-state, `CACHE`) and asked again only after that: one Open-Meteo call (weight 1.0) per
-point and 6 hours, covering the 24 hours before now and the 168 after (club weather and
-outlook both). Without the keeping, the ladder's clubs (every run) would cost one call
+Each point's IFS series is kept for MAX_AGE (in the publish state, `CACHE`) and asked
+again only after that: one Open-Meteo call (weight 1.0) per point and 12 hours, covering
+the 24 hours before now and the 168 after (club weather and outlook both). Points are
+snapped to a 0.1 degree grid first (IFS itself is about 9 km), so the many sample points
+of one lake share a few series. On the Pi, 6 hours and exact points cost about 3,600
+calls a day (call log 12-13 Dec 2026, of about 10,000 allowed); both together cut that
+to roughly a quarter. Without the keeping, the ladder's clubs (every run) would cost one call
 per point every 30 minutes.
 
 RW_FOG_IFS=off leaves out the IFS call (the tests, offline): humidity alone then.
@@ -44,7 +47,7 @@ CAP_M = 60000.0
 # Below this both estimates are taken as this (the formula reaches 0 at 100 %).
 FLOOR_M = 50.0
 # How long a point's IFS series is kept, and the hours it covers.
-MAX_AGE = timedelta(hours=6)
+MAX_AGE = timedelta(hours=12)
 HOURS_AHEAD = 168
 HOURS_BEFORE = 24
 # Points per request (the URL carries every coordinate).
@@ -96,8 +99,17 @@ async def fetch_ifs(
     return out
 
 
+# Points are snapped to this grid (degrees) before IFS is asked.
+GRID_DEG = 0.1
+
+
+def snap(point: tuple[float, float]) -> tuple[float, float]:
+    return (round(round(point[0] / GRID_DEG) * GRID_DEG, 4), round(round(point[1] / GRID_DEG) * GRID_DEG, 4))
+
+
 def key(point: tuple[float, float]) -> str:
-    return f"{point[0]:.3f},{point[1]:.3f}"
+    lat, lon = snap(point)
+    return f"{lat:.1f},{lon:.1f}"
 
 
 async def ifs_for(points: list[tuple[float, float]], now: datetime | None = None) -> list[dict[datetime, float]] | None:
@@ -109,7 +121,7 @@ async def ifs_for(points: list[tuple[float, float]], now: datetime | None = None
     now = now or datetime.now(timezone.utc)
     missing = list(dict.fromkeys(key(p) for p in points if key(p) not in CACHE or now - CACHE[key(p)][0] >= MAX_AGE))
     if missing:
-        at = {key(p): p for p in points}
+        at = {key(p): snap(p) for p in points}
         try:
             async with httpx.AsyncClient() as client:
                 for start in range(0, len(missing), BATCH):

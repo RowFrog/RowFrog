@@ -67,7 +67,7 @@ def test_ifs_is_off_in_tests():
     assert asyncio.run(fog_blend.ifs_for([(47.9, 11.3)])) is None
 
 
-def test_ifs_series_are_kept_for_six_hours(monkeypatch):
+def test_ifs_series_are_kept_for_twelve_hours(monkeypatch):
     monkeypatch.setenv("RW_FOG_IFS", "on")
     monkeypatch.setattr(fog_blend, "CACHE", {})
     asked = []
@@ -81,10 +81,26 @@ def test_ifs_series_are_kept_for_six_hours(monkeypatch):
     a, b = (47.9, 11.3), (48.0, 11.1)
     assert asyncio.run(fog_blend.ifs_for([a, b, a], T0)) == [{T0: 1000.0}, {T0: 1001.0}, {T0: 1000.0}]
     assert asked == [[a, b]], "each point once"
-    asyncio.run(fog_blend.ifs_for([a, b], T0 + timedelta(hours=5)))
-    assert len(asked) == 1, "kept: nothing asked within 6 hours"
-    asyncio.run(fog_blend.ifs_for([a], T0 + timedelta(hours=6)))
-    assert asked[-1] == [a], "asked again after 6 hours"
+    asyncio.run(fog_blend.ifs_for([a, b], T0 + timedelta(hours=11)))
+    assert len(asked) == 1, "kept: nothing asked within 12 hours"
+    asyncio.run(fog_blend.ifs_for([a], T0 + timedelta(hours=12)))
+    assert asked[-1] == [a], "asked again after 12 hours"
+
+
+def test_close_points_share_one_ifs_series(monkeypatch):
+    monkeypatch.setenv("RW_FOG_IFS", "on")
+    monkeypatch.setattr(fog_blend, "CACHE", {})
+    asked = []
+
+    async def fake_fetch(client, points, hours, past_hours=0):
+        asked.append(list(points))
+        return [{T0: 1000.0 + i} for i in range(len(points))]
+
+    monkeypatch.setattr(fog_blend, "fetch_ifs", fake_fetch)
+    # Two sample points of one lake 3 km apart, and one in the next 0.1 degree cell.
+    got = asyncio.run(fog_blend.ifs_for([(47.912, 11.318), (47.938, 11.284), (47.96, 11.31)], T0))
+    assert asked == [[(47.9, 11.3), (48.0, 11.3)]], "asked once per 0.1 degree cell, at its centre"
+    assert got == [{T0: 1000.0}, {T0: 1000.0}, {T0: 1001.0}]
 
 
 def test_ifs_failure_keeps_the_forecasts(monkeypatch):
