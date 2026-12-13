@@ -256,7 +256,7 @@ class Timing:
             out.append("  wait: none")
         if self.level >= 2 and self.items:
             kinds: dict[str, list] = {}
-            for kind, item_id, seconds, cpu, units in self.items:
+            for kind, item_id, seconds, _cpu, _units in self.items:
                 kinds.setdefault(kind, []).append((seconds, item_id))
             for kind, rows in kinds.items():
                 rows.sort(reverse=True)

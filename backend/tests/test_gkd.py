@@ -57,7 +57,7 @@ def test_failed_fetch_keeps_the_last_good_reading(monkeypatch):
         try:
             return next(pages)
         except StopIteration:
-            raise httpx.ConnectTimeout("GKD did not answer")
+            raise httpx.ConnectTimeout("GKD did not answer") from None
 
     async def no_wait(_):
         pass
@@ -126,7 +126,7 @@ def test_failed_level_fetch_keeps_the_last_good_levels(monkeypatch):
         try:
             return next(answers)
         except StopIteration:
-            raise gkd.Rejected("GKD firewall rejected the request")
+            raise gkd.Rejected("GKD firewall rejected the request") from None
 
     monkeypatch.setattr(api.gkd, "fetch_levels", flaky)
     assert asyncio.run(api._lake_levels(None, lake)) == levels

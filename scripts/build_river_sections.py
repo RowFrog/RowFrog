@@ -350,7 +350,7 @@ def side_limit(river: River, walk: dict, lengths: dict, harbours: list, cap_km: 
     if barrier and barrier[0] <= REACH_KM * 1000:
         return round(barrier[0] / 1000, 2), "weir/lock", barrier[1]
     hard = []
-    for d, kind, label, other in walk["events"]:
+    for d, _kind, label, other in walk["events"]:
         if MIN_KM * 1000 <= d <= OPEN_KM * 1000 and (lengths.get(other) or 0) >= BIG_KM:
             hard.append((d / 1000, "river", label))
     for d, label, area in harbours:

@@ -160,7 +160,7 @@ def main(first: date, lake_ids: list[str]) -> int:
     stopped = False
     with httpx.Client() as client:
         scenes = {}
-        for lake_id, ring in shores.items():
+        for ring in shores.values():
             xs, ys = [x for x, _ in ring], [y for _, y in ring]
             for s in sat.landsat_scenes(
                 client, [min(xs), min(ys), max(xs), max(ys)], first, last

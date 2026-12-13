@@ -359,7 +359,7 @@ def parse_english_cap(data: bytes) -> dict[str, EnglishText]:
                 continue
 
             def text(tag: str) -> str | None:
-                el = info.find(f"{_CAP}{tag}")
+                el = info.find(f"{_CAP}{tag}")  # noqa: B023
                 return el.text.strip() if el is not None and el.text else None
 
             out[_base_identifier(root.findtext(f"{_CAP}identifier", ""))] = EnglishText(

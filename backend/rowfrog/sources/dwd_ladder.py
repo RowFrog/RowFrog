@@ -219,7 +219,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
             w = k / gap  # weight of `step`
 
             def lin(name: str) -> np.ndarray:
-                return values[name][prev] * (1 - w) + values[name][step] * w
+                return values[name][prev] * (1 - w) + values[name][step] * w  # noqa: B023
 
             speed, direction = _wind(lin("U_10M"), lin("V_10M"))
             row = {
