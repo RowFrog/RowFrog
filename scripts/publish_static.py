@@ -288,6 +288,18 @@ def last_ready(now: datetime, every_hours: int, offset: timedelta = timedelta())
     return run + delay + offset
 
 
+def last_seen_run(state: "State", now: datetime) -> open_meteo.ModelRun | None:
+    """The newest run noted in an earlier publish, while not older than MODEL_RUN_MAX_AGE.
+    One failed ask of Open-Meteo's meta.json then keeps the club page's "Model run" line
+    and the loads by run; on 13 Dec 2026 12 UTC a failed ask loaded the used clubs again
+    by the clock and wrote their files without the run (decision 0039)."""
+    if not state.model_runs:
+        return None
+    last = state.model_runs[-1]
+    run = open_meteo.ModelRun(datetime.fromisoformat(last["started"]), datetime.fromisoformat(last["available"]))
+    return run if now - run.started <= MODEL_RUN_MAX_AGE else None
+
+
 def check_model_run(state: "State", now: datetime) -> None:
     """Asks Open-Meteo for its newest ICON-D2 run and notes when each run came,
     so the timer can later be set to when the runs really arrive."""
@@ -300,9 +312,12 @@ def check_model_run(state: "State", now: datetime) -> None:
     try:
         MODEL_RUN = asyncio.run(ask())
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
-        MODEL_RUN = None
         RUN.model_run = "unknown"
-        print(f"  newest model run unknown ({e!r}); assuming each is ready {READY_AFTER} after it starts")
+        MODEL_RUN = last_seen_run(state, now)
+        if MODEL_RUN:
+            print(f"  newest model run unknown ({e!r}); keeping the run seen last, {MODEL_RUN.started:%d %b %H:%M}Z")
+        else:
+            print(f"  newest model run unknown ({e!r}); assuming each is ready {READY_AFTER} after it starts")
         return
     run = MODEL_RUN
     print(f"  ICON-D2 run {run.started:%d %b %H:%M}Z on Open-Meteo since {run.available:%H:%M}Z "

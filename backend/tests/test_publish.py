@@ -102,6 +102,36 @@ def test_a_newest_run_hours_old_is_not_believed(monkeypatch, capsys):
     assert publish.MODEL_RUN is not None and publish.RUN.model_run == "2026-11-30T15:00:00+00:00"
 
 
+def test_a_failed_ask_keeps_the_run_seen_last(monkeypatch, capsys):
+    # 13 Dec 2026 12 UTC: meta.json did not answer once; the used clubs loaded again by the clock
+    # and their files lost the "Model run" line. The run seen at 11 UTC stands in instead.
+    import httpx
+
+    async def down(client, model="dwd_icon_d2"):
+        raise httpx.ConnectTimeout("no answer")
+
+    monkeypatch.setattr(open_meteo, "newest_run", down)
+    monkeypatch.setattr(publish, "RUN", publish.RunCounts())
+    monkeypatch.setattr(publish, "MODEL_RUN", None)  # put back after the test
+    state = publish.State(None)
+    state.model_runs = [{"started": "2026-12-13T09:00:00+00:00", "available": "2026-12-13T10:28:50+00:00",
+                         "seen": "2026-12-13T11:00:01+00:00"}]
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+    publish.check_model_run(state, now)
+    assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=timezone.utc)
+    assert publish.MODEL_RUN.available == datetime(2026, 12, 13, 10, 28, 50, tzinfo=timezone.utc)
+    assert publish.RUN.model_run == "unknown"
+    assert "keeping the run seen last" in capsys.readouterr().out
+    # Weather loaded at 11:00 from that run is not due again.
+    assert not publish.due(datetime(2026, 12, 13, 11, 0, tzinfo=timezone.utc), now, 3)
+    # A run seen last more than 6 hours ago is not kept: back on the clock.
+    publish.check_model_run(state, datetime(2026, 12, 13, 15, 30, tzinfo=timezone.utc))
+    assert publish.MODEL_RUN is None
+    # Nothing seen yet: on the clock as before.
+    publish.check_model_run(publish.State(None), now)
+    assert publish.MODEL_RUN is None
+
+
 def test_lakes_nobody_uses_load_at_four_and_sixteen():
     offset = publish.LAKE_OTHER_OFFSET
     assert publish.last_ready(utc(23, 15, 0), 12, offset) == utc(23, 4, 0)
