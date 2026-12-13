@@ -85,7 +85,7 @@ def main(argv: list[str]) -> int:
         for (source, outcome), n in sorted(outcomes.items(), key=lambda kv: -kv[1]):
             print(f"  {source} {outcome}: {n}")
     print(f"\nslowest {args.top} items with their slowest requests:")
-    for start, seconds, item_id in sorted(items, key=lambda it: -it[1])[: args.top]:
+    for _start, seconds, item_id in sorted(items, key=lambda it: -it[1])[: args.top]:
         reqs = sorted(per_item[item_id], reverse=True)[:3]
         text = ", ".join(f"{source} {s:.1f} s {outcome} {short(p)}" for s, source, p, outcome in reqs) or "no requests"
         print(f"  {item_id} {seconds:.1f} s: {text}")

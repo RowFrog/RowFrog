@@ -822,7 +822,7 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                     weather = await open_meteo.fetch(client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS)
                 except httpx.HTTPError as e:
                     logging.getLogger(__name__).warning("Open-Meteo unavailable for %s: %r", club_id, e)
-                    raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
+                    raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
             water, water_history = None, []
             if station:
                 water, water_history = await _water(client, station, now)
@@ -847,8 +847,8 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                         other = await open_meteo.fetch(
                             client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS, models=picked.id
                         )
-                    except httpx.HTTPError:
-                        raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
+                    except httpx.HTTPError as e:
+                        raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
                 weather = _filled(other, weather)
                 run.forecasts[key] = (time.monotonic(), weather)
         warnings_block, warnings = await _warnings(client, club, now)
@@ -989,7 +989,7 @@ async def lake_view_inputs(lake_id: str) -> tuple:
             except httpx.HTTPError as e:
                 body = e.response.text[:300] if isinstance(e, httpx.HTTPStatusError) else ""
                 logging.getLogger(__name__).warning("Open-Meteo failed for lake view %s: %r %s", lake_id, e, body)
-                raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
+                raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
             water = None
             if station := water_stations.for_lake(lake, clubs):
                 water = (await _water(client, station, now))[0]

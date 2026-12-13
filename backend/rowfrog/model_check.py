@@ -130,7 +130,7 @@ def rows_from_payload(payload, points: list[Point], model: str, issued: datetime
         times = h.get("time") or []
 
         def col(name: str) -> list:
-            return h.get(name) or [None] * len(times)
+            return h.get(name) or [None] * len(times)  # noqa: B023
 
         for t, ws, wg, wd, tt, pr in zip(
             times, col("wind_speed_10m"), col("wind_gusts_10m"), col("wind_direction_10m"),
@@ -582,7 +582,7 @@ def summary(points: list[Point], rows: list[dict], obs: dict, used: dict, now: d
     model the app uses today (CURRENT) over "All points" stands in."""
     scores = score(rows, obs, {p.id for p in points if p.on_lake})
     pooled = Score()
-    for (pid, model, buck), s in scores.items():
+    for (_pid, model, buck), s in scores.items():
         if model == APP and buck == "day 1":
             pooled.n += s.n
             pooled.wind_err += s.wind_err

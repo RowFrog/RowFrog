@@ -759,12 +759,12 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
         near = np.array([grid.nearest[i] for i, _ in group])
 
         def missing(values):  # cells × hours: a point of the cell has no value
-            return np.isnan(values[idx]).any(axis=1)
+            return np.isnan(values[idx]).any(axis=1)  # noqa: B023
 
         def mix(values):  # as _HourColumns.cell's mix(): the nearest point's value where one is missing
-            picked = values[idx]  # cells × k × hours
-            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])
-            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)
+            picked = values[idx]  # cells × k × hours  # noqa: B023
+            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])  # noqa: B023
+            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)  # noqa: B023
 
         c_speed[cells], c_gust[cells], c_rain[cells] = mix(speed), mix(gust), mix(rain)
         c_cape[cells], c_hail[cells] = cape[near], hail[near]
@@ -921,9 +921,9 @@ def nearby_water(
         nears.update(near.tolist())
 
         def mix(values: np.ndarray) -> np.ndarray:  # cells × hours; as mix() in _nearby_water_loop
-            picked = values[idx]  # cells × k × hours
-            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])
-            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)
+            picked = values[idx]  # cells × k × hours  # noqa: B023
+            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])  # noqa: B023
+            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)  # noqa: B023
 
         cell_speed = np.nan_to_num(mix(speed), nan=0.0)  # `or 0.0`: no value counts as calm
         wind = np.maximum(wind, cell_speed.max(axis=0))

@@ -92,7 +92,7 @@ def main() -> None:
             q += f'way["name"="{n}"]["landuse"="reservoir"](around:{r},{lat},{lon});rel["name"="{n}"]["landuse"="reservoir"](around:{r},{lat},{lon});'
             q += f'way["name"="{n}"]["waterway"](around:{r},{lat},{lon});\n'
         q += ");out tags;"
-        for attempt in range(3):
+        for _attempt in range(3):
             try:
                 els = overpass(q, timeout=300)["elements"]
                 break

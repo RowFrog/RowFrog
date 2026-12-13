@@ -197,7 +197,7 @@ def sample_fields(sq, lake_seed):
     import random
     rnd = random.Random(lake_seed)
     out = []
-    for k in range(12):
+    for _k in range(12):
         ang = rnd.uniform(0, math.pi)
         wl = rnd.uniform(3000, 12000)
         ph = rnd.uniform(0, 2 * math.pi)
@@ -316,7 +316,7 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
                 fields[var] = regular(icon_native.values(d2._fetch(client, d2._url(run, var, step))))
             wind_grid = dataclasses.replace(fields["u_10m"], values=np.hypot(fields["u_10m"].values, fields["v_10m"].values))
             kinds = [("wind", wind_grid), ("gust", fields["vmax_10m"])] + ([("vis", fields["vis"])] if "vis" in fields else [])
-            for lake_id, ((grid, sq, pts), weights) in setups.items():
+            for _lake_id, ((grid, _sq, _pts), weights) in setups.items():
                 for kind, g in kinds:
                     truth = [at(g, lon, lat) for lon, lat in grid.points]
                     inputs = [nearest_node(g, lon, lat) for lon, lat in grid.samples]

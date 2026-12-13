@@ -55,7 +55,14 @@ line-length = 140
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["F", "E9"]
+# B (likely bugs) since plan row 21. B905 (zip without strict=) follows in its own
+# PR, as each zip needs a look at whether its lengths must match.
+select = ["F", "E9", "B"]
+ignore = ["B905"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclass: one shared default is safe.
+extend-immutable-calls = ["rowfrog.score.Thresholds"]
 
 # One lock for every system (uv.lock): GitHub's Linux x86_64 runners, the Pi
 # (Linux aarch64) and the Mac (macOS arm64). `uv lock` fails if a locked
