@@ -171,7 +171,7 @@ def distance_to_area_m(lon: float, lat: float, rings: list[list[tuple[float, flo
     best = math.inf
     for ring in rings:
         pts = [_to_m(x, y, lon, lat) for x, y in ring]
-        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True):
             if (y1 > 0) != (y2 > 0) and 0 < x1 + (0 - y1) * (x2 - x1) / (y2 - y1):
                 inside = not inside
             ex, ey = x2 - x1, y2 - y1

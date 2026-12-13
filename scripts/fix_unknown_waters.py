@@ -109,7 +109,7 @@ def nearest(elements: list[dict], lat: float, lon: float) -> tuple[float, float,
     for e in elements:
         for line in lines(e):
             # Each segment on its own, so an open line is not closed back on itself.
-            for a, b in zip(line, line[1:] or line):
+            for a, b in zip(line, line[1:] or line, strict=False):
                 d, slon, slat = nearest_shore(lon, lat, [[a, b]])
                 if d <= SNAP_M and (best is None or d < best[0]):
                     best = (d, slat, slon)

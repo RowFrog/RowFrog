@@ -156,7 +156,7 @@ def score(kind, truth, inputs, weights):
         t, e = [math.log(max(v, 1)) for v in truth], [math.log(max(v, 1)) for v in est]
     else:
         t, e = truth, est
-    err = [a - b for a, b in zip(e, t)]
+    err = [a - b for a, b in zip(e, t, strict=True)]
     n = len(err)
     top = sorted(range(n), key=lambda i: -t[i] if kind != "vis" else t[i])[: max(1, n // 10)]
     return {
@@ -165,7 +165,7 @@ def score(kind, truth, inputs, weights):
         "p95": sorted(abs(x) for x in err)[int(0.95 * (n - 1))],
         "bias_strongest": sum(err[i] for i in top) / len(top),
         "outside": sum(1 for v in est if v < lo - 1e-6 or v > hi + 1e-6) / n,
-        "light_wrong": sum(1 for a, b in zip(truth, est) if light(kind, a) != light(kind, b)) / n,
+        "light_wrong": sum(1 for a, b in zip(truth, est, strict=True) if light(kind, a) != light(kind, b)) / n,
         "max_est": max(est), "max_true": max(truth), "max_points": hi,
     }
 

@@ -74,7 +74,7 @@ def area_km2(rings) -> float:
     lat0 = sum(y for _, y in ring) / len(ring)
     k = 111.32 * math.cos(math.radians(lat0))
     pts = [(x * k, y * 110.57) for x, y in ring]
-    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]))) / 2
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True))) / 2
 
 
 def spaced(points: list[tuple[float, float]]) -> list[tuple[float, float]]:

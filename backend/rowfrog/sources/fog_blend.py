@@ -116,7 +116,7 @@ async def ifs_for(points: list[tuple[float, float]], now: datetime | None = None
                     part = missing[start : start + BATCH]
                     series = await fetch_ifs(client, [at[k] for k in part], HOURS_AHEAD, HOURS_BEFORE)
                     requests_made += 1
-                    for k, s in zip(part, series):
+                    for k, s in zip(part, series, strict=False):
                         CACHE[k] = (now, s)
             print(f"  visibility from ECMWF IFS: {len(missing)} points asked, the others kept")
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:

@@ -183,9 +183,9 @@ def read_composite(content: bytes, points: dict[str, tuple[float, float]]) -> di
                 crs = CRS.from_proj4(tags["where_projdef"])
                 scale = float(tags["where_xscale"]), float(tags["where_yscale"])
                 (x0,), (y0,) = transform(CRS.from_epsg(4326), crs, [float(tags["where_UL_lon"])], [float(tags["where_UL_lat"])])
-                lats, lons = zip(*points.values()) if points else ((), ())
+                lats, lons = zip(*points.values(), strict=True) if points else ((), ())
                 xs, ys = transform(CRS.from_epsg(4326), crs, list(lons), list(lats))
-                cells = [(int((y0 - y) // scale[1]), int((x - x0) // scale[0])) for x, y in zip(xs, ys)]
+                cells = [(int((y0 - y) // scale[1]), int((x - x0) // scale[0])) for x, y in zip(xs, ys, strict=True)]
             # DWD's WMS works in 32-bit floats; so do we, so that the values match to the digit.
             gain = np.float32(float(tags["dataset1_data1_what_gain"]))
             offset = np.float32(float(tags["dataset1_data1_what_offset"]))

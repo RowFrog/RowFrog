@@ -15,7 +15,7 @@ def test_nearest_many_matches_a_search_of_every_cell():
     qlat = rng.uniform(46.2, 48.8, 300)
     qlon = rng.uniform(9.2, 12.8, 300)
     found = grid.nearest_many(qlat, qlon)
-    for a, b, cell in zip(qlat, qlon, found):
+    for a, b, cell in zip(qlat, qlon, found, strict=True):
         d = (lat - a) ** 2 + ((lon - b) * np.cos(np.radians(a))) ** 2
         assert cell == int(np.argmin(d))
 

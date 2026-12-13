@@ -49,7 +49,7 @@ def _ray_hits(dx: float, dy: float, rings_m: list[list[tuple[float, float]]]) ->
     """Distances along the ray from (0, 0) in direction (dx, dy) where it crosses any ring edge."""
     hits = []
     for ring in rings_m:
-        for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+        for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
             ex, ey = x2 - x1, y2 - y1
             denom = dx * ey - dy * ex
             if abs(denom) < 1e-12:

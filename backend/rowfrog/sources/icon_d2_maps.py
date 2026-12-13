@@ -380,7 +380,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     last_step = 0
     step_cuts = _cuts_of_steps(jobs, list(steps))
     parts.done("decode")
-    for step, tile_cuts in zip(steps, step_cuts):
+    for step, tile_cuts in zip(steps, step_cuts, strict=True):
         for tile in tiles:
             c = tile_cuts[tile.id]
             u, v = c["u_10m"], c["v_10m"]
