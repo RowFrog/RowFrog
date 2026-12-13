@@ -58,7 +58,7 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 VERSION = 1
@@ -123,7 +123,7 @@ FIELDS = ("job", "last_try", "last_ok", "last_fail", "reason", "tries", "failed"
 
 
 def utc_text(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return t.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def source_for(host: str | None) -> str | None:
@@ -201,7 +201,7 @@ class Tally:
         """One try. `request` names the request (method and URL), so that a later try of it
         that succeeds turns its earlier failed tries into retried ones."""
         self.tries += 1
-        self.last = when or datetime.now(timezone.utc)
+        self.last = when or datetime.now(UTC)
         if not ok:
             self.failed += 1
             reason = reason or "error"
@@ -294,7 +294,7 @@ def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None 
           expect: dict[str, int | None] | None = None, before: dict[str, str | None] | None = None) -> dict:
     """Reads the file, merges this job's sources and replaces it atomically, under the lock."""
     path = Path(path)
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

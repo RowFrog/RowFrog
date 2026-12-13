@@ -16,7 +16,7 @@ import math
 import os
 import sys
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -32,7 +32,7 @@ SAMPLES = ROOT / "testdata" / "api" / "v1"
 sys.path.insert(0, str(ROOT / "scripts"))
 import publish_static  # noqa: E402  (the publish run's own file writer and refresh block)
 
-NOW = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)  # conftest's fixed clock
+NOW = datetime(2026, 10, 18, 6, tzinfo=UTC)  # conftest's fixed clock
 CLUB = "mrc-1880"
 
 

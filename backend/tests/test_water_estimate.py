@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -13,7 +13,7 @@ def _air(days: int, celsius: float, start: date = DAY) -> list[ice.DayTemperatur
 
 
 def _landsat(day: date, celsius: float) -> sat.Reading:
-    when = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc).replace(hour=10)
+    when = datetime.combine(day, datetime.min.time(), tzinfo=UTC).replace(hour=10)
     return sat.Reading(sat.LANDSAT, day, celsius, 800, time=when, platform="landsat-9")
 
 
@@ -150,7 +150,7 @@ def test_forecast_carries_todays_water_on_with_the_coming_air():
     assert [d for d, _ in days] == [today + timedelta(days=i) for i in range(8)]
     values = [c for _, c in days]
     # Cold air: the water cools a little each day, never below the air.
-    assert all(a > b for a, b in zip(values, values[1:]))
+    assert all(a > b for a, b in zip(values, values[1:], strict=False))
     assert values[-1] > 2.0
 
 

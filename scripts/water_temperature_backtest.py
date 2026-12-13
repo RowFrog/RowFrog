@@ -31,13 +31,14 @@ import statistics
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from rowfrog import ice, outlines, water_estimate
-from rowfrog.sources import gkd, lake_ice_satellite, lake_temperature_satellite as sat, open_meteo
+from rowfrog.sources import gkd, lake_ice_satellite, open_meteo
+from rowfrog.sources import lake_temperature_satellite as sat
 
 GKD_TABLE = "https://www.gkd.bayern.de/de/seen/wassertemperatur/bayern/{station}/messwerte/tabelle?beginn={start}&ende={end}"
 ROW = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})(?:\s*Uhr)?\s+(-?\d+(?:,\d+)?)")
@@ -144,7 +145,7 @@ def stats(errors: list[float]) -> str:
 
 
 def main(first: date) -> int:
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     last = today - timedelta(days=1)
     lakes = [(lake, ring) for lake in LAKES if (ring := shore(lake))]
     shores = {lake.id: ring for lake, ring in lakes}
@@ -243,7 +244,7 @@ def main(first: date) -> int:
             age = (d - newest.day).days
             ages.append(age)
             bucket = "1-5" if age <= 5 else "6-10" if age <= 10 else "11-20" if age <= 20 else "21-30"
-            for h, name in zip(LAYERS, header):
+            for h, name in zip(LAYERS, header, strict=False):
                 guess = newest.celsius if h is None else water_estimate.carry(newest.day, newest.celsius, temps[lake.id], d, h)
                 errors[name].append(guess - measured)
                 by_age[(name, bucket)].append(guess - measured)

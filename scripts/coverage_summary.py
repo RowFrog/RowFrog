@@ -133,7 +133,7 @@ def v8_report(folders, served):
                     continue
                 ranges.setdefault(path, []).append(
                     [(r["startOffset"], r["endOffset"], r["count"]) for f in script["functions"] for r in f["ranges"]])
-    for here, dirs, names in os.walk(served):
+    for here, _dirs, names in os.walk(served):
         for name in names:
             path = os.path.join(here, name)
             if name.endswith(".js") and not any(s in path + "/" for s in SKIP):

@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import statistics
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
@@ -24,7 +24,7 @@ DOUBTFUL_C = 4.0
 
 
 async def main() -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stations = {s.key: s for s in water_stations._load().values()}
     users = {}
     for club, s in water_stations._load().items():

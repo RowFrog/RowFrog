@@ -38,7 +38,7 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -149,7 +149,7 @@ _grids: dict[str, Grid] = {}
 
 def _candidate_runs(model: str, now: datetime, every_h: int, run_hours: Iterable[int] | None) -> list[datetime]:
     """Run starts from now back to MAX_AGE, newest first."""
-    start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     hours = set(run_hours) if run_hours is not None else None
     out = []
     for back in range(int(MAX_AGE.total_seconds() // 3600) + 1):
@@ -173,7 +173,7 @@ def grid(model: str, client: httpx.Client | None = None, now: datetime | None = 
         client = client or httpx.Client(follow_redirects=True)
         try:
             g = None
-            for run in _candidate_runs(model, now or datetime.now(timezone.utc), 1, None):
+            for run in _candidate_runs(model, now or datetime.now(UTC), 1, None):
                 if not icon_native.head_ok(client, icon_native.url(model, "CLAT", run, 0)):
                     continue
                 stats = Stats()
@@ -347,7 +347,7 @@ def runs(model: str) -> list[datetime]:
     out = []
     for p in folder.iterdir():
         try:
-            out.append(datetime.strptime(p.name, RUN_FORMAT).replace(tzinfo=timezone.utc))
+            out.append(datetime.strptime(p.name, RUN_FORMAT).replace(tzinfo=UTC))
         except ValueError:
             continue
     return sorted(out, reverse=True)
@@ -379,7 +379,7 @@ def newest_complete(model: str, vars: Iterable[str], steps: Iterable[int]) -> da
 
 def prune(model: str, vars: Iterable[str], steps: Iterable[int], now: datetime | None = None) -> list[datetime]:
     """Delete runs older than the newest complete one, and incomplete runs older than MAX_AGE."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     complete = newest_complete(model, vars, steps)
     gone = []
     for run in runs(model):
@@ -404,7 +404,7 @@ def newest_available(
     run_hours: Iterable[int] | None = None,
 ) -> datetime | None:
     """The newest run whose last file (var at last_step) is on DWD's server (HEAD requests only)."""
-    for run in _candidate_runs(model, now or datetime.now(timezone.utc), every_h, run_hours):
+    for run in _candidate_runs(model, now or datetime.now(UTC), every_h, run_hours):
         if icon_native.head_ok(client, icon_native.url(model, var, run, last_step)):
             return run
     return None

@@ -1,6 +1,6 @@
 """The DWD ladder (decision 0096): hourly club forecasts from ICON-D2-RUC, ICON-D2, ICON-EU and ICON global."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -10,7 +10,7 @@ np = pytest.importorskip("numpy")
 from rowfrog.sources import dwd_ladder as dl  # noqa: E402
 from rowfrog.sources.open_meteo import ForecastHour  # noqa: E402
 
-NOW = datetime(2026, 12, 5, 10, 20, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 5, 10, 20, tzinfo=UTC)
 
 
 def flat(model: dl.Model, n: int, **over):
@@ -68,10 +68,10 @@ class FakeStore:
 
 
 RUNS = {
-    "icon-d2-ruc": datetime(2026, 12, 5, 9, tzinfo=timezone.utc),
-    "icon-d2": datetime(2026, 12, 5, 6, tzinfo=timezone.utc),
-    "icon-eu": datetime(2026, 12, 5, 0, tzinfo=timezone.utc),
-    "icon": datetime(2026, 12, 5, 0, tzinfo=timezone.utc),
+    "icon-d2-ruc": datetime(2026, 12, 5, 9, tzinfo=UTC),
+    "icon-d2": datetime(2026, 12, 5, 6, tzinfo=UTC),
+    "icon-eu": datetime(2026, 12, 5, 0, tzinfo=UTC),
+    "icon": datetime(2026, 12, 5, 0, tzinfo=UTC),
 }
 
 

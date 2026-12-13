@@ -26,6 +26,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
+from datetime import UTC
+
 from rowfrog import interpolate, lake_view, outlines
 
 LAKES = ["starnberger-see", "ammersee", "waginger-see", "forggensee", "simssee", "bodensee", "zuerichsee",
@@ -156,7 +158,7 @@ def score(kind, truth, inputs, weights):
         t, e = [math.log(max(v, 1)) for v in truth], [math.log(max(v, 1)) for v in est]
     else:
         t, e = truth, est
-    err = [a - b for a, b in zip(e, t)]
+    err = [a - b for a, b in zip(e, t, strict=True)]
     n = len(err)
     top = sorted(range(n), key=lambda i: -t[i] if kind != "vis" else t[i])[: max(1, n // 10)]
     return {
@@ -165,7 +167,7 @@ def score(kind, truth, inputs, weights):
         "p95": sorted(abs(x) for x in err)[int(0.95 * (n - 1))],
         "bias_strongest": sum(err[i] for i in top) / len(top),
         "outside": sum(1 for v in est if v < lo - 1e-6 or v > hi + 1e-6) / n,
-        "light_wrong": sum(1 for a, b in zip(truth, est) if light(kind, a) != light(kind, b)) / n,
+        "light_wrong": sum(1 for a, b in zip(truth, est, strict=True) if light(kind, a) != light(kind, b)) / n,
         "max_est": max(est), "max_true": max(truth), "max_points": hi,
     }
 
@@ -197,7 +199,7 @@ def sample_fields(sq, lake_seed):
     import random
     rnd = random.Random(lake_seed)
     out = []
-    for k in range(12):
+    for _k in range(12):
         ang = rnd.uniform(0, math.pi)
         wl = rnd.uniform(3000, 12000)
         ph = rnd.uniform(0, 2 * math.pi)
@@ -255,10 +257,11 @@ def run_sample(lakes):
 
 def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
     import dataclasses
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     import httpx
     import numpy as np
+
     from rowfrog.sources import icon_d2_maps as d2
     from rowfrog.sources import icon_native
 
@@ -299,7 +302,7 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
 
     results = {k: {m: [] for m in METHODS} for k in ("wind", "gust", "vis")}
     with httpx.Client(timeout=60, follow_redirects=True) as client:
-        run = d2.latest_run(client, datetime.now(timezone.utc))
+        run = d2.latest_run(client, datetime.now(UTC))
         print(f"ICON-D2 run {run:%Y-%m-%d %H} UTC", file=sys.stderr)
         native = icon_native.Grid(*(icon_native.values(d2._fetch(client, icon_native.url(d2.MODEL, v, run, 0)))
                                     for v in ("CLAT", "CLON")))
@@ -316,7 +319,7 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
                 fields[var] = regular(icon_native.values(d2._fetch(client, d2._url(run, var, step))))
             wind_grid = dataclasses.replace(fields["u_10m"], values=np.hypot(fields["u_10m"].values, fields["v_10m"].values))
             kinds = [("wind", wind_grid), ("gust", fields["vmax_10m"])] + ([("vis", fields["vis"])] if "vis" in fields else [])
-            for lake_id, ((grid, sq, pts), weights) in setups.items():
+            for _lake_id, ((grid, _sq, _pts), weights) in setups.items():
                 for kind, g in kinds:
                     truth = [at(g, lon, lat) for lon, lat in grid.points]
                     inputs = [nearest_node(g, lon, lat) for lon, lat in grid.samples]

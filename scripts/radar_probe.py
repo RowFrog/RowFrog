@@ -16,7 +16,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -95,7 +95,7 @@ def main() -> int:
         props = first["features"][0]["properties"]
         say(f"  now: {props}")
         ref = datetime.fromisoformat(props["REFERENCE_TIME"].replace("Z", "+00:00"))
-        stale = ref < datetime.now(timezone.utc) - timedelta(hours=1)
+        stale = ref < datetime.now(UTC) - timedelta(hours=1)
         if stale:
             say(f"RADAR LOOKS STOPPED: newest reading {ref:%Y-%m-%d %H:%M} UTC")
         for minutes in range(0, 135, 15):
@@ -116,7 +116,7 @@ def layer_stale(listed: bool, dimensions: list[str]) -> str | None:
     if not ends:
         return "no time dimension"
     newest = max(datetime.fromisoformat(e + "+00:00") for e in ends)
-    if newest < datetime.now(timezone.utc) - timedelta(hours=1):
+    if newest < datetime.now(UTC) - timedelta(hours=1):
         return f"newest time {newest:%Y-%m-%d %H:%M} UTC"
     return None
 

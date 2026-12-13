@@ -1,10 +1,10 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from rowfrog import lake_level
 from rowfrog.score import HourConditions, Light, assess
 from rowfrog.sources import gkd
 
-NOW = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 10, 12, tzinfo=UTC)
 FORGGENSEE = lake_level.for_lake("forggensee")
 
 

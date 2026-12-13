@@ -41,7 +41,7 @@ import socket
 import struct
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -286,7 +286,7 @@ def monitor_hint(path: Path = SERVICES_STATE, now: datetime | None = None) -> st
         at = datetime.fromisoformat(str(body["time"]).replace("Z", "+00:00"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    age = ((now or datetime.now(timezone.utc)) - at).total_seconds()
+    age = ((now or datetime.now(UTC)) - at).total_seconds()
     return state if state in ("down", "lan") and 0 <= age < HINT_MAX_AGE else None
 
 

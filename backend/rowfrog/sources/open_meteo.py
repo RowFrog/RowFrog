@@ -19,7 +19,7 @@ import os
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -191,7 +191,7 @@ def parse(payload: dict) -> list[ForecastHour]:
     if "rain" in h and "snowfall" in h:
         codes = [
             sleet.mixed_code(None if c is None else int(c), p, r, s)
-            for c, p, r, s in zip(codes, col("precipitation"), col("rain"), col("snowfall"))
+            for c, p, r, s in zip(codes, col("precipitation"), col("rain"), col("snowfall"), strict=False)
         ]
 
     rows = zip(
@@ -213,11 +213,11 @@ def parse(payload: dict) -> list[ForecastHour]:
         col("pressure_msl"),
         col("cloud_cover_mid"),
         col("cloud_cover_high"),
-        col("uv_index"),
+        col("uv_index"), strict=False,
     )
     hours = [
         ForecastHour(
-            time=datetime.fromisoformat(t).replace(tzinfo=timezone.utc),
+            time=datetime.fromisoformat(t).replace(tzinfo=UTC),
             temperature_c=temp,
             wind_speed_ms=ws,
             wind_gust_ms=wg,
@@ -283,6 +283,11 @@ _failed_in_row = 0
 _down_until = 0.0
 
 
+def resting() -> bool:
+    """True while Open-Meteo counts as down here (DOWN_AFTER failures in a row): calls fail at once."""
+    return time.monotonic() < _down_until
+
+
 def _tape_file(url: str, params: dict[str, str]) -> Path | None:
     """Where an answer is kept on the tape, or None without one.
 
@@ -311,7 +316,7 @@ async def _get(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> d
 
 async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> dict:
     global calls_counted, _failed_in_row, _down_until
-    if time.monotonic() < _down_until:
+    if resting():
         raise httpx.ConnectError("Open-Meteo did not answer the last calls; not asked again yet")
     weight = params_weight(params)
     # Live checks on GitHub saw about one connect timeout in six calls, so
@@ -356,7 +361,7 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
         uv_params["hourly"] = "uv_index"
         try:
             payload = (await _get(client, BASE_URL, uv_params))["hourly"]
-            uv = {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [])}
+            uv = {datetime.fromisoformat(t).replace(tzinfo=UTC): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
             hours = [replace(h, uv_index=uv.get(h.time)) for h in hours]
         except (httpx.HTTPError, KeyError, ValueError):
             pass
@@ -368,7 +373,7 @@ async def fetch_uv(client: httpx.AsyncClient, lat: float, lon: float) -> dict[da
     params = request_params(lat, lon, OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=["uv_index"])
     del params["models"]
     payload = (await _get(client, BASE_URL, params))["hourly"]
-    return {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [])}
+    return {datetime.fromisoformat(t).replace(tzinfo=UTC): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
 
 
 async def fetch_many(
@@ -402,7 +407,7 @@ def daily_params(lat: float, lon: float, past_days: int = 92, forecast_days: int
 def parse_daily(payload: dict) -> list[tuple[date, float]]:
     """(day, mean °C) oldest first; days without a value are left out."""
     d = payload["daily"]
-    return [(date.fromisoformat(t), v) for t, v in zip(d["time"], d["temperature_2m_mean"]) if v is not None]
+    return [(date.fromisoformat(t), v) for t, v in zip(d["time"], d["temperature_2m_mean"], strict=False) if v is not None]
 
 
 async def fetch_daily_mean(client: httpx.AsyncClient, lat: float, lon: float) -> list[tuple[date, float]]:
@@ -441,6 +446,6 @@ async def newest_run(client: httpx.AsyncClient, model: str = "dwd_icon_d2", time
     resp.raise_for_status()
     meta = resp.json()
     return ModelRun(
-        started=datetime.fromtimestamp(int(meta["last_run_initialisation_time"]), timezone.utc),
-        available=datetime.fromtimestamp(int(meta["last_run_availability_time"]), timezone.utc),
+        started=datetime.fromtimestamp(int(meta["last_run_initialisation_time"]), UTC),
+        available=datetime.fromtimestamp(int(meta["last_run_availability_time"]), UTC),
     )

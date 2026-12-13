@@ -140,10 +140,10 @@ def survey(g: dict, data: dict, max_km: float = MAX_KM) -> dict:
     coords, graph, way_of = {}, {}, {}
     lock_ways = {e["id"] for e in els if e["type"] == "way" and e.get("tags", {}).get("lock") == "yes"}
     for w in river:
-        for nid, p in zip(w["nodes"], w["geometry"]):
+        for nid, p in zip(w["nodes"], w["geometry"], strict=False):
             coords[nid] = to_m(p["lon"], p["lat"])
             way_of.setdefault(nid, set()).add(w["id"])
-        for a, b in zip(w["nodes"], w["nodes"][1:]):
+        for a, b in zip(w["nodes"], w["nodes"][1:], strict=False):
             d = math.dist(coords[a], coords[b])
             graph.setdefault(a, []).append((b, d, True, w["id"] in lock_ways))
             graph.setdefault(b, []).append((a, d, False, w["id"] in lock_ways))
@@ -170,7 +170,7 @@ def survey(g: dict, data: dict, max_km: float = MAX_KM) -> dict:
             bridged += 1
     other_nodes, side_rivers = {}, {}
     for w in others:
-        for nid, p in zip(w["nodes"], w["geometry"]):
+        for nid, _p in zip(w["nodes"], w["geometry"], strict=False):
             other_nodes[nid] = w["tags"].get("name", "") or w["tags"]["waterway"]
         if w["tags"].get("name") and w["tags"]["name"] != name:
             for nid, how in ((w["nodes"][-1], "joins"), (w["nodes"][0], "branches off")):
@@ -308,7 +308,7 @@ def main() -> None:
     rows = []
     for g in mine:
         r = None
-        for attempt in range(2):
+        for _attempt in range(2):
             try:
                 r = survey(g, query(*g["at"]))
                 break

@@ -89,7 +89,7 @@ def test_a_second_look_reads_nothing_again_and_gives_the_same(service):
     again = ice.fetch(shores, TODAY, kept)
     assert len(fresh) >= 6 and all(len(v) == 4 for v in fresh.values())
     assert fresh == first == again
-    assert all(p.classes == q.classes for lake in fresh for p, q in zip(fresh[lake], again[lake]))
+    assert all(p.classes == q.classes for lake in fresh for p, q in zip(fresh[lake], again[lake], strict=True))
     assert s.downloads == downloads  # nothing downloaded the second time
     assert len(kept.masks) == len(shores)
 

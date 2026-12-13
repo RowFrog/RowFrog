@@ -14,19 +14,38 @@ import weakref
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import fields, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
+
 # Starlette's exception, not FastAPI's: FastAPI answers both the same way, and the
 # publish script's helper processes then never import FastAPI (see `app` below).
-
-from . import ice, lake_level, lake_view, locations, outage, outlines, plain_json, river, timing, water_estimate, warning_links, water_stations, weather_models
-from .errors import Unavailable
-# Transition code: the names below are re-exported only so callers and tests that still say api.<name>
-# keep working. Remove once they import from club_forecast / run_state directly (next refactor PR).
-from .run_state import WATER_NETWORK_NAMES, RunState, WaterCounts  # noqa: F401
-from .club_forecast import ClubForecasts
+from . import (
+    ice,
+    lake_level,
+    lake_view,
+    locations,
+    outage,
+    outlines,
+    plain_json,
+    river,
+    timing,
+    warning_links,
+    water_estimate,
+    water_stations,
+    weather_models,
+)
 from .club_forecast import (  # noqa: F401
+    ATTRIBUTION,
+    FORECAST_HOURS,
+    ICE_CREDIT,
+    NIGHT_TAIL_HOURS,
+    SATELLITE_WATER_CREDIT,
+    SERVICE_NOTICE,
+    STATION_CREDIT,
+    WARNING_CREDIT,
+    ClubForecasts,
+    ClubInputs,
     _from_now,
     _hour_json,
     _ice_json,
@@ -37,23 +56,19 @@ from .club_forecast import (  # noqa: F401
     _water_estimate_json,
     _water_station_json,
     _with_nearby,
-    ATTRIBUTION,
-    ClubInputs,
     finish_night,
-    FORECAST_HOURS,
-    ICE_CREDIT,
     ice_credit,
-    NIGHT_TAIL_HOURS,
     offers_choices,
-    SATELLITE_WATER_CREDIT,
-    SERVICE_NOTICE,
-    STATION_CREDIT,
-    WARNING_CREDIT,
 )
+from .errors import Unavailable
 from .forecast import LOCAL, _thunderstorm
 from .prepared import Prepared
+
+# Transition code: the names below are re-exported only so callers and tests that still say api.<name>
+# keep working. Remove once they import from club_forecast / run_state directly (next refactor PR).
+from .run_state import WATER_NETWORK_NAMES, RunState, WaterCounts  # noqa: F401
 from .score import HAIL_CODES, Light
-from .sources import bafu, dwd_warnings, geosphere_warnings, gkd, meteoalarm, lake_temperature_satellite, open_meteo, pegelonline
+from .sources import bafu, dwd_warnings, geosphere_warnings, gkd, lake_temperature_satellite, meteoalarm, open_meteo, pegelonline
 
 # Clubs whose inputs load side by side (CLUB_INPUTS_AT_ONCE in the publisher) can need the same
 # station, gauge or lake. The loaders below then run one call at a time per key and event loop,
@@ -260,7 +275,7 @@ def country_lakes(code: str) -> list[dict]:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def lake_grid(lake_id: str, rings) -> lake_view.Grid:
@@ -822,7 +837,7 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                     weather = await open_meteo.fetch(client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS)
                 except httpx.HTTPError as e:
                     logging.getLogger(__name__).warning("Open-Meteo unavailable for %s: %r", club_id, e)
-                    raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
+                    raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
             water, water_history = None, []
             if station:
                 water, water_history = await _water(client, station, now)
@@ -847,8 +862,8 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                         other = await open_meteo.fetch(
                             client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS, models=picked.id
                         )
-                    except httpx.HTTPError:
-                        raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
+                    except httpx.HTTPError as e:
+                        raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
                 weather = _filled(other, weather)
                 run.forecasts[key] = (time.monotonic(), weather)
         warnings_block, warnings = await _warnings(client, club, now)
@@ -989,7 +1004,7 @@ async def lake_view_inputs(lake_id: str) -> tuple:
             except httpx.HTTPError as e:
                 body = e.response.text[:300] if isinstance(e, httpx.HTTPStatusError) else ""
                 logging.getLogger(__name__).warning("Open-Meteo failed for lake view %s: %r %s", lake_id, e, body)
-                raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
+                raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
             water = None
             if station := water_stations.for_lake(lake, clubs):
                 water = (await _water(client, station, now))[0]
@@ -1077,11 +1092,11 @@ def build_lake_view(
                         "rainMm": None if w.precipitation_mm is None else round(w.precipitation_mm, 1),
                         "hail": w.weather_code in HAIL_CODES,
                     }
-                    for w, other in zip(h.wind, h.point_other or [Light.GREEN] * len(h.wind))
+                    for w, other in zip(h.wind, h.point_other or [Light.GREEN] * len(h.wind), strict=True)
                 ],
                 "zones": [
                     {"light": light.name.lower(), "maxWaveM": round(wave, 2)}
-                    for light, wave in zip(h.zone_lights, h.zone_max_wave_m)
+                    for light, wave in zip(h.zone_lights, h.zone_max_wave_m, strict=True)
                 ],
             }
             for h in hours

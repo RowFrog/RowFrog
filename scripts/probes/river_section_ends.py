@@ -57,9 +57,9 @@ def main() -> None:
         kinds[(group, up[1] if up[1] != "weir/lock" else down[1])] += n
         lengths[group].append((round(up[0] + down[0], 1), n))
         per_river[r["river"]][group] += n
-        nb = lambda key: (r.get(key + "Barrier") or [None])[0]  # noqa: E731
+        nb = lambda key: (r.get(key + "Barrier") or [None])[0]  # noqa: B023, E731
         big = lambda d, l, x: d <= 40 and (x or 0) >= (BIG_HARBOUR_KM2 if l.startswith("harbour") else BIG_KM)  # noqa: E731
-        ev = lambda key: "; ".join(f"{d} {l} {x}" for d, l, x in [e for e in (r.get(key + "Events") or []) if big(*e)][:4])  # noqa: E731
+        ev = lambda key: "; ".join(f"{d} {l} {x}" for d, l, x in [e for e in (r.get(key + "Events") or []) if big(*e)][:4])  # noqa: B023, E731
         if both and up[0] + down[0] >= 3:
             print("ROWW " + json.dumps([r["river"], len(r["clubs"]), up[0], down[0]], ensure_ascii=False))
             continue

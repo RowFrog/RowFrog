@@ -22,7 +22,7 @@ Data: GeoSphere Austria, CC BY 4.0 (credit "GeoSphere Austria").
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -49,7 +49,7 @@ SEVERITIES = {1: "Minor", 2: "Moderate", 3: "Severe"}
 def _time(raw: str | None, text: str | None) -> datetime | None:
     if raw:
         try:
-            return datetime.fromtimestamp(int(raw), tz=timezone.utc)
+            return datetime.fromtimestamp(int(raw), tz=UTC)
         except ValueError:
             pass
     if not text:

@@ -50,9 +50,8 @@ def esc(s: str) -> str:
 def from_extract(path: str) -> None:
     """water_kind_probe.py --extract water.geojsonseq [lines-tags.json]: the same
     answer from a downloaded extract. Prints one line per water."""
-    from shapely.geometry import Point, shape
-
     from osm_extract import read_water
+    from shapely.geometry import Point, shape
 
     rows = waters()
     by_name: dict[str, list[dict]] = {}
@@ -92,7 +91,7 @@ def main() -> None:
             q += f'way["name"="{n}"]["landuse"="reservoir"](around:{r},{lat},{lon});rel["name"="{n}"]["landuse"="reservoir"](around:{r},{lat},{lon});'
             q += f'way["name"="{n}"]["waterway"](around:{r},{lat},{lon});\n'
         q += ");out tags;"
-        for attempt in range(3):
+        for _attempt in range(3):
             try:
                 els = overpass(q, timeout=300)["elements"]
                 break

@@ -42,7 +42,7 @@ import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from rowfrog import file_names
@@ -107,7 +107,7 @@ class Timing:
         self.folder = folder
         self.level = level()
         self.started = time.monotonic()
-        self.started_at = datetime.now(timezone.utc)
+        self.started_at = datetime.now(UTC)
         self.cpu0 = _cpu_self()
         self.cpu_children0 = _cpu_children()
         self.io0 = _io()
@@ -256,7 +256,7 @@ class Timing:
             out.append("  wait: none")
         if self.level >= 2 and self.items:
             kinds: dict[str, list] = {}
-            for kind, item_id, seconds, cpu, units in self.items:
+            for kind, item_id, seconds, _cpu, _units in self.items:
                 kinds.setdefault(kind, []).append((seconds, item_id))
             for kind, rows in kinds.items():
                 rows.sort(reverse=True)
@@ -341,7 +341,7 @@ class Timing:
                     # An item's start: when it was recorded minus its seconds. Exact for what the main
                     # process times itself (club inputs, lake view inputs, pictures); for work done in a
                     # helper process it is when the result came back, so only roughly when it ran.
-                    for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends):
+                    for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends, strict=True):
                         f.write(f"item\t{kind}\t{item_id}\t{end - seconds - self.started:.3f}\t{seconds:.3f}"
                                 f"\t{'' if cpu is None else f'{cpu:.3f}'}\n")
             _prune(self.folder, "items_", ITEMS_DAYS)
@@ -361,7 +361,7 @@ def _col(name: str) -> str:
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return t.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _file_job(job: str) -> str:

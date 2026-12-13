@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 J2000 = 2451545.0
 _J2000_DATE = date(2000, 1, 1)
@@ -25,7 +25,7 @@ class SunDay:
 
 
 def _from_julian(j: float) -> datetime:
-    return datetime(2000, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=j - J2000)
+    return datetime(2000, 1, 1, 12, tzinfo=UTC) + timedelta(days=j - J2000)
 
 
 def sun_day(day: date, lat: float, lon: float) -> SunDay | None:
@@ -50,8 +50,8 @@ def sun_day(day: date, lat: float, lon: float) -> SunDay | None:
 def sun_days(start: datetime, end: datetime, lat: float, lon: float) -> list[SunDay]:
     """Every day from the one before `start` to the one after `end` (UTC dates)."""
     days = []
-    d = start.astimezone(timezone.utc).date() - timedelta(days=1)
-    last = end.astimezone(timezone.utc).date() + timedelta(days=1)
+    d = start.astimezone(UTC).date() - timedelta(days=1)
+    last = end.astimezone(UTC).date() + timedelta(days=1)
     while d <= last:
         s = sun_day(d, lat, lon)
         if s is not None:

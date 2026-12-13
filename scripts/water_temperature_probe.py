@@ -35,7 +35,7 @@ import statistics
 import sys
 import tempfile
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import numpy as np
@@ -65,7 +65,7 @@ POINTS = {
 # Large to small, so the report shows where each resolution stops working.
 LAKES = ["bodensee", "starnberger-see", "ammersee", "forggensee", "simssee", "regattastrecke-oberschleissheim"]
 STATION = {"starnberger-see": "starnberg-16663002"}
-TODAY = datetime.now(timezone.utc).date()
+TODAY = datetime.now(UTC).date()
 LANDSAT_DAYS = 120
 SWATH_DAYS = 3
 
@@ -97,7 +97,7 @@ def shore_distance_m(lon: float, lat: float, ring: list[tuple[float, float]]) ->
     kx = 111_320 * math.cos(math.radians(lat))
     ky = 110_540
     best = math.inf
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
         ax, ay = (x1 - lon) * kx, (y1 - lat) * ky
         bx, by = (x2 - lon) * kx, (y2 - lat) * ky
         dx, dy = bx - ax, by - ay
@@ -161,7 +161,7 @@ def gkd_at(days: dict, when: datetime) -> str:
     if not near:
         return "GKD -"
     best = min(near, key=lambda r: abs(r.time - when))
-    return f"GKD {best.celsius:.1f} °C at {best.time.astimezone(timezone.utc):%H:%M} UTC"
+    return f"GKD {best.celsius:.1f} °C at {best.time.astimezone(UTC):%H:%M} UTC"
 
 
 # --- Copernicus ---------------------------------------------------------------------
@@ -234,7 +234,7 @@ def clms_lswt(client: httpx.Client, token: str | None, rings: dict, gkd_days: di
                     r, c = ds.index(lon, lat)
                     win = ds.read(1, window=((r - 1, r + 2), (c - 1, c + 2)), masked=True)
                     q = qs.read(1, window=((r - 1, r + 2), (c - 1, c + 2)))
-                    good = [float(v) * ds.scales[0] + ds.offsets[0] - 273.15 for v, ok in zip(win.compressed(), q[~np.ma.getmaskarray(win)]) if ok >= 4]
+                    good = [float(v) * ds.scales[0] + ds.offsets[0] - 273.15 for v, ok in zip(win.compressed(), q[~np.ma.getmaskarray(win)], strict=True) if ok >= 4]
                     if good:
                         parts.append(f"{lake_id} {statistics.median(good):.1f} ({len(good)} px)")
         ref = gkd_mean(gkd_days, first, last)
@@ -247,7 +247,7 @@ def sample_raster(ds, qs, ring, margin_m: float) -> list[float]:
     import numpy as np
     from rasterio.windows import from_bounds
 
-    xs, ys = zip(*ring)
+    xs, ys = zip(*ring, strict=True)
     window = from_bounds(min(xs), min(ys), max(xs), max(ys), ds.transform).round_offsets().round_lengths()
     data = ds.read(1, window=window, boundless=True, masked=True)
     quality = qs.read(1, window=window, boundless=True, fill_value=0)
@@ -290,7 +290,7 @@ def read_swath(client, token, product, kind, rings, gkd_days) -> None:
     import netCDF4
     import numpy as np
 
-    when = datetime.strptime(re.search(r"_(\d{8}T\d{6})_", product["Name"]).group(1), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+    when = datetime.strptime(re.search(r"_(\d{8}T\d{6})_", product["Name"]).group(1), "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
     content = download(client, token, product)
     with tempfile.TemporaryDirectory() as folder:
         with zipfile.ZipFile(io.BytesIO(content)) as z:
@@ -318,7 +318,7 @@ def read_swath(client, token, product, kind, rings, gkd_days) -> None:
             if cloud is not None:
                 values["bayes clear"] = np.ma.masked_where((np.asarray(cloud) & 2) != 0, lst)
         for lake_id, ring in rings.items():
-            xs, ys = zip(*ring)
+            xs, ys = zip(*ring, strict=True)
             box = (lon >= min(xs)) & (lon <= max(xs)) & (lat >= min(ys)) & (lat <= max(ys))
             idx = np.argwhere(np.asarray(box))
             if not len(idx):
@@ -339,10 +339,10 @@ _sas: dict[str, object] = {}
 
 def sas(client: httpx.Client) -> str:
     """A read token for the Landsat files, renewed before it runs out."""
-    if not _sas or datetime.now(timezone.utc) > _sas["until"]:
+    if not _sas or datetime.now(UTC) > _sas["until"]:
         body = client.get(SIGN_TOKEN, timeout=30).json()
         _sas["token"] = body["token"]
-        _sas["until"] = datetime.now(timezone.utc) + timedelta(minutes=30)
+        _sas["until"] = datetime.now(UTC) + timedelta(minutes=30)
     return _sas["token"]
 
 
@@ -387,7 +387,7 @@ def landsat(client: httpx.Client, rings: dict, gkd_days: dict) -> None:
                 temp = st.read(1, window=window, boundless=True, fill_value=0)
                 bits = qa.read(1, window=window, boundless=True, fill_value=1)
                 t = st.window_transform(window)
-                lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys))]}], out_shape=temp.shape, transform=t).astype(bool)
+                lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys, strict=True))]}], out_shape=temp.shape, transform=t).astype(bool)
                 # One pixel of the native 100 m thermal band (4 of 30 m) away from the shore.
                 for _ in range(4):
                     lake[1:, :] &= lake[:-1, :].copy()

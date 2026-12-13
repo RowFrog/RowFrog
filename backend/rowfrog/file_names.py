@@ -34,7 +34,7 @@ import io
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 LINK_DAYS = 30
@@ -186,7 +186,7 @@ def _rename_in(folder: Path, rename, done: _Done) -> None:
 
 
 def _guarded(folder: Path, step, now: datetime | None, lock_dir: Path | None = None) -> list[str]:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if not folder.is_dir():
         return []
     try:

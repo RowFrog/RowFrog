@@ -1,7 +1,7 @@
 """The outage rule (outage.py): sources and the network that are down are not waited for."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -138,7 +138,7 @@ def test_only_a_dropped_get_is_retried():
 
 def test_monitor_hint_counts_only_down_or_lan_under_6_minutes(tmp_path):
     path = tmp_path / "services_state.json"
-    now = datetime(2026, 11, 24, 7, 50, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 24, 7, 50, tzinfo=UTC)
 
     def put(state, age_min):
         t = (now - timedelta(minutes=age_min)).strftime("%Y-%m-%dT%H:%M:%SZ")

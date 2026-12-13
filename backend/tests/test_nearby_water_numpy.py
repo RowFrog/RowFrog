@@ -3,14 +3,14 @@ hour-by-hour loop (_nearby_water_loop) gives, None values and every float bit in
 
 import random
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from rowfrog import api, lake_view
 from rowfrog.sources import open_meteo
 
-NOW = datetime(2026, 11, 22, 4, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 22, 4, tzinfo=UTC)
 
 
 def _hour(t: datetime) -> open_meteo.ForecastHour:

@@ -72,7 +72,7 @@ def test_every_request_is_answered_by_the_handler_and_the_clock_stands(tmp_path)
         assert first["path"] == "/geoserver/dwd/wms", first
         assert waited < 1, waited
 
-        now = publish_static.datetime.now(publish_static.timezone.utc)
+        now = publish_static.datetime.now(publish_static.UTC)
         assert now.isoformat() == "2026-11-22T04:05:00+00:00", now
         assert api._now().isoformat() == "2026-11-22T04:05:00+00:00"
         assert call_log.datetime.now().isoformat() == "2026-11-22T04:05:00"

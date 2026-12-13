@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from . import ice, lake_level, lake_view, locations, outlines, river, water_estimate, water_stations, weather_models
 from .errors import Unavailable
@@ -17,7 +17,6 @@ from .forecast import LOCAL, RowingHour, rowing_forecast
 from .score import Light
 from .sources import gkd
 from .sun import sun_days
-
 
 # Hours of forecast the app gets, from the current hour.
 FORECAST_HOURS = 48
@@ -104,7 +103,7 @@ def _section_width_m(lake: locations.Lake, rings) -> float | None:
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    return t.astimezone(UTC).replace(microsecond=0).isoformat()
 
 
 def _reasons_json(reasons: list[tuple[str, Light]], warning_topic: str | None) -> list[dict]:
@@ -345,7 +344,7 @@ class ClubForecasts:
             if water is None
             else {
                 "celsius": water.celsius,
-                "measuredAt": water.time.astimezone(timezone.utc).isoformat(),
+                "measuredAt": water.time.astimezone(UTC).isoformat(),
                 # The station page's history, one value per hour, for the water temperature chart.
                 "history": [{"time": _utc(r.time), "celsius": r.celsius} for r in water_history],
                 "station": _water_station_json(station, lake, club),

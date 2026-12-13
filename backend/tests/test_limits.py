@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 
 from rowfrog import limits
 from rowfrog.usage import call_weight
@@ -129,9 +129,9 @@ def test_published_sizes(tmp_path):
 
 
 def test_summary_gives_the_numbers_as_data():
-    from datetime import datetime, timezone
+    from datetime import datetime
     rows = _rows(lambda i: 7500 if i == 2 else 6000 - 50 * i)  # copernicus silent -> a note
-    data = limits.summary(limits.check(rows, TODAY), datetime(2026, 11, 20, 6, 10, tzinfo=timezone.utc))
+    data = limits.summary(limits.check(rows, TODAY), datetime(2026, 11, 20, 6, 10, tzinfo=UTC))
     assert data["version"] == 1 and data["time"] == "2026-11-20T06:10:00Z" and data["level"] == "warn"
     om = {s["period"]: s for s in data["services"] if s["key"] == "open-meteo"}
     assert om["day"]["used"] == 7500 and om["day"]["limit"] == 10_000 and om["day"]["share"] == 0.75
@@ -141,8 +141,8 @@ def test_summary_gives_the_numbers_as_data():
 
 
 def test_summary_without_the_usage_counter():
-    from datetime import datetime, timezone
-    data = limits.summary(None, datetime(2026, 11, 20, tzinfo=timezone.utc))
+    from datetime import datetime
+    data = limits.summary(None, datetime(2026, 11, 20, tzinfo=UTC))
     assert data["level"] == "warn" and data["services"] == [] and data["notes"][0]["key"] == "usage-counter"
 
 
@@ -210,11 +210,11 @@ def _run(start, end, calls, service="open-meteo"):
 
 
 def test_open_meteo_hour_and_day_are_also_checked_as_any_60_minutes_and_24_hours():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from rowfrog import limits
 
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
     entries = [
         _run("2026-11-29T04:00:05Z", "2026-11-29T04:11:00Z", 1257),
         _run("2026-11-29T04:30:05Z", "2026-11-29T04:38:00Z", 1304),
@@ -232,11 +232,11 @@ def test_open_meteo_hour_and_day_are_also_checked_as_any_60_minutes_and_24_hours
 
 
 def test_a_busy_hour_warns_from_70_percent():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from rowfrog import limits
 
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
     entries = [_run("2026-11-29T04:00:00Z", "2026-11-29T04:20:00Z", 2000), _run("2026-11-29T04:50:00Z", "2026-11-29T05:10:00Z", 1600)]
     found = {f.period: f for f in limits.window_check(entries, now)}
     assert found["hour"].level == "warn"  # 3,600 of 5,000 = 72 %

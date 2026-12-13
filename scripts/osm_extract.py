@@ -168,7 +168,7 @@ class Extract:
                 if n in names and wid not in counted and w["tags"].get("waterway") in ("river", "canal"):
                     counted.add(wid)
                     g = w["geometry"]
-                    lengths[n] += sum(math.hypot((a["lat"] - b["lat"]) * 110.574, (a["lon"] - b["lon"]) * 111.32 * k) for a, b in zip(g, g[1:]))
+                    lengths[n] += sum(math.hypot((a["lat"] - b["lat"]) * 110.574, (a["lon"] - b["lon"]) * 111.32 * k) for a, b in zip(g, g[1:], strict=False))
         return {"elements": [e for e in els.values() if e["type"] != "marker"], "lengths": {n: round(v) for n, v in lengths.items()},
                 "continues": continues}
 

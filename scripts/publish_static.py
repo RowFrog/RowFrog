@@ -64,12 +64,31 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
 
-from rowfrog import api, call_log, file_names, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import (
+    api,
+    call_log,
+    file_names,
+    file_schema,
+    helper_plan,
+    ice,
+    lake_view,
+    locations,
+    outage,
+    outlines,
+    place_log,
+    sleet,
+    source_status,
+    timing,
+    water_estimate,
+    water_log,
+    water_stations,
+    weather_models,
+)
 from rowfrog.api import LOCAL
 from rowfrog.errors import Unavailable
 from rowfrog.plain_json import plain
@@ -91,8 +110,11 @@ offline.install()
 # requests instead of one per point; single requests from GitHub's shared
 # runners often timed out or were refused.
 BATCH = 50
-# Waits before retrying a failed batch, in seconds; Open-Meteo's limit is per minute.
+# Waits before retrying a failed batch, in seconds. After "429 too many requests" past Open-Meteo's
+# per-minute limit; after a 503 or a timeout only briefly: from 23 Nov to 13 Dec 2026 (985 runs) a
+# batch failed once in 3 runs, always a 503 or timeout, and the next attempt always worked.
 RETRY_WAITS = (65, 120)
+BUSY_RETRY_WAITS = (10, 30)
 # Hours loaded per forecast: two days from now, the longest wait for the next load and the
 # night after the two days (api.FETCH_HOURS).
 FETCH_HOURS = api.FETCH_HOURS
@@ -200,7 +222,7 @@ RUN = RunCounts()
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
+    return t.astimezone(UTC).strftime("%d %b %H:%M UTC")
 
 
 def weather_line(what: str, due_ids: list[str], fresh: set[str], points: int, saved: dict, ids: list[str]) -> str:
@@ -317,7 +339,7 @@ def counts_for_outage(error: httpx.HTTPError) -> bool:
     return not isinstance(error, httpx.HTTPStatusError)
 
 
-def last_seen_run(state: "State", now: datetime) -> open_meteo.ModelRun | None:
+def last_seen_run(state: State, now: datetime) -> open_meteo.ModelRun | None:
     """The newest run noted in an earlier publish, while not older than MODEL_RUN_MAX_AGE.
     One failed ask of Open-Meteo's meta.json then keeps the club page's "Model run" line
     and the loads by run; on 13 Dec 2026 12 UTC a failed ask loaded the used clubs again
@@ -329,7 +351,7 @@ def last_seen_run(state: "State", now: datetime) -> open_meteo.ModelRun | None:
     return run if now - run.started <= MODEL_RUN_MAX_AGE else None
 
 
-def check_model_run(state: "State", now: datetime) -> None:
+def check_model_run(state: State, now: datetime) -> None:
     """Asks Open-Meteo for its newest ICON-D2 run and notes when each run came,
     so the timer can later be set to when the runs really arrive."""
     global MODEL_RUN
@@ -601,6 +623,15 @@ async def _fog_async(points: list[tuple[float, float]], forecasts: list[list | N
     return fog_blend.fill(forecasts, await fog_blend.ifs_for(points))
 
 
+def batch_retry_wait(error: Exception, attempt: int) -> float | None:
+    """Seconds before the next attempt at a failed batch, or None for no next attempt: none
+    while Open-Meteo counts as down (outage rule, or its own count in open_meteo), and none after the last."""
+    if attempt >= len(RETRY_WAITS) or outage.is_down(error) or open_meteo.resting():
+        return None
+    too_many = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429
+    return (RETRY_WAITS if too_many else BUSY_RETRY_WAITS)[attempt]
+
+
 async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tuple[list[list | None], list[str]]:
     """Forecasts for `points` in batches of BATCH, visibility blended (fog_blend); None where a batch failed."""
     out: list[list | None] = []
@@ -610,14 +641,17 @@ async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tupl
         for start in range(0, len(points), BATCH):
             batch = points[start : start + BATCH]
             forecasts = None
-            for attempt, wait in enumerate((0, *RETRY_WAITS)):
-                await asyncio.sleep(wait)
+            for attempt in range(1 + len(RETRY_WAITS)):
                 try:
                     forecasts = await open_meteo.fetch_many(client, batch, FETCH_HOURS, hourly)
                     break
                 except (httpx.HTTPError, ValueError, KeyError) as e:
                     detail = e.response.text[:200] if isinstance(e, httpx.HTTPStatusError) else ""
                     problems.append(f"batch {start // BATCH + 1} attempt {attempt + 1}: {e!r} {detail}")
+                    wait = batch_retry_wait(e, attempt)
+                    if wait is None:
+                        break
+                    await asyncio.sleep(wait)
             out += forecasts if forecasts else [None] * len(batch)
     return await _fog_async(points, out), problems
 
@@ -661,7 +695,7 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
             spots = [next((c.launch_point.lat, c.launch_point.lon) for c in clubs if c.id == i) for i in ids]
             with call_log.part(True):
                 foggy = _fog(spots, [from_ladder[i] for i in ids])
-            from_ladder = dict(zip(ids, foggy))
+            from_ladder = dict(zip(ids, foggy, strict=True))
         for c in clubs:
             if c.id in from_ladder:
                 state.clubs[c.id] = (now, from_ladder[c.id])
@@ -701,7 +735,7 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
             if group:
                 with call_log.part(in_use):
                     loaded, trouble = asyncio.run(_batched([(s[0], s[1]) for s in group], hourly))
-                forecasts.update(zip(group, loaded))
+                forecasts.update(zip(group, loaded, strict=True))
                 problems += trouble
         points = len(due_spots)
         count_sleet([at[s][0] for s in due_spots if s[2]], FETCH_HOURS)
@@ -818,7 +852,7 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
     async def uv_only(stale: list[locations.Club]) -> None:
         """With the DWD ladder: DWD has no UV, so one small Open-Meteo call per club (default model
         mix), the 168 hours from the ladder, and the 24 hours before now from the last outlook."""
-        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         async with httpx.AsyncClient() as client:
             for club in stale:
                 point = (club.launch_point.lat, club.launch_point.lon)
@@ -924,13 +958,13 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
             lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
         ladder, _ = dwd_ladder.build(dwd_store, points)
         lines += _fog_inputs(lambda: fog_inputs.log(dwd_store, now))
-        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
     except Exception as e:  # the ladder must never stop the forecasts; Open-Meteo takes over
         print(f"  dwd ladder failed: {type(e).__name__}: {e}")
         return None
     out = LadderWeather(
-        at=dict(zip(points, built)),
+        at=dict(zip(points, built, strict=True)),
         run=ladder.parts[0].run if ladder.parts else None,
         lines=lines,
         describe=ladder.describe(now),
@@ -998,7 +1032,7 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
     try:
         folder.mkdir(parents=True, exist_ok=True)
         row = {
-            "at": now.astimezone(timezone.utc).isoformat(), "seconds": round(seconds, 1), "refresh": built_ladder.lines,
+            "at": now.astimezone(UTC).isoformat(), "seconds": round(seconds, 1), "refresh": built_ladder.lines,
             "runs": built_ladder.describe, "coverage": cover,
             "clubs": len(mine), "used clubs": len(mine_long), "vs open-meteo": near, "vs outlook": far,
         }
@@ -1031,7 +1065,7 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
     for model, model_clubs in by_model.items():
         stale = [c for c in model_clubs if due(state.models.get(f"{c.id}@{model}", (None,))[0], now, WEATHER_HOURS["used"])]
         if stale:
-            for club, weather in zip(stale, asyncio.run(load(model, stale)) or []):
+            for club, weather in zip(stale, asyncio.run(load(model, stale)) or [], strict=False):
                 state.models[f"{club.id}@{model}"] = (now, weather)
         for club in model_clubs:
             key = f"{club.id}@{model}"
@@ -1077,7 +1111,7 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
         for line in problems:
             print("  lake weather", line)
         per_lake: dict[str, list] = {}
-        for lake_id, weather in zip(owners, forecasts):
+        for lake_id, weather in zip(owners, forecasts, strict=True):
             per_lake.setdefault(lake_id, []).append(weather)
         for lake_id, weathers in per_lake.items():
             if all(w is not None for w in weathers):
@@ -1458,7 +1492,7 @@ def publish_pictures(
             # asked again at the end, one after another, as with one at a time.
             jobs = [job for job in (due(lake_id) for lake_id in queue) if job is not None]
             with ThreadPoolExecutor(at_once, thread_name_prefix="pictures") as pool:
-                for job, result in zip(jobs, pool.map(lambda j: look(*j), jobs)):
+                for job, result in zip(jobs, pool.map(lambda j: look(*j), jobs), strict=True):
                     outcome(job[0], result)
             for lake_id in sorted(again):
                 job = due(lake_id)
@@ -2296,7 +2330,7 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
             build = functools.partial(helper_plan.in_helper, functools.partial(timing.timed, api.lake_view_json))
             # "spawn": fresh processes that import rowfrog themselves, not copies of this one.
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-                for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs)):
+                for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs), strict=True):
                     keep(lake_id, result)
                     if start is not None:
                         starts.append(start)
@@ -2427,7 +2461,7 @@ def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
                 done[lake_id].set_exception(e)
                 continue
             task = []
-            for club, (row, problem) in zip(clubs, outs):
+            for club, (row, problem) in zip(clubs, outs, strict=True):
                 if problem is not None:
                     results[club.id] = problem
                 else:
@@ -2539,7 +2573,7 @@ def main() -> int:
     parser.add_argument("--clubs", choices=["confirmed", "all"], default="confirmed")
     parser.add_argument("--state", type=Path, help="file that keeps forecasts between runs")
     args = parser.parse_args()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if args.state:
         # The first run after the switch to the lower-case names (decision 0100) moves the old files
         # before anything reads them, the state's weather part included.
@@ -2585,11 +2619,11 @@ def main() -> int:
         result = publish(args, now, state)
         return result
     finally:
-        print(run_summary(now, datetime.now(timezone.utc)))
+        print(run_summary(now, datetime.now(UTC)))
         call_log.run_info("ok" if result == 0 else "error" if result is None else f"exit-{result}",
                           clubs_mode=args.clubs, **run_counts(), **schema_info())
         # Each club's and lake's share of the run's calls, added up per UTC day and sent once a day.
-        place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(timezone.utc))
+        place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(UTC))
         if UPLOADER is not None:
             UPLOADER.close()
             # In the run's info (Costs page, Job runs): uploads that failed even after retries.
@@ -2620,7 +2654,7 @@ def main() -> int:
         outage.stop()
 
 
-def publish(args, now: datetime, state: "State") -> int:
+def publish(args, now: datetime, state: State) -> int:
     global RUN, LADDER
     RUN = RunCounts()
     api.reset_water_counts()

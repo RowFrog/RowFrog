@@ -6,7 +6,7 @@ services_state.json (its schema and sample come from the Pi project)."""
 
 import importlib.util
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -37,7 +37,7 @@ def test_every_sample_has_a_schema():
 
 def test_what_rowfrog_writes_fits_the_sources_status_schema(tmp_path):
     schema = json.loads((FILES / "sources_status.schema.json").read_text())
-    now = datetime(2026, 11, 29, 18, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 29, 18, tzinfo=UTC)
     ok, failing = source_status.Tally(), source_status.Tally()
     ok.add(True, when=now)
     ok.add_bytes(1000, 200)

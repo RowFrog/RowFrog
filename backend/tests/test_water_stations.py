@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from rowfrog import api, water_stations
 from rowfrog.sources import bafu, pegelonline
@@ -48,11 +48,11 @@ def test_pegelonline_rows_newest_first():
     ]
     found = pegelonline.parse(rows)
     assert [r.celsius for r in found] == [11.8, 11.7]
-    assert found[0].time == datetime(2026, 10, 25, 10, tzinfo=timezone.utc)
+    assert found[0].time == datetime(2026, 10, 25, 10, tzinfo=UTC)
 
 
 def test_pegelonline_station_credit_and_place(monkeypatch):
-    reading = pegelonline.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=timezone.utc), 12.4)
+    reading = pegelonline.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.4)
 
     async def gauge(client, station, now):
         return reading, [reading]
@@ -60,7 +60,7 @@ def test_pegelonline_station_credit_and_place(monkeypatch):
     monkeypatch.setattr(api.pegelonline, "fetch_recent", gauge)
     club = next(c for c, s in water_stations._load().items() if s.network == "pegelonline")
     station = water_stations._load()[club]
-    assert asyncio.run(api._water(None, station, datetime(2026, 10, 18, 6, tzinfo=timezone.utc)))[0] == reading
+    assert asyncio.run(api._water(None, station, datetime(2026, 10, 18, 6, tzinfo=UTC)))[0] == reading
     block = api._water_station_json(station)
     assert block["network"] == "pegelonline" and block["name"] == station.name and block["distanceKm"] == station.distance_km
     assert block["url"] is None and block["lat"] == station.lat

@@ -44,7 +44,7 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -151,7 +151,7 @@ _RUN_FOLDER = re.compile(r"\d{10}")
 
 def run_folder(run: datetime) -> str:
     """The folder of a run's files under maps/: "2026121209"."""
-    return run.astimezone(timezone.utc).strftime("%Y%m%d%H")
+    return run.astimezone(UTC).strftime("%Y%m%d%H")
 
 
 def drop_old_runs(maps: Path, keep: int = KEEP_RUNS) -> list[str]:
@@ -346,7 +346,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
           last_run: datetime | None = None) -> datetime | None:
     """Writes the maps of the newest run for the tiles around `points`.
     Returns the run written, or None when there is nothing newer than `last_run`."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     parts = _Parts()
     tiles = tiles_around(points)
     with httpx.Client(headers={"User-Agent": "RowFrog/0.1 (+https://github.com/RowFrog/RowFrog)"},
@@ -380,7 +380,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     last_step = 0
     step_cuts = _cuts_of_steps(jobs, list(steps))
     parts.done("decode")
-    for step, tile_cuts in zip(steps, step_cuts):
+    for step, tile_cuts in zip(steps, step_cuts, strict=True):
         for tile in tiles:
             c = tile_cuts[tile.id]
             u, v = c["u_10m"], c["v_10m"]

@@ -1,13 +1,13 @@
 """build_club_forecast turns a club's inputs into its forecast JSON without any
 network (api.py, code review finding 4): the same JSON the API serves."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from rowfrog import api
 from rowfrog.sources import open_meteo
 from rowfrog.sun import sun_days
 
-NOW = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 18, 6, tzinfo=UTC)
 
 
 def _hour(t: datetime) -> open_meteo.ForecastHour:
@@ -76,7 +76,7 @@ def test_the_table_finishes_the_night_it_ends_in():
     # dark; the table then goes on to the hour the sun rises in, from the coarser model's hours.
     club = api._locations.clubs["mrc-1880"]
     lake = api._locations.lakes[club.lake_id]
-    now = datetime(2026, 10, 18, 17, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 17, tzinfo=UTC)
     weather = [_hour(now + timedelta(hours=i)) for i in range(api.FETCH_HOURS)]
     body = api.build_club_forecast(club, lake, _inputs(weather), None, now)
     times = [datetime.fromisoformat(h["time"]) for h in body["hours"]]

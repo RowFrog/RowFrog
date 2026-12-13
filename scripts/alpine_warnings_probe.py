@@ -20,6 +20,8 @@ import sys
 import httpx
 
 sys.path.insert(0, "backend")
+from datetime import UTC
+
 from rowfrog.sources import dwd_warnings  # noqa: E402
 
 UA = {"User-Agent": "RowFrog research probe (github.com/RowFrog/RowFrog)"}
@@ -202,7 +204,7 @@ def meteoswiss(client: httpx.Client) -> None:
                     print(f"   GET {path}: {rr.text[:1500]!r}")
 
     head("MeteoSwiss app API (not open data, to see what exists)")
-    for name, (lat, lon, plz) in CH_POINTS.items():
+    for name, (_lat, _lon, plz) in CH_POINTS.items():
         r = get(client, "https://app-prod-ws.meteoswiss-app.ch/v1/plzDetail", plz=f"{plz}00")
         if r is None:
             continue
@@ -237,11 +239,11 @@ def meteoalarm(client: httpx.Client) -> None:
             show(r, 600)
             continue
         ws = d.get("warnings", [])
-        from datetime import datetime, timezone
-        now = datetime.now(timezone.utc)
+        from datetime import datetime
+        now = datetime.now(UTC)
         def live(w):
             exp = [i.get("expires") for i in w.get("alert", {}).get("info", []) if i.get("expires")]
-            return any(datetime.fromisoformat(e) > now for e in exp)
+            return any(datetime.fromisoformat(e) > now for e in exp)  # noqa: B023
         print(f"  {len(ws)} warnings in feed, {sum(map(live, ws))} not yet expired")
         lakeish = set()
         events = {}

@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import numpy as np
@@ -95,7 +95,7 @@ class Store(Protocol):
 
 def runs_to_try(model: Model, now: datetime) -> list[datetime]:
     """The model's possible runs from the newest one back to max_age, newest first."""
-    t = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    t = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     out = []
     for back in range(int(model.max_age / timedelta(hours=1)) + 1):
         run = t - timedelta(hours=back)
@@ -207,7 +207,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
     rows: dict[datetime, dict[str, np.ndarray]] = {}
     rain_names = [n for n in ("RAIN_GSP", "RAIN_CON") if n in values]
     snow_names = [n for n in ("SNOW_GSP", "SNOW_CON") if n in values]
-    for prev, step in zip(kept, kept[1:]):
+    for prev, step in zip(kept, kept[1:], strict=False):
         gap = step - prev
         tot = values["TOT_PREC"]
         precip = np.maximum(tot[step] - tot[prev], 0) / gap
@@ -219,7 +219,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
             w = k / gap  # weight of `step`
 
             def lin(name: str) -> np.ndarray:
-                return values[name][prev] * (1 - w) + values[name][step] * w
+                return values[name][prev] * (1 - w) + values[name][step] * w  # noqa: B023
 
             speed, direction = _wind(lin("U_10M"), lin("V_10M"))
             row = {
@@ -369,7 +369,7 @@ def compare(
     same points: temperature (°C), wind and gusts (m/s), cloud cover (%), rain (mm/h), whether it
     rains (share of hours that agree), visibility (share agreeing on below 1000 m)."""
     acc: dict[str, dict[str, list[float]]] = {f"{a}-{b}": {} for a, b in BANDS}
-    for mine, theirs in zip(ladder_hours, other):
+    for mine, theirs in zip(ladder_hours, other, strict=True):
         if not theirs:
             continue
         by_time = {h.time: h for h in theirs}

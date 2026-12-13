@@ -6,7 +6,7 @@ import asyncio
 import gzip
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -15,7 +15,7 @@ import pytest
 from rowfrog import call_costs, call_log, cloudflare_usage, source_status, usage
 from rowfrog.sources import open_meteo
 
-NOW = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture

@@ -2419,6 +2419,27 @@ function coarserText(from, part) {
   return `≈ ${t("from %@ coarser model: %@", time(from), `${part.model}, ${gridText(part.resolutionKm)}`)}`;
 }
 
+/**
+ * The six value columns share the row as the app's HStack does: each gets at least the room its widest value in
+ * sight needs, the rest is shared equally. Equal columns alone cut a gusty "12–19" on a phone ("6–…", screenshot set,
+ * 13 Dec 2026) while the temperatures had room to spare. At full size when that fits, else at the 80 % the font may
+ * shrink to (fitHourTimes); when even that doesn't fit, equal columns and the shrinking as before.
+ */
+function fitHourColumns(table) {
+  table.style.removeProperty("--hnums");
+  const rows = [...table.querySelectorAll(".hrow:not(.hhead)")].filter((r) => r.clientWidth);
+  if (!rows.length) return;
+  const nums = (r) => [...r.children].filter((c) => c.classList.contains("num"));
+  table.classList.add("measuring");
+  const need = Array(6).fill(0);
+  for (const r of rows) nums(r).forEach((c, i) => i < 6 && (need[i] = Math.max(need[i], c.getBoundingClientRect().width)));
+  table.classList.remove("measuring");
+  const room = nums(rows.find((r) => !r.classList.contains("nightline")) ?? rows[0]).slice(0, 6).reduce((sum, c) => sum + c.getBoundingClientRect().width, 0);
+  const fit = [1, 0.8].find((scale) => need.reduce((a, b) => a + b, 0) * scale <= room);
+  if (!fit) return;
+  table.style.setProperty("--hnums", need.map((w) => `minmax(${Math.ceil(w * fit)}px, 1fr)`).join(" "));
+}
+
 /** Opens or folds one night of the 48 hours. */
 /**
  * A time, a night's hours or a value too wide for its column (12-hour clocks: "10:00 AM", "5 PM–7 AM"; wind
@@ -2427,8 +2448,12 @@ function coarserText(from, part) {
  * then measured, then set, so the page is laid out once (weekly app vs website comparison, 29 Nov 2026).
  */
 function fitHourTimes(scope) {
-  const cells = [...(scope?.querySelectorAll(".hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num") ?? [])];
+  // The whole table: a night or the second day opening can widen a column for every row.
+  const table = scope?.closest?.(".hourly") ?? scope?.querySelector?.(".hourly");
+  if (!table) return;
+  const cells = [...table.querySelectorAll(".hrow:not(.hhead) > span:first-child, .hrow:not(.hhead) > .num")];
   cells.forEach((el) => (el.style.fontSize = ""));
+  fitHourColumns(table);
   const sizes = cells.map((el) => {
     if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 0.5) return null;
     const size = parseFloat(getComputedStyle(el).fontSize);

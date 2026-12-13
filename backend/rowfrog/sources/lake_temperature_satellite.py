@@ -38,7 +38,7 @@ import tempfile
 import time
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 
@@ -121,7 +121,7 @@ def shore_distance_m(lon: float, lat: float, ring: list[tuple[float, float]]) ->
     kx = 111_320 * math.cos(math.radians(lat))
     ky = 110_540
     best = math.inf
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
         ax, ay = (x1 - lon) * kx, (y1 - lat) * ky
         bx, by = (x2 - lon) * kx, (y2 - lat) * ky
         dx, dy = bx - ax, by - ay
@@ -173,7 +173,7 @@ def read_lswt(temperature_path: str, quality_path: str, first: date, shores: dic
     found = {}
     with rasterio.open(temperature_path) as ds, rasterio.open(quality_path) as qs:
         for lake_id, ring in shores.items():
-            xs, ys = zip(*ring)
+            xs, ys = zip(*ring, strict=True)
             window = from_bounds(min(xs), min(ys), max(xs), max(ys), ds.transform).round_offsets().round_lengths()
             data = ds.read(1, window=window, boundless=True, masked=True)
             quality = qs.read(1, window=window, boundless=True, fill_value=0)
@@ -221,11 +221,11 @@ class _Sas:
 
     def __init__(self) -> None:
         self.token = ""
-        self.until = datetime.min.replace(tzinfo=timezone.utc)
+        self.until = datetime.min.replace(tzinfo=UTC)
 
     def get(self, client: httpx.Client) -> str:
         global requests_made
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if now >= self.until:
             resp = client.get(SAS_TOKEN, timeout=30)
             requests_made += 1
@@ -272,7 +272,7 @@ def read_landsat(client: httpx.Client, scene: dict, shores: dict[str, list[tuple
             window = from_bounds(left, bottom, right, top, st.transform).round_offsets().round_lengths()
             temp = st.read(1, window=window, boundless=True, fill_value=0)
             bits = qa.read(1, window=window, boundless=True, fill_value=1)
-            lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys))]}], out_shape=temp.shape, transform=st.window_transform(window)).astype(bool)
+            lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys, strict=True))]}], out_shape=temp.shape, transform=st.window_transform(window)).astype(bool)
             for _ in range(LANDSAT_SHORE_PIXELS):
                 lake[1:, :] &= lake[:-1, :].copy()
                 lake[:-1, :] &= lake[1:, :].copy()
@@ -386,7 +386,7 @@ def fetch(
         except httpx.HTTPError as e:
             log.warning("Landsat lake temperature unavailable: %r", e)
     for found in readings.values():
-        found.sort(key=lambda r: r.time or datetime.combine(r.day, datetime.min.time(), tzinfo=timezone.utc))
+        found.sort(key=lambda r: r.time or datetime.combine(r.day, datetime.min.time(), tzinfo=UTC))
     return readings
 
 

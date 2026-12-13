@@ -199,10 +199,10 @@ class River:
         river = [w for w in ways if w["tags"].get("name", "") == name or w["id"] in continues]
         for w in river:
             self.kind[w["tags"]["waterway"]] += len(w["nodes"])
-            for nid, p in zip(w["nodes"], w["geometry"]):
+            for nid, p in zip(w["nodes"], w["geometry"], strict=False):
                 self.coords[nid] = frame.m(p["lon"], p["lat"])
                 way_of.setdefault(nid, set()).add(w["id"])
-            for a, b in zip(w["nodes"], w["nodes"][1:]):
+            for a, b in zip(w["nodes"], w["nodes"][1:], strict=False):
                 d = math.dist(self.coords[a], self.coords[b])
                 lock = lock_ways.get(w["id"], "")
                 self.graph.setdefault(a, []).append((b, d, True, lock))
@@ -350,7 +350,7 @@ def side_limit(river: River, walk: dict, lengths: dict, harbours: list, cap_km: 
     if barrier and barrier[0] <= REACH_KM * 1000:
         return round(barrier[0] / 1000, 2), "weir/lock", barrier[1]
     hard = []
-    for d, kind, label, other in walk["events"]:
+    for d, _kind, label, other in walk["events"]:
         if MIN_KM * 1000 <= d <= OPEN_KM * 1000 and (lengths.get(other) or 0) >= BIG_KM:
             hard.append((d / 1000, "river", label))
     for d, label, area in harbours:

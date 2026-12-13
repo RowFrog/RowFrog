@@ -1,9 +1,9 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from rowfrog import river
 from rowfrog.score import HourConditions, Light, assess
 
-NOW = datetime(2026, 10, 28, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 28, 15, tzinfo=UTC)
 # Like Köln on the Rhine: mean water 300 cm, mean high water 700, shipping stops at 830.
 KOELN = river.Gauge("koeln", "Köln", "Rhein", 688.0, 50.94, 6.96, 1.9, ("W", "Q"),
                     {"W": {"MW": 300, "MHW": 700, "HSW I": 830, "HSW II": 1000}, "Q": {"MQ": 2100}})
@@ -95,7 +95,7 @@ def test_river_clubs_forecast_carries_the_gauge(monkeypatch):
     async def no_warnings(client, club, now):
         return {"status": "ok", "lakeArea": None, "items": []}, []
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async def series(client, station, name, days=2):
         values = {"W": [840, 850, 860], "Q": [6000, 6100, 6200]}[name]
