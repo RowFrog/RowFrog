@@ -68,12 +68,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
-# Starlette's: the one rowfrog.api raises, and the base of FastAPI's.
-from starlette.exceptions import HTTPException
 from fastapi.encoders import jsonable_encoder
 
 from rowfrog import api, call_log, file_names, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
+from rowfrog.errors import Unavailable
 from rowfrog.sources import dwd_radar, dwd_warnings, fog_blend, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
 try:  # the usage counter (PR #15) may not be part of this checkout yet
@@ -2184,7 +2183,7 @@ def lake_view_inputs(lake_ids: list[str]) -> list[tuple]:
             started = time.monotonic()
             try:
                 return await api.lake_view_inputs(lake_id)
-            except HTTPException as e:
+            except Unavailable as e:
                 print(f"  lake view {lake_id}: HTTP {e.status_code} {str(e.detail)[:120]}")
             except Exception as e:
                 print(f"  lake view {lake_id}: {type(e).__name__}: {e}")
@@ -2282,7 +2281,7 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, used:
                 with call_log.part(None if used is None else club.id in used), timing.timed_item("club inputs", club.id):
                     inputs, at = asyncio.run(api.club_inputs(club))
                 task.append((club.id, inputs, at))
-            except HTTPException as e:
+            except Unavailable as e:
                 results[club.id] = (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
             except Exception as e:
                 results[club.id] = (None, f"{type(e).__name__}: {e}")
@@ -2351,7 +2350,7 @@ def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
             started = time.monotonic()
             try:
                 inputs, at = await api.club_inputs(club)
-            except HTTPException as e:
+            except Unavailable as e:
                 return None, (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
             except Exception as e:
                 return None, (None, f"{type(e).__name__}: {e}")
@@ -2394,7 +2393,7 @@ def built(forecast) -> tuple[dict | None, str | None]:
     One broken club or lake must not stop the others."""
     try:
         return jsonable_encoder(asyncio.run(forecast)), None
-    except HTTPException as e:
+    except Unavailable as e:
         return None, f"HTTP {e.status_code} {str(e.detail)[:120]}"
     except Exception as e:
         return None, f"{type(e).__name__}: {e}"
