@@ -50,10 +50,10 @@ def fixed_clock(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_saved_water():
     """A water reading, lake level or warnings check kept by one test must not stand in for another's."""
-    for kept in (api.prepared.last_water, api.prepared.last_levels, api.prepared.last_warnings, api._water_cache, api._gkd_rejected_until, api._failed_at):
+    for kept in (api.prepared.last_water, api.prepared.last_levels, api.prepared.last_warnings, api.run.water, api.run.gkd_rejected_until, api.run.failed_at):
         kept.clear()
     yield
-    for kept in (api.prepared.last_water, api.prepared.last_levels, api.prepared.last_warnings, api._water_cache, api._gkd_rejected_until, api._failed_at):
+    for kept in (api.prepared.last_water, api.prepared.last_levels, api.prepared.last_warnings, api.run.water, api.run.gkd_rejected_until, api.run.failed_at):
         kept.clear()
 
 
@@ -73,8 +73,8 @@ def no_paused_sources(monkeypatch):
     """Calls that failed in one test must not pause Open-Meteo or the daily temperatures for the next."""
     from rowfrog.sources import open_meteo
 
-    monkeypatch.setattr(api, "_air_days_failed", 0)
-    monkeypatch.setattr(api, "_air_days_paused_until", 0.0)
+    monkeypatch.setattr(api.run, "air_days_failed", 0)
+    monkeypatch.setattr(api.run, "air_days_paused_until", 0.0)
     monkeypatch.setattr(open_meteo, "_failed_in_row", 0)
     monkeypatch.setattr(open_meteo, "_down_until", 0.0)
 

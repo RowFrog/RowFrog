@@ -659,7 +659,7 @@ def test_lake_views_built_on_several_cores_match_the_api(tmp_path, monkeypatch):
     finally:
         for lake_id in lake_ids:
             api.prepared.lake_weather.pop(lake_id, None)
-            api._lake_view_cache.pop(lake_id, None)
+            api.run.lake_views.pop(lake_id, None)
 
 
 def _recorder(tmp_path):
@@ -868,8 +868,8 @@ def test_the_run_ends_with_one_summary_line(monkeypatch):
     run.forecasts, run.no_water = 2, {"no station": 1, "station without reading": 0}
     monkeypatch.setattr(publish, "RUN", run)
     api.reset_water_counts()
-    api.water_counts["gkd"].asked = {"gkd:1", "gkd:2"}
-    api.water_counts["gkd"].readings = {"gkd:1": utc(23, 13)}
+    api.run.water_counts["gkd"].asked = {"gkd:1", "gkd:2"}
+    api.run.water_counts["gkd"].readings = {"gkd:1": utc(23, 13)}
     line = publish.run_summary(utc(23, 14, 0), utc(23, 14, 16))
     assert line == (
         "run summary (23 Oct 14:00 UTC, 16.0 min): clubs 1 fresh/1 kept/1 none · lakes 0 fresh/1 kept/0 none"

@@ -232,7 +232,7 @@ def count_club_water(club: locations.Club, body: dict, now: datetime, lakes: dic
 
 def water_lines() -> list[str]:
     """One line per water network (GKD, PEGELONLINE, BAFU): what its stations did this run."""
-    return [api.water_counts[n].line(n) for n in api.WATER_NETWORK_NAMES]
+    return [api.run.water_counts[n].line(n) for n in api.WATER_NETWORK_NAMES]
 
 
 def run_summary(started: datetime, finished: datetime) -> str:
@@ -243,7 +243,7 @@ def run_summary(started: datetime, finished: datetime) -> str:
         return f"{values.count('fresh')} fresh/{values.count('kept')} kept/{values.count('none')} none"
 
     water = ", ".join(
-        f"{name} {len(api.water_counts[n].readings)}/{len(api.water_counts[n].asked)}"
+        f"{name} {len(api.run.water_counts[n].readings)}/{len(api.run.water_counts[n].asked)}"
         for n, name in api.WATER_NETWORK_NAMES.items()
     )
     minutes = (finished - started).total_seconds() / 60
@@ -272,7 +272,7 @@ def run_counts() -> dict:
         "empty_views": len(RUN.empty_views),
         "old_views": len(RUN.old_views),
         "model_run": RUN.model_run,
-        "water": {name: [len(api.water_counts[n].readings), len(api.water_counts[n].asked)]
+        "water": {name: [len(api.run.water_counts[n].readings), len(api.run.water_counts[n].asked)]
                   for n, name in api.WATER_NETWORK_NAMES.items()},
     }
 
@@ -2690,8 +2690,8 @@ def publish(args, now: datetime, state: "State") -> int:
         station_lake_water(state, now)
         if (areas := api.lake_areas_now()) is not None:
             state.lake_areas = (now - timedelta(seconds=areas[0]), areas[1])
-        if api.lake_areas_note:  # quiet when the kept copy served: nothing was asked
-            print(f"  lake warning areas: {api.lake_areas_note}")
+        if api.run.lake_areas_note:  # quiet when the kept copy served: nothing was asked
+            print(f"  lake warning areas: {api.run.lake_areas_note}")
         state.save()
 
     with timing.step("weather maps"):

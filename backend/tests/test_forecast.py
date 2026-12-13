@@ -145,9 +145,9 @@ def test_forecast_reports_sun_times_and_sun_up(monkeypatch):
 
     monkeypatch.setattr(api.gkd, "fetch_recent", no_water_history)
     monkeypatch.setattr(api, "_warnings", no_warnings)
-    api._cache.clear()
+    api.run.forecasts.clear()
     body = TestClient(api.app).get("/clubs/mrc-1880/forecast").json()
-    api._cache.clear()
+    api.run.forecasts.clear()
     assert body["daylight"], "sunrise and sunset for each day"
     day = body["daylight"][0]
     assert day["sunrise"] < day["sunset"]
