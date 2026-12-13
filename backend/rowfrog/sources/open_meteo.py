@@ -431,11 +431,13 @@ class ModelRun:
     available: datetime
 
 
-async def newest_run(client: httpx.AsyncClient, model: str = "dwd_icon_d2", timeout: float = META_TIMEOUT_S) -> ModelRun:
+async def newest_run(client: httpx.AsyncClient, model: str = "dwd_icon_d2", timeout: float = META_TIMEOUT_S,
+                     busy_is_not_down: bool = False) -> ModelRun:
     """Open-Meteo's own record of its newest run of `model` (meta.json). Redirects are followed:
     since 2 Dec 2026 dwd_icon_d2 forwards to dwd_icon_d2_native, and the old file stayed at the
     30 Nov 15 UTC run before that (publish_static.check_model_run also ignores a run that old)."""
-    resp = await client.get(META_URL.format(model=model), timeout=timeout, follow_redirects=True)
+    extensions = {outage.BUSY_IS_NOT_DOWN: True} if busy_is_not_down else None
+    resp = await client.get(META_URL.format(model=model), timeout=timeout, follow_redirects=True, extensions=extensions)
     resp.raise_for_status()
     meta = resp.json()
     return ModelRun(

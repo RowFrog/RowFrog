@@ -7,6 +7,8 @@ import types
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
+
 from rowfrog.sources import open_meteo, sentinel2
 
 _spec = importlib.util.spec_from_file_location(
@@ -82,7 +84,7 @@ def test_newest_run_follows_open_meteos_redirect():
 
 def test_a_newest_run_hours_old_is_not_believed(monkeypatch, capsys):
     # 30 Nov to 2 Dec 2026: Open-Meteo kept naming the 30 Nov 15 UTC run, and no weather was due.
-    async def stuck(client, model="dwd_icon_d2", timeout=20):
+    async def stuck(client, model="dwd_icon_d2", **_):
         return open_meteo.ModelRun(datetime(2026, 11, 30, 15, tzinfo=timezone.utc),
                                    datetime(2026, 11, 30, 16, 26, tzinfo=timezone.utc))
 
@@ -107,7 +109,7 @@ def test_a_failed_ask_keeps_the_run_seen_last(monkeypatch, capsys):
     # and their files lost the "Model run" line. The run seen at 11 UTC stands in instead.
     import httpx
 
-    async def down(client, model="dwd_icon_d2", timeout=20):
+    async def down(client, model="dwd_icon_d2", **_):
         raise httpx.ConnectTimeout("no answer")
 
     monkeypatch.setattr(open_meteo, "newest_run", down)
@@ -176,13 +178,50 @@ NOON = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 
 
 def test_a_busy_open_meteo_is_asked_again(monkeypatch, capsys):
-    # 503 at the full hour, then an answer at 30 s: the run is known and nothing falls back.
+    # 503 at the full hour twice, then an answer at 30 s: the run is known and nothing falls back.
     fake = FakeOpenMeteo(monkeypatch, [503, 503, 200])
     publish.check_model_run(publish.State(None), NOON)
     assert fake.asked_at == [0, 10, 30]
     assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=timezone.utc)
     assert publish.RUN.model_run == "2026-12-13T09:00:00+00:00"
-    assert capsys.readouterr().out.count("asking again") == 2
+    out = capsys.readouterr().out
+    assert out.count("newest model run: HTTP 503 after") == 2 and out.count("asking again") == 2
+
+
+def test_the_checks_503s_do_not_take_open_meteo_down():
+    # outage.py point 8: three 503s to the check leave Open-Meteo up for the weather calls;
+    # the same answers to an ordinary request take it down, as agreed in November.
+    url = "https://api.open-meteo.com/data/dwd_icon_d2/static/meta.json"
+    for flagged, down in ((True, False), (False, True)):
+        guard = publish.outage.Guard(checker=lambda: (True, "ok"))
+        extensions = {publish.outage.BUSY_IS_NOT_DOWN: True} if flagged else {}
+        request = httpx.Request("GET", url, extensions=extensions)
+        for _ in range(3):
+            guard.before("openmeteo", request)
+            guard.after("openmeteo", request, httpx.Response(503, request=request), None)
+        assert (guard.sources["openmeteo"].down_since is not None) is down
+
+
+def test_the_check_asks_with_the_busy_mark(monkeypatch):
+    fake = FakeOpenMeteo(monkeypatch, [200])
+    marks = []
+    real_answer = fake.answer
+    monkeypatch.setattr(fake, "answer", lambda request: marks.append(
+        request.extensions.get(publish.outage.BUSY_IS_NOT_DOWN)) or real_answer(request))
+    publish.check_model_run(publish.State(None), NOON)
+    assert marks == [True]
+
+
+def test_a_request_the_outage_rule_held_back_is_not_asked_again(monkeypatch):
+    fake = FakeOpenMeteo(monkeypatch, [])
+
+    async def held_back(client, model="dwd_icon_d2", **_):
+        fake.asked_at.append(fake.now)
+        raise publish.outage.SourceDown("openmeteo down; not sent (outage rule)")
+
+    monkeypatch.setattr(open_meteo, "newest_run", held_back)
+    publish.check_model_run(publish.State(None), NOON)
+    assert fake.asked_at == [0]
 
 
 def test_a_timeout_is_asked_again_at_once_and_the_check_ends_at_40_s(monkeypatch):
@@ -203,6 +242,14 @@ def test_a_503_then_timeouts_never_go_past_40_s(monkeypatch):
     assert fake.now == 40
 
 
+def test_the_check_stops_before_its_timeouts_could_take_open_meteo_down(monkeypatch):
+    # With short timeouts three would fit in 40 s; the third would be the rule's third failure in a row.
+    monkeypatch.setattr(open_meteo, "META_TIMEOUT_S", 5)
+    fake = FakeOpenMeteo(monkeypatch, ["timeout", "timeout", "timeout"])
+    publish.check_model_run(publish.State(None), NOON)
+    assert len(fake.asked_at) == publish.outage.DOWN_AFTER_TIMEOUT - 1
+
+
 def test_a_missing_file_is_not_asked_again(monkeypatch):
     fake = FakeOpenMeteo(monkeypatch, [404])
     publish.check_model_run(publish.State(None), NOON)
@@ -221,6 +268,7 @@ def test_only_a_busy_server_is_asked_again():
     assert publish.busy(status(503))
     assert not publish.busy(status(404))
     assert publish.busy(httpx.ReadTimeout("slow", request=request))
+    assert not publish.busy(httpx.ConnectError("refused", request=request))
 
 
 def test_lakes_nobody_uses_load_at_four_and_sixteen():
