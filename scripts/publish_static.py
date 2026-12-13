@@ -106,6 +106,9 @@ MODEL_RUNS_KEPT = 112
 # about 1.5 hours after it starts): the runs fall back to the clock, as when Open-Meteo can't be asked.
 # Open-Meteo's meta.json for dwd_icon_d2 stayed at the 30 Nov 15 UTC run, and no weather loaded until 2 Dec.
 MODEL_RUN_MAX_AGE = timedelta(hours=6)
+# Open-Meteo answers meta.json with 503 now and then at the full hour (14 of 704 runs, 29 Nov to
+# 13 Dec 2026, all at :00, the :30 run always got through): the ask is repeated after these waits.
+MODEL_RUN_RETRY_S = (10, 30)
 WEATHER_HOURS = {"used": 3, "other": 6, "other with usage": 12}
 # Finding 10 of the code review (2026-11-04): anyone can request forecasts,
 # so someone could mark hundreds of different clubs as used, which moves them
@@ -288,6 +291,13 @@ def last_ready(now: datetime, every_hours: int, offset: timedelta = timedelta())
     return run + delay + offset
 
 
+def busy(error: httpx.HTTPError) -> bool:
+    """A failure worth asking again: no answer in time, no connection, or a server error (5xx)."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TransportError)
+
+
 def last_seen_run(state: "State", now: datetime) -> open_meteo.ModelRun | None:
     """The newest run noted in an earlier publish, while not older than MODEL_RUN_MAX_AGE.
     One failed ask of Open-Meteo's meta.json then keeps the club page's "Model run" line
@@ -307,7 +317,14 @@ def check_model_run(state: "State", now: datetime) -> None:
 
     async def ask() -> open_meteo.ModelRun:
         async with httpx.AsyncClient() as client:
-            return await open_meteo.newest_run(client)
+            for wait in (*MODEL_RUN_RETRY_S, None):
+                try:
+                    return await open_meteo.newest_run(client)
+                except httpx.HTTPError as e:
+                    if wait is None or not busy(e):
+                        raise
+                    print(f"  newest model run: {e.__class__.__name__}, asking again in {wait} s")
+                    await asyncio.sleep(wait)
 
     try:
         MODEL_RUN = asyncio.run(ask())

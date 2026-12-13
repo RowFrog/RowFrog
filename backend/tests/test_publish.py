@@ -111,6 +111,11 @@ def test_a_failed_ask_keeps_the_run_seen_last(monkeypatch, capsys):
         raise httpx.ConnectTimeout("no answer")
 
     monkeypatch.setattr(open_meteo, "newest_run", down)
+
+    async def no_wait(seconds):
+        pass
+
+    monkeypatch.setattr(publish.asyncio, "sleep", no_wait)
     monkeypatch.setattr(publish, "RUN", publish.RunCounts())
     monkeypatch.setattr(publish, "MODEL_RUN", None)  # put back after the test
     state = publish.State(None)
@@ -130,6 +135,50 @@ def test_a_failed_ask_keeps_the_run_seen_last(monkeypatch, capsys):
     # Nothing seen yet: on the clock as before.
     publish.check_model_run(publish.State(None), now)
     assert publish.MODEL_RUN is None
+
+
+def test_a_busy_open_meteo_is_asked_again(monkeypatch, capsys):
+    # 503 at the full hour, then an answer: the run is known and nothing falls back.
+    import httpx
+
+    answers = [503, 503, 200]
+
+    def answer(request):
+        code = answers.pop(0)
+        if code != 200:
+            return httpx.Response(code)
+        return httpx.Response(200, json={"last_run_initialisation_time": 1797152400,
+                                         "last_run_availability_time": 1797157730})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda: real_client(transport=httpx.MockTransport(answer)))
+    waits = []
+
+    async def no_wait(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(publish.asyncio, "sleep", no_wait)
+    monkeypatch.setattr(publish, "RUN", publish.RunCounts())
+    monkeypatch.setattr(publish, "MODEL_RUN", None)  # put back after the test
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+    publish.check_model_run(publish.State(None), now)
+    assert waits == [10, 30]
+    assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=timezone.utc)
+    assert publish.RUN.model_run == "2026-12-13T09:00:00+00:00"
+    assert capsys.readouterr().out.count("asking again") == 2
+
+
+def test_only_a_busy_server_is_asked_again():
+    import httpx
+
+    request = httpx.Request("GET", "https://api.open-meteo.com/data/dwd_icon_d2/static/meta.json")
+
+    def status(code):
+        return httpx.HTTPStatusError("x", request=request, response=httpx.Response(code, request=request))
+
+    assert publish.busy(status(503))
+    assert not publish.busy(status(404))
+    assert publish.busy(httpx.ReadTimeout("slow", request=request))
 
 
 def test_lakes_nobody_uses_load_at_four_and_sixteen():
