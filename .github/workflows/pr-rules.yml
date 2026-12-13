@@ -1,0 +1,32 @@
+name: PR rules
+
+# No personal data in a PR and only the project's git identity in its commits
+# (decision 0113, project rule since 15 Nov 2026). Runs again when the title or
+# description is edited, someone is assigned or a review is requested, so a
+# slip shows within a minute. It only reads the PR through GitHub's API.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, assigned, review_requested, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: No personal data, project git identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          gh api "repos/${{ github.repository }}/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          gh api "repos/${{ github.repository }}/pulls/$PR/commits?per_page=100" > "$RUNNER_TEMP/commits.json"
+          python3 scripts/check_pr_rules.py --pr "$RUNNER_TEMP/pr.json" --commits "$RUNNER_TEMP/commits.json" | tee -a "$GITHUB_STEP_SUMMARY"

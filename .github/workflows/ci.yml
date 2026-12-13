@@ -51,6 +51,13 @@ jobs:
       # Names used before they are set, unused imports, syntax errors (rules in pyproject.toml).
       - name: Lint (ruff)
         run: ruff check . ../scripts
+      # Complexity, too many arguments, likely bugs, simpler forms: the counts in
+      # testdata/lint-counts.json may shrink, never grow (decision 0113).
+      - name: Readability counts (may shrink, never grow)
+        if: always()
+        run: |
+          set -o pipefail
+          python ../scripts/lint_counts.py | tee -a "$GITHUB_STEP_SUMMARY"
       # The scripts folder counts too (the publisher runs from there); research
       # probes are left out in pyproject.toml ([tool.coverage.run] omit).
       - run: pytest -q --cov=rowfrog --cov=../scripts --cov-report=json:coverage.json
@@ -133,7 +140,8 @@ jobs:
           # The coverage floors (testdata/coverage-floor.json) count only when the
           # app's own floor ("ios") changes: a Python-only PR that raises the
           # scripts floor needs no iOS jobs (red-runs review, proposal 11).
-          files=$(echo "$compare" | jq -r '.files[] | select(.filename != "testdata/coverage-floor.json") | .filename')
+          # The readability counts (testdata/lint-counts.json) are Python-only.
+          files=$(echo "$compare" | jq -r '.files[] | select(.filename != "testdata/coverage-floor.json" and .filename != "testdata/lint-counts.json") | .filename')
           if echo "$compare" | jq -r '.files[] | select(.filename == "testdata/coverage-floor.json") | .patch // ""' | grep -qE '^[+-][[:space:]]*"ios"'; then
             files="$files
           testdata/coverage-floor.json"

@@ -199,3 +199,11 @@ A review names the guideline section a finding belongs to, the file and line,
 and why it matters for this code (a bug it invites, a test it blocks, a
 reader it slows). Findings are ranked by benefit for effort. "It could be
 shorter" alone is not a finding.
+
+## How it is checked
+
+Decision 0113 puts this guideline into practice: `CLAUDE.md` gives every
+session the short rules, the `PR rules` workflow fails a PR with personal data
+or another git identity, ruff's readability findings may shrink but never grow
+(`testdata/lint-counts.json`), and the PR template asks five questions. The
+code is reviewed against the guideline every three months.
