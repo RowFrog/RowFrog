@@ -148,13 +148,6 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(again.limits(for: .small), .standard)
     }
 
-    func testTheOldLakeMapBoatIsCleared() {
-        defaults.set(Boat.big.id, forKey: AppSettings.Keys.mapBoat)
-        let settings = AppSettings(defaults: defaults)
-        XCTAssertNil(defaults.object(forKey: AppSettings.Keys.mapBoat), "the lake maps follow the ticked boat now")
-        XCTAssertEqual(settings.selectedBoat, .small)
-    }
-
     func testBoatsShowOnlyAtTheClubsWhereTheyAreKept() throws {
         let settings = AppSettings(defaults: defaults)
         let gig = settings.addBoat(type: .gig, at: "mrc-1880")

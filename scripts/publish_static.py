@@ -212,7 +212,7 @@ def view_is_empty(body: dict) -> bool:
     """A lake view with no wind speed or no wave height in any hour: the map would show nothing."""
     hours = body.get("hours") or []
     wind = any(w.get("speedMs") is not None for h in hours for w in h.get("wind") or [])
-    waves = any(h.get("wavesMm") or h.get("wavesCm") for h in hours)
+    waves = any(h.get("wavesMm") for h in hours)
     return not (wind and waves)
 
 
@@ -2475,21 +2475,7 @@ def radar_started(points: dict[str, tuple[float, float]]) -> Future | None:
 
 
 def clubs_written() -> None:
-    """Runs PUBLISH_CLUBS_DONE (a command, if set) once a part's club forecasts are
-    written (see parts()), so they can go online before the slow lake views (the Raspberry Pi uploads them
-    there; pi/run-publish.sh). Its failure is only logged; the run goes on."""
-    command = os.environ.get("PUBLISH_CLUBS_DONE")
-    if command:  # the Pi no longer sets it (speed-up #4, Nov 2026): PUBLISH_UPLOAD has sent the files already
-        sys.stdout.flush()
-        args: list[str] = []
-        try:
-            args = shlex.split(command)
-            result = subprocess.run(args, timeout=600)
-            source_status.note_command(args, result.returncode)
-            print(f"Club forecasts handed on early (exit {result.returncode})", flush=True)
-        except (OSError, ValueError, subprocess.SubprocessError) as e:
-            source_status.note_command(args, error=e)
-            print(f"Club forecasts not handed on early: {e!r}", flush=True)
+    """Called once a part's club forecasts are written (see parts()); PUBLISH_UPLOAD has sent them already."""
     # The club forecasts are online: the sources they came from answered (or not) already,
     # so the Pi's monitor sees it now and not only after the lake views (up to 50 minutes).
     source_status.flush()

@@ -2,7 +2,7 @@
 
 The side that writes a file checks what it writes against the file's schema; the side that
 reads it tests its reader against the sample. RowFrog writes sources_status.json and reads
-services-state.json (its schema and sample come from the Pi project)."""
+services_state.json (its schema and sample come from the Pi project)."""
 
 import importlib.util
 import json
@@ -57,12 +57,12 @@ def test_what_rowfrog_writes_fits_the_sources_status_schema(tmp_path):
     assert named == set(source_status.FIELDS)
 
 
-@pytest.mark.skipif(not (FILES / "samples" / "services-state.json").is_file(),
-                    reason="services-state.json sample not here yet (the Pi project sends it)")
+@pytest.mark.skipif(not (FILES / "samples" / "services_state.json").is_file(),
+                    reason="services_state.json sample not here yet (the Pi project sends it)")
 def test_rowfrog_reads_the_services_state_sample(tmp_path, monkeypatch):
-    sample = json.loads((FILES / "samples" / "services-state.json").read_text())
+    sample = json.loads((FILES / "samples" / "services_state.json").read_text())
     when = datetime.fromisoformat(str(sample["time"]).replace("Z", "+00:00"))
-    path = tmp_path / "services-state.json"
+    path = tmp_path / "services_state.json"
     path.write_text(json.dumps(sample))
     monkeypatch.setenv("SERVICES_STATE", str(path))
     assert call_log.services_state(when) == str(sample["state"]).lower()

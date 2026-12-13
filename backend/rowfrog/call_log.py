@@ -370,13 +370,11 @@ def archive_folder(base: Path) -> Path:
 
 def services_state_path() -> Path:
     """The connection monitor's state file: SERVICES_STATE when set, else services_state.json in
-    ~/data/connection, or its old name services-state.json until the Pi project's rename (its step 3)."""
+    ~/data/connection."""
     configured = os.environ.get("SERVICES_STATE")
     if configured:
         return Path(configured).expanduser()
-    folder = Path("~/data/connection").expanduser()
-    new = folder / "services_state.json"
-    return new if new.exists() or not (folder / "services-state.json").exists() else folder / "services-state.json"
+    return Path("~/data/connection/services_state.json").expanduser()
 
 
 def net_state(now: datetime) -> str | None:
