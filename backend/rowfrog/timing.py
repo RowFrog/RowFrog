@@ -199,8 +199,8 @@ class Timing:
                 if key in out:
                     out[key]["bytes_in"] = tally.bytes_in
                     out[key]["bytes_out"] = tally.bytes_out
-        except Exception:
-            pass
+        except Exception as e:  # the byte counts are extra: the timing rows stand without them
+            print(f"  timing: byte counts left out: {e!r}", file=sys.stderr)
         return out
 
     def lines(self) -> list[str]:
@@ -396,7 +396,7 @@ def _prune(folder: Path, prefix: str, days: int) -> None:
             if p.stat().st_mtime < cutoff:
                 p.unlink()
         except OSError:
-            pass
+            pass  # gone already or in use: the next run prunes it
 
 
 TIMING: Timing | None = None

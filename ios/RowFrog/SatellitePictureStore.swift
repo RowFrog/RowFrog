@@ -413,17 +413,19 @@ final class SatellitePictureStore {
     private static func store(_ data: Data, at file: URL) {
         let folder = file.deletingLastPathComponent()
         let manager = FileManager.default
-        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        FileErrors.attempt("making the satellite folder") {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
         // "<lake>-<file>-" without the day and frame, which have no dot: up to the
         // first "-" after the file's extension.
         let name = file.lastPathComponent
         if let dot = name.lastIndex(of: "."), let dash = name[dot...].firstIndex(of: "-") {
             let prefix = String(name[...dash])
             for old in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where old.hasPrefix(prefix) {
-                try? manager.removeItem(at: folder.appending(path: old))
+                FileErrors.remove(folder.appending(path: old), "removing an older satellite picture")
             }
         }
-        try? data.write(to: file, options: .atomic)
+        FileErrors.attempt("saving a satellite picture") { try data.write(to: file, options: .atomic) }
     }
 }
 

@@ -145,6 +145,32 @@ After the ideas of Robert C. Martin's *Clean Architecture*, in our words.
 - **Details decided late.** Hosting, storage and providers sit behind the
   gateways; moving hosts or weather sources should not touch the rules.
 
+## Rules from safety-critical code
+
+Taken from Gerard Holzmann's "Power of 10" rules (NASA JPL, 2006), written for
+C on spacecraft; agreed with the Pi project on 13 Dec 2026. The rest of them
+(no memory allocation after start, preprocessor and pointer limits, no
+recursion) don't apply to Swift, Python, JavaScript or shell.
+
+- **Every loop, retry and wait has a fixed upper limit.** A retry has a set
+  number of tries, every network call a timeout, every job and helper a time
+  limit, every queue a maximum length. When a limit is hit, the code logs it
+  and goes on with the last good value or a clear failure. Reviews ask: what
+  stops this loop?
+- **Every result that can fail is checked.** No `try?` on a write, no empty
+  `catch` or `except`, no ignored exit code in shell (`set -euo pipefail`;
+  `|| true` only with a comment why). Where giving up is normal, a comment
+  says so. Input from outside (files, APIs, the Pi's state files) is checked
+  where it comes in.
+- **Assertions where a wrong value is dangerous.** Only in the code that
+  decides the rowing light, warnings and safety notices: inputs and results
+  are checked for values that can't happen (negative wind, an hour without a
+  time, a light outside green, amber and red, an empty forecast marked fresh).
+  A failed check never shows green: it logs and falls back to no advice. Tests
+  cover each check.
+- **Zero new warnings, small functions, data in the smallest scope** are
+  covered above and by decision 0113.
+
 ## Errors
 
 - **Fail loudly or handle on purpose.** A caught error is either handled
@@ -192,6 +218,17 @@ other: one JSON Schema and one sample per file (`testdata/schema/files/`); a
 renamed field, key or file is read under both names for 30 days, then the old
 name goes. No secrets in the repository: only example files, real tokens stay
 in the keychain or in secret files on the machine.
+
+## Decision ledger
+
+Agreed with the Pi project on 13 Dec 2026. Every pick or decision of the owner
+gets a row in the project's ledger, kept in the shared guideline doc (the
+owner's wording stays there, not in this public repository; a decision that
+changes the code also gets its file in `docs/decisions/`). A row is done only
+with proof: the merged PR with its checks green on the merged commit, and for
+anything deployed the deploy shown. Before saying "done", go through the rows
+for that work and name every row without proof as open. Rows open longer than
+seven days are listed to the owner once a week.
 
 ## In reviews
 

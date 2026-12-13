@@ -25,7 +25,9 @@ export function activeLanguage() {
   let developer = false;
   try {
     developer = JSON.parse(localStorage.getItem("rf.developerOptions") ?? "false") === true;
-  } catch {}
+  } catch {
+    // Storage blocked or the value broken: then the developer options are off.
+  }
   return developer ? savedLanguage() : "auto";
 }
 
@@ -37,7 +39,9 @@ export function resolve(choice = activeLanguage()) {
 export async function setLanguage(choice) {
   try {
     localStorage.setItem(STORE, choice);
-  } catch {}
+  } catch (error) {
+    console.warn("RowFrog: saving the language failed", error);
+  }
   language = resolve();
   if (language === "de" && !Object.keys(german).length) {
     try {

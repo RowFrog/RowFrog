@@ -2972,14 +2972,18 @@ function renderSettings(topic = null) {
     await forgetOwnPictures();
     try {
       for (const name of Object.keys(localStorage)) if (name.startsWith("rf.") && !FACTORY_KEEPS.includes(name)) localStorage.removeItem(name);
-    } catch {}
+    } catch (error) {
+      console.warn("RowFrog: resetting the settings failed", error);
+    }
     location.reload();
   });
   root.querySelector("#reset")?.addEventListener("click", () => {
     if (!confirm(t("Delete your clubs, settings and the accepted safety notice from this browser?"))) return;
     try {
       for (const name of Object.keys(localStorage)) if (name.startsWith("rf.")) localStorage.removeItem(name);
-    } catch {}
+    } catch (error) {
+      console.warn("RowFrog: deleting the saved data failed", error);
+    }
     location.hash = "#/";
     route();
   });

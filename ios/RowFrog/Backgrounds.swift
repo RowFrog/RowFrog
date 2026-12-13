@@ -196,7 +196,7 @@ enum BackgroundLibrary {
 
     static func deleteUserPicture(_ name: String) {
         let url = userDirectory.appending(path: name)
-        try? FileManager.default.removeItem(at: url)
+        FileErrors.remove(url, "removing a user picture")
         for thumbnail in [true, false] {
             if let key = cacheKey(for: .custom(name), thumbnail: thumbnail) {
                 cache.removeObject(forKey: key)

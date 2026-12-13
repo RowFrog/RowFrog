@@ -213,9 +213,11 @@ struct KeptFiles: Sendable {
     }
 
     func keep(_ data: Data, etag: String, for url: URL) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file(url, "body"), options: .atomic)
-        try? etag.write(to: file(url, "etag"), atomically: true, encoding: .utf8)
+        FileErrors.attempt("keeping a copy of \(url.path())") {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file(url, "body"), options: .atomic)
+            try etag.write(to: file(url, "etag"), atomically: true, encoding: .utf8)
+        }
     }
 
     /// The server said the copy is unchanged: it counts as new again.
@@ -224,8 +226,8 @@ struct KeptFiles: Sendable {
     }
 
     func remove(_ url: URL) {
-        try? FileManager.default.removeItem(at: file(url, "body"))
-        try? FileManager.default.removeItem(at: file(url, "etag"))
+        FileErrors.remove(file(url, "body"), "removing the kept copy of \(url.path())")
+        FileErrors.remove(file(url, "etag"), "removing the kept etag of \(url.path())")
     }
 
     /// "api.rowfrog.com_v1_clubs_mrc-1880_forecast.body"
