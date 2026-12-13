@@ -31,7 +31,7 @@ import gzip
 import json
 import math
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -233,7 +233,7 @@ def log(store, now: datetime) -> list[str]:
         # Appending gzip members gives one valid file (gzip.open reads them as one stream).
         with gzip.open(out_dir / f"inputs_{run:%Y-%m}.jsonl.gz", "at") as f:
             f.write(json.dumps(got, separators=(",", ":")) + "\n")
-        seen[key] = now.astimezone(timezone.utc).isoformat()
+        seen[key] = now.astimezone(UTC).isoformat()
         lines.append(f"{model} {run:%d %H} UTC written")
     if lines:
         tmp = _logged_file().with_suffix(".tmp")

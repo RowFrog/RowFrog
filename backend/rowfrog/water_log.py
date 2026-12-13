@@ -28,7 +28,7 @@ import csv
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .sources import lake_temperature_satellite as sat
@@ -116,7 +116,7 @@ def log_satellite(
                 "celsius": r.celsius, "pixels": r.pixels, "seen_share": "", "usable": 1,
             })
     for look in sorted(looks, key=lambda x: (x.time, x.lake)):
-        when = look.time.astimezone(timezone.utc)
+        when = look.time.astimezone(UTC)
         key = f"{look.lake}|{sat.LANDSAT}|{when.isoformat()}"
         if key in logged:
             continue
@@ -152,7 +152,7 @@ def log_stations(
         last = logged.get(f"station|{key}", "")
         newest = last
         for h in sorted(history[key], key=lambda h: h.time):
-            t = h.time.astimezone(timezone.utc).isoformat(timespec="minutes")
+            t = h.time.astimezone(UTC).isoformat(timespec="minutes")
             if t <= last:
                 continue
             rows.append({"logged": stamp, "station": key, "name": names.get(key, ""), "lakes": " ".join(lakes.get(key, [])), "time": t, "celsius": h.celsius})

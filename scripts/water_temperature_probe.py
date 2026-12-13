@@ -35,7 +35,7 @@ import statistics
 import sys
 import tempfile
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import numpy as np
@@ -65,7 +65,7 @@ POINTS = {
 # Large to small, so the report shows where each resolution stops working.
 LAKES = ["bodensee", "starnberger-see", "ammersee", "forggensee", "simssee", "regattastrecke-oberschleissheim"]
 STATION = {"starnberger-see": "starnberg-16663002"}
-TODAY = datetime.now(timezone.utc).date()
+TODAY = datetime.now(UTC).date()
 LANDSAT_DAYS = 120
 SWATH_DAYS = 3
 
@@ -161,7 +161,7 @@ def gkd_at(days: dict, when: datetime) -> str:
     if not near:
         return "GKD -"
     best = min(near, key=lambda r: abs(r.time - when))
-    return f"GKD {best.celsius:.1f} °C at {best.time.astimezone(timezone.utc):%H:%M} UTC"
+    return f"GKD {best.celsius:.1f} °C at {best.time.astimezone(UTC):%H:%M} UTC"
 
 
 # --- Copernicus ---------------------------------------------------------------------
@@ -290,7 +290,7 @@ def read_swath(client, token, product, kind, rings, gkd_days) -> None:
     import netCDF4
     import numpy as np
 
-    when = datetime.strptime(re.search(r"_(\d{8}T\d{6})_", product["Name"]).group(1), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+    when = datetime.strptime(re.search(r"_(\d{8}T\d{6})_", product["Name"]).group(1), "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
     content = download(client, token, product)
     with tempfile.TemporaryDirectory() as folder:
         with zipfile.ZipFile(io.BytesIO(content)) as z:
@@ -339,10 +339,10 @@ _sas: dict[str, object] = {}
 
 def sas(client: httpx.Client) -> str:
     """A read token for the Landsat files, renewed before it runs out."""
-    if not _sas or datetime.now(timezone.utc) > _sas["until"]:
+    if not _sas or datetime.now(UTC) > _sas["until"]:
         body = client.get(SIGN_TOKEN, timeout=30).json()
         _sas["token"] = body["token"]
-        _sas["until"] = datetime.now(timezone.utc) + timedelta(minutes=30)
+        _sas["until"] = datetime.now(UTC) + timedelta(minutes=30)
     return _sas["token"]
 
 

@@ -10,7 +10,7 @@ so their format can change.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from . import call_log
 
@@ -88,7 +88,7 @@ def _mb(n: int) -> str:
 def summary(rows: list[dict] | None, today: date, now: datetime, app: dict[str, int] | None = None) -> dict:
     """call_costs_latest.json: yesterday's calls per service, Open-Meteo's top categories and used share."""
     yesterday = today - timedelta(days=1)
-    body: dict = {"version": VERSION, "time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    body: dict = {"version": VERSION, "time": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                   "day": yesterday.isoformat(), "ok": rows is not None, "services": [], "open_meteo": None, "app": app}
     if rows is None:
         return body

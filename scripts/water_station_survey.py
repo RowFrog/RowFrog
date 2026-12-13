@@ -31,7 +31,7 @@ import re
 import sys
 import unicodedata
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 
@@ -79,7 +79,7 @@ class Station:
     latest: str | None = None
 
 
-def fresh(s: "Station", now: datetime) -> bool:
+def fresh(s: Station, now: datetime) -> bool:
     """Whether the station's newest value is recent; unknown counts as recent."""
     if not s.latest:
         return True
@@ -155,7 +155,7 @@ def bafu(client: httpx.Client) -> list[Station]:
         if details.get("lat") is None:
             continue
         kind = "lake" if str(details.get("water-body-type", "")).lower() == "lake" else "river"
-        when = datetime.fromtimestamp(v["timestamp"], timezone.utc).isoformat() if v.get("timestamp") else None
+        when = datetime.fromtimestamp(v["timestamp"], UTC).isoformat() if v.get("timestamp") else None
         found.append(Station("bafu", str(v["loc"]), details.get("name", ""), details.get("water-body-name", ""), float(details["lat"]), float(details["lon"]), kind, when))
     say(f"BAFU (Switzerland): {len(found)} stations with water temperature")
     return found
@@ -202,7 +202,7 @@ def main(path: str | None, write_data: bool = False) -> int:
                 stations += fetch(client)
             except Exception as e:  # noqa: BLE001 - one network failing still leaves the others
                 say(f"{fetch.__name__}: {e!r}")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stale = [s for s in stations if not fresh(s, now)]
     say(f"Skipped as stopped (newest value older than {STALE.days} days): {len(stale)} — " + ", ".join(f"{s.network}:{s.name} ({s.latest})" for s in stale[:40]))
     stations = [s for s in stations if fresh(s, now)]

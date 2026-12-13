@@ -2,7 +2,7 @@
 
 import importlib.util
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from rowfrog import sleet
@@ -15,7 +15,7 @@ publish = importlib.util.module_from_spec(_spec)
 sys.modules["publish_static_sleet"] = publish
 _spec.loader.exec_module(publish)
 
-NOW = datetime(2026, 11, 15, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, 12, tzinfo=UTC)
 
 
 def _hour(offset: int, temp: float | None, mm: float = 0.0, code: int = 3) -> open_meteo.ForecastHour:

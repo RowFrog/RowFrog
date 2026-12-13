@@ -1,3 +1,5 @@
+from datetime import UTC
+
 from rowfrog import weather_models as wm
 from rowfrog.sources import open_meteo
 
@@ -27,11 +29,11 @@ def test_a_picked_model_comes_first_and_the_chain_fills_the_rest():
 
 
 def test_filled_takes_missing_values_from_the_automatic_chain():
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from rowfrog import api
 
-    t0 = datetime(2026, 10, 24, tzinfo=timezone.utc)
+    t0 = datetime(2026, 10, 24, tzinfo=UTC)
 
     def hour(i, wind, temp):
         return open_meteo.ForecastHour(t0 + timedelta(hours=i), temp, wind, wind, 180, 50, 10, 20000, 0, 0, True)

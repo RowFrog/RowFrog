@@ -41,7 +41,7 @@ import tempfile
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from . import source_status
@@ -329,7 +329,7 @@ def start(job: str, default_dir: Path | None = None) -> Log:
     sources_status.json goes without SOURCES_STATUS (the publisher: next to its state)."""
     global LOG, JOB, _PID, _DEFAULT_DIR, _STARTED, _INFO
     LOG, JOB, _PID, _DEFAULT_DIR = Log(), job, os.getpid(), default_dir
-    _STARTED, _INFO = datetime.now(timezone.utc), {}
+    _STARTED, _INFO = datetime.now(UTC), {}
     source_status.hook_httpx()
     if listen not in source_status.LISTENERS:
         source_status.LISTENERS.append(listen)
@@ -414,7 +414,7 @@ def services_state(now: datetime) -> str:
 def info_for(log: Log, now: datetime) -> dict:
     started = _STARTED or now
     return {
-        "start": started.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "start": started.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "seconds": max(0, round((now - started).total_seconds())),
         "status": _INFO.get("status", "unknown"),
         "net": services_state(now),
@@ -513,7 +513,7 @@ def finish(job: str | None = None, client=None, now: datetime | None = None) -> 
     if log is None or os.getpid() != _PID:
         return None
     try:
-        return _finish(job or JOB or "run", log, client, now or datetime.now(timezone.utc))
+        return _finish(job or JOB or "run", log, client, now or datetime.now(UTC))
     except Exception as e:  # bookkeeping must never stop a job
         print(f"  call log not sent: {e!r}", file=sys.stderr)
         return None
@@ -522,15 +522,15 @@ def finish(job: str | None = None, client=None, now: datetime | None = None) -> 
 def _finish(job: str, log: Log, client, now: datetime) -> dict | None:
     lines = log.rows()
     net = net_state(now)
-    day = now.astimezone(timezone.utc).date().isoformat()
-    stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    day = now.astimezone(UTC).date().isoformat()
+    stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     # A run without outside requests still sends its info (lines may then be empty).
     post = {"run": f"{job}-{stamp}-{os.getpid()}", "job": job, "day": day,
             "lines": [{**line, "offline": line["failed"] if net else 0} for line in lines],
             "info": info_for(log, now)}
     base = folder()
     if base is not None:
-        _append(base / f"{day}.jsonl", {"time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        _append(base / f"{day}.jsonl", {"time": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                                         "net": net or "ok", **post})
     from . import usage
 

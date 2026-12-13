@@ -4,6 +4,8 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
+from datetime import UTC
+
 from rowfrog.sources import icon_native  # noqa: E402
 
 
@@ -27,9 +29,9 @@ def test_far_from_every_cell_is_outside():
 
 
 def test_the_new_folder_layout():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    run = datetime(2026, 12, 3, 15, tzinfo=timezone.utc)
+    run = datetime(2026, 12, 3, 15, tzinfo=UTC)
     assert icon_native.url("icon-d2", "T_2M", run, 48) == (
         "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/T_2M/r/2026-12-03T15:00/s/PT048H00M.grib2"
     )

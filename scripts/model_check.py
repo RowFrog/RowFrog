@@ -28,15 +28,13 @@ import argparse
 import atexit
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 
-from rowfrog import app_check, file_names, timing
+from rowfrog import app_check, call_log, file_names, source_status, timing, usage
 from rowfrog import model_check as mc
-from rowfrog import call_log, source_status
-from rowfrog import usage
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -64,7 +62,7 @@ def main() -> None:
     recorder = source_status.RECORDER
     timing.start("gkd-log" if args.gkd == "only" else "model-check", recorder.path.parent / "timing" if recorder else None)
     atexit.register(timing.finish)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     points = mc.load_points(ROOT / "data" / "model-check" / "points.json", args.stage)
     if args.gkd == "only":
         with httpx.Client(follow_redirects=True) as client:

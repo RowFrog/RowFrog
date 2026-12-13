@@ -17,7 +17,7 @@ import atexit
 import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from rowfrog import call_costs, call_log, cloudflare_usage, limits, published_sizes, source_status, timing, usage
@@ -33,7 +33,7 @@ def main() -> int:
     timing.start("budget-check", recorder.path.parent / "timing" if recorder else None)
     atexit.register(timing.finish)
     out = Path(sys.argv[1])
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     today = now.date()
     findings = None
     rows = usage.budget(days=35)

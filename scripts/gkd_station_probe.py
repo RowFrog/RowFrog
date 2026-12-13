@@ -29,7 +29,7 @@ def main() -> int:
             text = re.sub(r"<[^>]+>", " ", page)
             text = re.sub(r"\s+", " ", text)
             number = station.rsplit("-", 1)[-1]
-            for m in re.finditer(r'\{"p":"%s","n":"([^"]*)","lat":"([0-9.]+)","lon":"([0-9.]+)"' % number, page):
+            for m in re.finditer(r'\{"p":"' + number + r'","n":"([^"]*)","lat":"([0-9.]+)","lon":"([0-9.]+)"', page):
                 print(f'  "gkdStationPlace": {{"name": "{m.group(1)}", "lat": {m.group(2)}, "lon": {m.group(3)}}}')
                 break
             else:

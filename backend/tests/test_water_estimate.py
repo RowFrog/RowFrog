@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -13,7 +13,7 @@ def _air(days: int, celsius: float, start: date = DAY) -> list[ice.DayTemperatur
 
 
 def _landsat(day: date, celsius: float) -> sat.Reading:
-    when = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc).replace(hour=10)
+    when = datetime.combine(day, datetime.min.time(), tzinfo=UTC).replace(hour=10)
     return sat.Reading(sat.LANDSAT, day, celsius, 800, time=when, platform="landsat-9")
 
 

@@ -57,7 +57,8 @@ target-version = "py312"
 [tool.ruff.lint]
 # B (likely bugs) since plan row 21. Each zip says whether its lengths must match
 # (strict=True) or one side may be shorter on purpose (strict=False).
-select = ["F", "E9", "B"]
+# UP (newer Python spellings, e.g. datetime.UTC) and I (sorted imports) since plan row 21 part 3.
+select = ["F", "E9", "B", "UP", "I"]
 
 [tool.ruff.lint.flake8-bugbear]
 # Frozen dataclass: one shared default is safe.

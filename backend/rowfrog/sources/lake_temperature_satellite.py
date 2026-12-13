@@ -38,7 +38,7 @@ import tempfile
 import time
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 
@@ -221,11 +221,11 @@ class _Sas:
 
     def __init__(self) -> None:
         self.token = ""
-        self.until = datetime.min.replace(tzinfo=timezone.utc)
+        self.until = datetime.min.replace(tzinfo=UTC)
 
     def get(self, client: httpx.Client) -> str:
         global requests_made
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if now >= self.until:
             resp = client.get(SAS_TOKEN, timeout=30)
             requests_made += 1
@@ -386,7 +386,7 @@ def fetch(
         except httpx.HTTPError as e:
             log.warning("Landsat lake temperature unavailable: %r", e)
     for found in readings.values():
-        found.sort(key=lambda r: r.time or datetime.combine(r.day, datetime.min.time(), tzinfo=timezone.utc))
+        found.sort(key=lambda r: r.time or datetime.combine(r.day, datetime.min.time(), tzinfo=UTC))
     return readings
 
 

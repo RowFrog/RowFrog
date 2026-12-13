@@ -1,11 +1,11 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from rowfrog.sources import fog_blend, open_meteo
 
-T0 = datetime(2026, 12, 12, 6, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 12, 6, tzinfo=UTC)
 
 
 def hour(i: int, humidity: float | None) -> open_meteo.ForecastHour:

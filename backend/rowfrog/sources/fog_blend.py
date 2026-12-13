@@ -32,7 +32,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -106,7 +106,7 @@ async def ifs_for(points: list[tuple[float, float]], now: datetime | None = None
     global requests_made
     if not ifs_on() or not points:
         return None
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     missing = list(dict.fromkeys(key(p) for p in points if key(p) not in CACHE or now - CACHE[key(p)][0] >= MAX_AGE))
     if missing:
         at = {key(p): p for p in points}

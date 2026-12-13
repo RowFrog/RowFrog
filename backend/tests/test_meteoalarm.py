@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from fastapi.testclient import TestClient
@@ -10,7 +10,7 @@ from rowfrog.sources import meteoalarm
 
 from .test_dwd_warnings import _fake_weather, _reset, _serve
 
-NOW = datetime(2026, 10, 18, 4, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 18, 4, tzinfo=UTC)
 # Around Zürich (the Seeclub Zürich launch point is 47.357, 8.536), as "lat,lon" pairs.
 ZURICH = "47.30,8.45 47.30,8.65 47.42,8.65 47.42,8.45 47.30,8.45"
 GENEVA = "46.15,6.05 46.15,6.25 46.30,6.25 46.30,6.05 46.15,6.05"

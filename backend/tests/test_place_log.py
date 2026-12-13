@@ -1,13 +1,13 @@
 """place_log.py: each club's and lake's share of the forecast run's calls, per UTC day (decision 0076)."""
 
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import httpx
 
 from rowfrog import place_log
 
-NOW = datetime(2026, 11, 29, 10, 30, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 29, 10, 30, tzinfo=UTC)
 LINES = [
     {"service": "open-meteo", "category": "club-48h", "part": "used", "calls": 30.0},
     {"service": "open-meteo", "category": "sleet", "part": "used", "calls": 6.0},

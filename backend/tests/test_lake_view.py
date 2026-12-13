@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -11,7 +11,7 @@ from rowfrog.sources.open_meteo import ForecastHour
 from .test_forecast import PAYLOAD
 from .test_waves import LAKE
 
-START = datetime(2026, 10, 18, 10, tzinfo=timezone.utc)
+START = datetime(2026, 10, 18, 10, tzinfo=UTC)
 
 
 def hour(wind_from=180.0, speed=6.0, gust=7.0, at=START, visibility=20_000.0):

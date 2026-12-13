@@ -26,6 +26,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
+from datetime import UTC
+
 from rowfrog import interpolate, lake_view, outlines
 
 LAKES = ["starnberger-see", "ammersee", "waginger-see", "forggensee", "simssee", "bodensee", "zuerichsee",
@@ -255,10 +257,11 @@ def run_sample(lakes):
 
 def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
     import dataclasses
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     import httpx
     import numpy as np
+
     from rowfrog.sources import icon_d2_maps as d2
     from rowfrog.sources import icon_native
 
@@ -299,7 +302,7 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
 
     results = {k: {m: [] for m in METHODS} for k in ("wind", "gust", "vis")}
     with httpx.Client(timeout=60, follow_redirects=True) as client:
-        run = d2.latest_run(client, datetime.now(timezone.utc))
+        run = d2.latest_run(client, datetime.now(UTC))
         print(f"ICON-D2 run {run:%Y-%m-%d %H} UTC", file=sys.stderr)
         native = icon_native.Grid(*(icon_native.values(d2._fetch(client, icon_native.url(d2.MODEL, v, run, 0)))
                                     for v in ("CLAT", "CLON")))

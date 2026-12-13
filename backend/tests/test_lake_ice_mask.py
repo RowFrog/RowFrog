@@ -89,9 +89,10 @@ def test_the_loop_can_be_switched_back_on(monkeypatch):
     monkeypatch.setattr(ice, "_lake_pixels_loop", lambda *a: calls.append("loop") or ([], bytearray()))
     monkeypatch.setattr(ice, "_lake_pixels", lambda *a: calls.append("fast") or ([], bytearray()))
     rasterio = pytest.importorskip("rasterio")
-    from rasterio.transform import from_origin
+    import os
+    import tempfile
 
-    import tempfile, os
+    from rasterio.transform import from_origin
 
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "lie.tif")

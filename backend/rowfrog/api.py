@@ -14,19 +14,38 @@ import weakref
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import fields, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
+
 # Starlette's exception, not FastAPI's: FastAPI answers both the same way, and the
 # publish script's helper processes then never import FastAPI (see `app` below).
-
-from . import ice, lake_level, lake_view, locations, outage, outlines, plain_json, river, timing, water_estimate, warning_links, water_stations, weather_models
-from .errors import Unavailable
-# Transition code: the names below are re-exported only so callers and tests that still say api.<name>
-# keep working. Remove once they import from club_forecast / run_state directly (next refactor PR).
-from .run_state import WATER_NETWORK_NAMES, RunState, WaterCounts  # noqa: F401
-from .club_forecast import ClubForecasts
+from . import (
+    ice,
+    lake_level,
+    lake_view,
+    locations,
+    outage,
+    outlines,
+    plain_json,
+    river,
+    timing,
+    warning_links,
+    water_estimate,
+    water_stations,
+    weather_models,
+)
 from .club_forecast import (  # noqa: F401
+    ATTRIBUTION,
+    FORECAST_HOURS,
+    ICE_CREDIT,
+    NIGHT_TAIL_HOURS,
+    SATELLITE_WATER_CREDIT,
+    SERVICE_NOTICE,
+    STATION_CREDIT,
+    WARNING_CREDIT,
+    ClubForecasts,
+    ClubInputs,
     _from_now,
     _hour_json,
     _ice_json,
@@ -37,23 +56,19 @@ from .club_forecast import (  # noqa: F401
     _water_estimate_json,
     _water_station_json,
     _with_nearby,
-    ATTRIBUTION,
-    ClubInputs,
     finish_night,
-    FORECAST_HOURS,
-    ICE_CREDIT,
     ice_credit,
-    NIGHT_TAIL_HOURS,
     offers_choices,
-    SATELLITE_WATER_CREDIT,
-    SERVICE_NOTICE,
-    STATION_CREDIT,
-    WARNING_CREDIT,
 )
+from .errors import Unavailable
 from .forecast import LOCAL, _thunderstorm
 from .prepared import Prepared
+
+# Transition code: the names below are re-exported only so callers and tests that still say api.<name>
+# keep working. Remove once they import from club_forecast / run_state directly (next refactor PR).
+from .run_state import WATER_NETWORK_NAMES, RunState, WaterCounts  # noqa: F401
 from .score import HAIL_CODES, Light
-from .sources import bafu, dwd_warnings, geosphere_warnings, gkd, meteoalarm, lake_temperature_satellite, open_meteo, pegelonline
+from .sources import bafu, dwd_warnings, geosphere_warnings, gkd, lake_temperature_satellite, meteoalarm, open_meteo, pegelonline
 
 # Clubs whose inputs load side by side (CLUB_INPUTS_AT_ONCE in the publisher) can need the same
 # station, gauge or lake. The loaders below then run one call at a time per key and event loop,
@@ -260,7 +275,7 @@ def country_lakes(code: str) -> list[dict]:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def lake_grid(lake_id: str, rings) -> lake_view.Grid:

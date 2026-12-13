@@ -38,7 +38,7 @@ import asyncio
 import io
 import os
 import tarfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -179,7 +179,7 @@ def read_composite(content: bytes, points: dict[str, tuple[float, float]]) -> di
         for minutes in sorted(wanted):
             tags, data = _open_step(tar.extractfile(members[minutes]).read())
             if cells is None:
-                reference = datetime.strptime(tags["what_date"] + tags["what_time"], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+                reference = datetime.strptime(tags["what_date"] + tags["what_time"], "%Y%m%d%H%M%S").replace(tzinfo=UTC)
                 crs = CRS.from_proj4(tags["where_projdef"])
                 scale = float(tags["where_xscale"]), float(tags["where_yscale"])
                 (x0,), (y0,) = transform(CRS.from_epsg(4326), crs, [float(tags["where_UL_lon"])], [float(tags["where_UL_lat"])])
