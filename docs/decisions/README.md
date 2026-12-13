@@ -134,3 +134,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 111 | 2026-12-12 | [GKD: two pages at a time](0111-gkd-two-at-a-time.md) |
 | 112 | 2026-12-12 | [A coding guideline after Clean Code](0112-coding-guideline.md) |
 | 113 | 2026-12-13 | [Putting the coding guideline into practice](0113-guideline-in-practice.md) |
+| 114 | 2026-12-13 | [Transition code ends](0114-transition-code-ends.md) |
