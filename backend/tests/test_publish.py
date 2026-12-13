@@ -1800,3 +1800,50 @@ def test_a_catalogue_that_did_not_load_whole_removes_nothing(tmp_path):
     # Only 5 of the 40 in the catalogue: 35 would go, more than 25 and a tenth.
     assert publish.remove_gone_places(tmp_path, clubs[:5]) is None
     assert len(list((tmp_path / "clubs").iterdir())) == 40
+
+
+def _status_error(code):
+    request = httpx.Request("GET", "https://api.open-meteo.com/v1/forecast")
+    return httpx.HTTPStatusError("x", request=request, response=httpx.Response(code, request=request))
+
+
+def test_a_busy_batch_is_tried_again_after_seconds_and_a_rate_limited_one_past_the_minute():
+    assert publish.batch_retry_wait(_status_error(503), 0) == 10
+    assert publish.batch_retry_wait(_status_error(503), 1) == 30
+    assert publish.batch_retry_wait(httpx.ReadTimeout("slow"), 0) == 10
+    assert publish.batch_retry_wait(_status_error(429), 0) == 65
+    assert publish.batch_retry_wait(_status_error(429), 1) == 120
+    assert publish.batch_retry_wait(_status_error(503), 2) is None  # three attempts in all
+
+
+def test_a_batch_is_not_tried_again_while_open_meteo_counts_as_down(monkeypatch):
+    assert publish.batch_retry_wait(publish.outage.SourceDown("openmeteo down; not sent"), 0) is None
+    monkeypatch.setattr(open_meteo, "_down_until", float("inf"))
+    assert publish.batch_retry_wait(_status_error(503), 0) is None
+
+
+def test_batches_wait_only_as_long_as_the_failure_needs(monkeypatch):
+    answers = [_status_error(503), "ok", publish.outage.SourceDown("openmeteo down; not sent")]
+    waits = []
+
+    async def fetch_many(client, batch, hours, hourly):
+        answer = answers.pop(0)
+        if answer != "ok":
+            raise answer
+        return [[] for _ in batch]
+
+    async def wait(seconds):
+        waits.append(seconds)
+
+    async def no_fog(points, forecasts):
+        return forecasts
+
+    monkeypatch.setattr(open_meteo, "fetch_many", fetch_many)
+    monkeypatch.setattr(publish.asyncio, "sleep", wait)
+    monkeypatch.setattr(publish, "_fog_async", no_fog)
+    points = [(47.9, 11.3)] * (publish.BATCH + 1)  # two batches
+    out, problems = asyncio.run(publish._batched(points, ["temperature_2m"]))
+    # Batch 1: a 503, then 10 s, then it comes. Batch 2: Open-Meteo counts as down, so no waiting.
+    assert waits == [10]
+    assert out[: publish.BATCH] == [[]] * publish.BATCH and out[publish.BATCH:] == [None]
+    assert len(problems) == 2

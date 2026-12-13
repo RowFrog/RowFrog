@@ -110,8 +110,11 @@ offline.install()
 # requests instead of one per point; single requests from GitHub's shared
 # runners often timed out or were refused.
 BATCH = 50
-# Waits before retrying a failed batch, in seconds; Open-Meteo's limit is per minute.
+# Waits before retrying a failed batch, in seconds. After "429 too many requests" past Open-Meteo's
+# per-minute limit; after a 503 or a timeout only briefly: from 23 Nov to 13 Dec 2026 (985 runs) a
+# batch failed once in 3 runs, always a 503 or timeout, and the next attempt always worked.
 RETRY_WAITS = (65, 120)
+BUSY_RETRY_WAITS = (10, 30)
 # Hours loaded per forecast: two days from now, the longest wait for the next load and the
 # night after the two days (api.FETCH_HOURS).
 FETCH_HOURS = api.FETCH_HOURS
@@ -620,6 +623,15 @@ async def _fog_async(points: list[tuple[float, float]], forecasts: list[list | N
     return fog_blend.fill(forecasts, await fog_blend.ifs_for(points))
 
 
+def batch_retry_wait(error: Exception, attempt: int) -> float | None:
+    """Seconds before the next attempt at a failed batch, or None for no next attempt: none
+    while Open-Meteo counts as down (outage rule, or its own count in open_meteo), and none after the last."""
+    if attempt >= len(RETRY_WAITS) or outage.is_down(error) or open_meteo.resting():
+        return None
+    too_many = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429
+    return (RETRY_WAITS if too_many else BUSY_RETRY_WAITS)[attempt]
+
+
 async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tuple[list[list | None], list[str]]:
     """Forecasts for `points` in batches of BATCH, visibility blended (fog_blend); None where a batch failed."""
     out: list[list | None] = []
@@ -629,14 +641,17 @@ async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tupl
         for start in range(0, len(points), BATCH):
             batch = points[start : start + BATCH]
             forecasts = None
-            for attempt, wait in enumerate((0, *RETRY_WAITS)):
-                await asyncio.sleep(wait)
+            for attempt in range(1 + len(RETRY_WAITS)):
                 try:
                     forecasts = await open_meteo.fetch_many(client, batch, FETCH_HOURS, hourly)
                     break
                 except (httpx.HTTPError, ValueError, KeyError) as e:
                     detail = e.response.text[:200] if isinstance(e, httpx.HTTPStatusError) else ""
                     problems.append(f"batch {start // BATCH + 1} attempt {attempt + 1}: {e!r} {detail}")
+                    wait = batch_retry_wait(e, attempt)
+                    if wait is None:
+                        break
+                    await asyncio.sleep(wait)
             out += forecasts if forecasts else [None] * len(batch)
     return await _fog_async(points, out), problems
 
