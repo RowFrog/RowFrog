@@ -82,7 +82,7 @@ def test_newest_run_follows_open_meteos_redirect():
 
 def test_a_newest_run_hours_old_is_not_believed(monkeypatch, capsys):
     # 30 Nov to 2 Dec 2026: Open-Meteo kept naming the 30 Nov 15 UTC run, and no weather was due.
-    async def stuck(client, model="dwd_icon_d2"):
+    async def stuck(client, model="dwd_icon_d2", timeout=20):
         return open_meteo.ModelRun(datetime(2026, 11, 30, 15, tzinfo=timezone.utc),
                                    datetime(2026, 11, 30, 16, 26, tzinfo=timezone.utc))
 
@@ -107,7 +107,7 @@ def test_a_failed_ask_keeps_the_run_seen_last(monkeypatch, capsys):
     # and their files lost the "Model run" line. The run seen at 11 UTC stands in instead.
     import httpx
 
-    async def down(client, model="dwd_icon_d2"):
+    async def down(client, model="dwd_icon_d2", timeout=20):
         raise httpx.ConnectTimeout("no answer")
 
     monkeypatch.setattr(open_meteo, "newest_run", down)
@@ -137,35 +137,77 @@ def test_a_failed_ask_keeps_the_run_seen_last(monkeypatch, capsys):
     assert publish.MODEL_RUN is None
 
 
-def test_a_busy_open_meteo_is_asked_again(monkeypatch, capsys):
-    # 503 at the full hour, then an answer: the run is known and nothing falls back.
-    import httpx
+class FakeOpenMeteo:
+    """meta.json answering in turn with the given codes ("timeout": no answer in the time allowed),
+    on a clock that moves only by the check's waits and the timeouts."""
 
-    answers = [503, 503, 200]
+    def __init__(self, monkeypatch, answers):
+        import httpx
 
-    def answer(request):
-        code = answers.pop(0)
+        self.answers, self.now, self.asked_at, self.timeouts = list(answers), 0.0, [], []
+        real_client = httpx.AsyncClient
+        monkeypatch.setattr(httpx, "AsyncClient", lambda: real_client(transport=httpx.MockTransport(self.answer)))
+        monkeypatch.setattr(publish, "seconds_now", lambda: self.now)
+
+        async def wait(seconds):
+            self.now += seconds
+
+        monkeypatch.setattr(publish.asyncio, "sleep", wait)
+        monkeypatch.setattr(publish, "RUN", publish.RunCounts())
+        monkeypatch.setattr(publish, "MODEL_RUN", None)  # put back after the test
+
+    def answer(self, request):
+        import httpx
+
+        timeout = request.extensions["timeout"]["read"]
+        self.asked_at.append(self.now)
+        self.timeouts.append(timeout)
+        code = self.answers.pop(0)
+        if code == "timeout":
+            self.now += timeout
+            raise httpx.ReadTimeout("no answer", request=request)
         if code != 200:
             return httpx.Response(code)
         return httpx.Response(200, json={"last_run_initialisation_time": 1797152400,
                                          "last_run_availability_time": 1797157730})
 
-    real_client = httpx.AsyncClient
-    monkeypatch.setattr(httpx, "AsyncClient", lambda: real_client(transport=httpx.MockTransport(answer)))
-    waits = []
 
-    async def no_wait(seconds):
-        waits.append(seconds)
+NOON = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 
-    monkeypatch.setattr(publish.asyncio, "sleep", no_wait)
-    monkeypatch.setattr(publish, "RUN", publish.RunCounts())
-    monkeypatch.setattr(publish, "MODEL_RUN", None)  # put back after the test
-    now = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
-    publish.check_model_run(publish.State(None), now)
-    assert waits == [10, 30]
+
+def test_a_busy_open_meteo_is_asked_again(monkeypatch, capsys):
+    # 503 at the full hour, then an answer at 30 s: the run is known and nothing falls back.
+    fake = FakeOpenMeteo(monkeypatch, [503, 503, 200])
+    publish.check_model_run(publish.State(None), NOON)
+    assert fake.asked_at == [0, 10, 30]
     assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=timezone.utc)
     assert publish.RUN.model_run == "2026-12-13T09:00:00+00:00"
     assert capsys.readouterr().out.count("asking again") == 2
+
+
+def test_a_timeout_is_asked_again_at_once_and_the_check_ends_at_40_s(monkeypatch):
+    # A timeout has used up its 20 s: the next ask follows at once, with only the time left to 40 s.
+    fake = FakeOpenMeteo(monkeypatch, ["timeout", "timeout"])
+    publish.check_model_run(publish.State(None), NOON)
+    assert fake.asked_at == [0, 20]
+    assert fake.timeouts == [20, 20]
+    assert fake.now == 40
+    assert publish.MODEL_RUN is None and publish.RUN.model_run == "unknown"
+
+
+def test_a_503_then_timeouts_never_go_past_40_s(monkeypatch):
+    fake = FakeOpenMeteo(monkeypatch, [503, "timeout", "timeout"])
+    publish.check_model_run(publish.State(None), NOON)
+    assert fake.asked_at == [0, 10, 30]
+    assert fake.timeouts == [20, 20, 10]
+    assert fake.now == 40
+
+
+def test_a_missing_file_is_not_asked_again(monkeypatch):
+    fake = FakeOpenMeteo(monkeypatch, [404])
+    publish.check_model_run(publish.State(None), NOON)
+    assert fake.asked_at == [0]
+    assert publish.RUN.model_run == "unknown"
 
 
 def test_only_a_busy_server_is_asked_again():
