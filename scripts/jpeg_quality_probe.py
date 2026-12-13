@@ -15,8 +15,8 @@ from __future__ import annotations
 import io
 import math
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from PIL import Image
@@ -55,7 +55,7 @@ def main() -> int:
     save = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     if save:
         save.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     totals = {q: [0, 0.0, 0.0, 0] for q in QUALITIES}  # bytes, squared error, ssim sum, pixels
     png_total = 0
     count = 0

@@ -1,6 +1,6 @@
 """RunState: one object holds what the API keeps within a process."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from rowfrog import api
 from rowfrog.run_state import WATER_NETWORK_NAMES, RunState, WaterCounts
@@ -34,7 +34,7 @@ def test_water_counts_line():
     counts = WaterCounts()
     counts.asked = {"gkd:1", "gkd:2"}
     counts.requests = {"gkd:1": 2, "gkd:2": 1}
-    counts.readings = {"gkd:1": datetime(2026, 12, 13, 9, 5, tzinfo=timezone.utc)}
+    counts.readings = {"gkd:1": datetime(2026, 12, 13, 9, 5, tzinfo=UTC)}
     counts.failed = {"gkd:2"}
     assert counts.line("gkd") == (
         "GKD: 2 stations asked, 3 requests (at most 2 per station), 1 with a value"

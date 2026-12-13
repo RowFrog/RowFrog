@@ -23,11 +23,11 @@ import math
 import pickle
 import sys
 from bisect import bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Sequence
 
 try:  # only the publishing job has numpy (satellite extra); without it the plain loops are used
     import numpy as np
@@ -35,7 +35,16 @@ except ImportError:  # pragma: no cover
     np = None
 
 from . import interpolate
-from .forecast import CAPE_AMBER_JKG, CAPE_RED_JKG, CONVECTIVE_RAIN_MM, _daylight, _lake_warning, _thunderstorm, _weather_warning, weather_warning_topic
+from .forecast import (
+    CAPE_AMBER_JKG,
+    CAPE_RED_JKG,
+    CONVECTIVE_RAIN_MM,
+    _daylight,
+    _lake_warning,
+    _thunderstorm,
+    _weather_warning,
+    weather_warning_topic,
+)
 from .outlines import Rings
 from .score import HAIL_CODES, HourConditions, Light, Thresholds, assess
 from .sources.dwd_warnings import Warning
@@ -711,7 +720,7 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
     hours = len(weather[0])
     nan = math.nan
 
-    def table(get) -> "np.ndarray":  # points × hours, None as NaN
+    def table(get) -> np.ndarray:  # points × hours, None as NaN
         return np.array([[nan if (v := get(w[h])) is None else v for h in range(hours)] for w in weather], dtype=float)
 
     rows = [[w[h] for h in range(hours)] for w in weather]
@@ -852,7 +861,7 @@ def nearby_cells(grid: Grid, lat: float, lon: float, radius_m: float = NEARBY_M)
     return [i for i, (plon, plat) in enumerate(grid.points) if math.dist((0.0, 0.0), _local(plon, plat, lon, lat)) <= radius_m]
 
 
-def _python_sum(terms: list) -> "np.ndarray":
+def _python_sum(terms: list) -> np.ndarray:
     """sum() of these arrays, element by element, exactly as Python 3.12 and later add floats from 0:
     the first added as it is, then with Neumaier's compensation (so the result is bit-identical)."""
     f = 0.0 + terms[0]

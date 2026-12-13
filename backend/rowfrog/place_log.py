@@ -22,7 +22,7 @@ import json
 import os
 import sys
 import tempfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 CLUB_CATEGORIES = ("club-48h", "sleet")
@@ -137,7 +137,7 @@ def finish(lines: list[dict], base: Path | None, now: datetime, client=None) -> 
         _RUN.clear()
         if base is None:
             return
-        today = now.astimezone(timezone.utc).date()
+        today = now.astimezone(UTC).date()
         add_to_day(base, today, rows)
         from . import usage
 

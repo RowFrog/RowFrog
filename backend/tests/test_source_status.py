@@ -8,7 +8,7 @@ import socket
 import subprocess
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -309,7 +309,7 @@ def test_the_shortest_interval_stays_while_its_job_is_at_it(tmp_path):
     tally = source_status.Tally()
     tally.add(True)
     every = {k: source_status.ALL_CLUBS_EVERY for k in source_status.CLUB_DEPENDENT}
-    t0 = datetime(2026, 11, 21, 4, 0, tzinfo=timezone.utc)
+    t0 = datetime(2026, 11, 21, 4, 0, tzinfo=UTC)
 
     def at(minutes, job, **kw):
         tally.last = t0 + timedelta(minutes=minutes)
@@ -329,7 +329,7 @@ def test_the_shortest_interval_stays_while_its_job_is_at_it(tmp_path):
 
 
 def test_utc_text():
-    assert source_status.utc_text(datetime(2026, 11, 21, 18, 0, 12, 345, tzinfo=timezone.utc)) == "2026-11-21T18:00:12Z"
+    assert source_status.utc_text(datetime(2026, 11, 21, 18, 0, 12, 345, tzinfo=UTC)) == "2026-11-21T18:00:12Z"
 
 
 def test_bytes_are_counted_per_source(fake_net, tmp_path, monkeypatch):
@@ -395,7 +395,7 @@ def test_a_file_from_before_bytes_gets_them(tmp_path):
     tally = source_status.Tally()
     tally.add(True)
     tally.add_bytes(100, 20)
-    now = datetime(2026, 11, 28, 6, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 28, 6, 0, tzinfo=UTC)
     body = source_status.write(status, "publish", {"r2": tally}, now=now)
     assert body["sources"]["github"] == {**body["sources"]["github"], "tries": 1}  # untouched until github is next written
     assert "bytes_in" not in body["sources"]["github"]

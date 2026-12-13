@@ -64,12 +64,31 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
 
-from rowfrog import api, call_log, file_names, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import (
+    api,
+    call_log,
+    file_names,
+    file_schema,
+    helper_plan,
+    ice,
+    lake_view,
+    locations,
+    outage,
+    outlines,
+    place_log,
+    sleet,
+    source_status,
+    timing,
+    water_estimate,
+    water_log,
+    water_stations,
+    weather_models,
+)
 from rowfrog.api import LOCAL
 from rowfrog.errors import Unavailable
 from rowfrog.plain_json import plain
@@ -200,7 +219,7 @@ RUN = RunCounts()
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
+    return t.astimezone(UTC).strftime("%d %b %H:%M UTC")
 
 
 def weather_line(what: str, due_ids: list[str], fresh: set[str], points: int, saved: dict, ids: list[str]) -> str:
@@ -317,7 +336,7 @@ def counts_for_outage(error: httpx.HTTPError) -> bool:
     return not isinstance(error, httpx.HTTPStatusError)
 
 
-def last_seen_run(state: "State", now: datetime) -> open_meteo.ModelRun | None:
+def last_seen_run(state: State, now: datetime) -> open_meteo.ModelRun | None:
     """The newest run noted in an earlier publish, while not older than MODEL_RUN_MAX_AGE.
     One failed ask of Open-Meteo's meta.json then keeps the club page's "Model run" line
     and the loads by run; on 13 Dec 2026 12 UTC a failed ask loaded the used clubs again
@@ -329,7 +348,7 @@ def last_seen_run(state: "State", now: datetime) -> open_meteo.ModelRun | None:
     return run if now - run.started <= MODEL_RUN_MAX_AGE else None
 
 
-def check_model_run(state: "State", now: datetime) -> None:
+def check_model_run(state: State, now: datetime) -> None:
     """Asks Open-Meteo for its newest ICON-D2 run and notes when each run came,
     so the timer can later be set to when the runs really arrive."""
     global MODEL_RUN
@@ -818,7 +837,7 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
     async def uv_only(stale: list[locations.Club]) -> None:
         """With the DWD ladder: DWD has no UV, so one small Open-Meteo call per club (default model
         mix), the 168 hours from the ladder, and the 24 hours before now from the last outlook."""
-        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         async with httpx.AsyncClient() as client:
             for club in stale:
                 point = (club.launch_point.lat, club.launch_point.lon)
@@ -924,7 +943,7 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
             lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
         ladder, _ = dwd_ladder.build(dwd_store, points)
         lines += _fog_inputs(lambda: fog_inputs.log(dwd_store, now))
-        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
     except Exception as e:  # the ladder must never stop the forecasts; Open-Meteo takes over
         print(f"  dwd ladder failed: {type(e).__name__}: {e}")
@@ -998,7 +1017,7 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
     try:
         folder.mkdir(parents=True, exist_ok=True)
         row = {
-            "at": now.astimezone(timezone.utc).isoformat(), "seconds": round(seconds, 1), "refresh": built_ladder.lines,
+            "at": now.astimezone(UTC).isoformat(), "seconds": round(seconds, 1), "refresh": built_ladder.lines,
             "runs": built_ladder.describe, "coverage": cover,
             "clubs": len(mine), "used clubs": len(mine_long), "vs open-meteo": near, "vs outlook": far,
         }
@@ -2553,7 +2572,7 @@ def main() -> int:
     parser.add_argument("--clubs", choices=["confirmed", "all"], default="confirmed")
     parser.add_argument("--state", type=Path, help="file that keeps forecasts between runs")
     args = parser.parse_args()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if args.state:
         # The first run after the switch to the lower-case names (decision 0100) moves the old files
         # before anything reads them, the state's weather part included.
@@ -2599,11 +2618,11 @@ def main() -> int:
         result = publish(args, now, state)
         return result
     finally:
-        print(run_summary(now, datetime.now(timezone.utc)))
+        print(run_summary(now, datetime.now(UTC)))
         call_log.run_info("ok" if result == 0 else "error" if result is None else f"exit-{result}",
                           clubs_mode=args.clubs, **run_counts(), **schema_info())
         # Each club's and lake's share of the run's calls, added up per UTC day and sent once a day.
-        place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(timezone.utc))
+        place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(UTC))
         if UPLOADER is not None:
             UPLOADER.close()
             # In the run's info (Costs page, Job runs): uploads that failed even after retries.
@@ -2634,7 +2653,7 @@ def main() -> int:
         outage.stop()
 
 
-def publish(args, now: datetime, state: "State") -> int:
+def publish(args, now: datetime, state: State) -> int:
     global RUN, LADDER
     RUN = RunCounts()
     api.reset_water_counts()

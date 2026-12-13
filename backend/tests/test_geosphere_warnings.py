@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from fastapi.testclient import TestClient
@@ -62,13 +62,13 @@ def _answer(lang="de"):
 def test_parse_maps_type_level_and_times():
     (wid, wind), (_, storm) = geosphere_warnings.parse(_answer())
     assert wid == 4149 and wind.event == "WIND" and wind.severity == "Minor" and wind.area == "Schwechat"
-    assert wind.onset == datetime(2023, 3, 27, 6, tzinfo=timezone.utc)
-    assert wind.expires == datetime(2023, 3, 27, 16, tzinfo=timezone.utc)
+    assert wind.onset == datetime(2023, 3, 27, 6, tzinfo=UTC)
+    assert wind.expires == datetime(2023, 3, 27, 16, tzinfo=UTC)
     assert wind.description == "* Äste können herabstürzen.\n\nWindspitzen zwischen 60 und 80 km/h."
     assert wind.instruction == "* Seien Sie in Wäldern achtsam!" and wind.source == "geosphere"
     # Without rawinfo the local time text counts (CEST in summer time).
     assert storm.event == "GEWITTER" and storm.severity == "Moderate" and storm.instruction is None
-    assert storm.onset == datetime(2023, 3, 27, 12, tzinfo=timezone.utc)
+    assert storm.onset == datetime(2023, 3, 27, 12, tzinfo=UTC)
     # A thunderstorm makes the hour red, a yellow wind warning amber, as with DWD.
     assert _weather_warning([wind], wind.onset, wind.expires) == Light.AMBER
     assert _weather_warning([storm], storm.onset, storm.expires) == Light.RED
@@ -111,7 +111,7 @@ def test_austrian_club_gets_geosphere_warnings(monkeypatch):
         return httpx.Response(200, json={"features": []})
 
     monkeypatch.setattr(api.httpx, "AsyncClient", _serve(handler))
-    monkeypatch.setattr(api, "_now", lambda: datetime(2023, 3, 27, 7, tzinfo=timezone.utc))
+    monkeypatch.setattr(api, "_now", lambda: datetime(2023, 3, 27, 7, tzinfo=UTC))
     _reset()
     body = TestClient(api.app).get("/clubs/gmundner-ruderverein/forecast").json()
     _reset()

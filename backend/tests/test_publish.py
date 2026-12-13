@@ -4,7 +4,7 @@ import asyncio
 import importlib.util
 import sys
 import types
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -19,7 +19,7 @@ _spec.loader.exec_module(publish)
 
 
 def utc(day, hour, minute=0):
-    return datetime(2026, 10, day, hour, minute, tzinfo=timezone.utc)
+    return datetime(2026, 10, day, hour, minute, tzinfo=UTC)
 
 
 def test_weather_is_loaded_once_per_model_run():
@@ -58,7 +58,7 @@ def test_newest_run_reads_open_meteos_meta_file():
             return await open_meteo.newest_run(client)
 
     run = asyncio.run(ask())
-    assert run.started == datetime.fromtimestamp(1793268000, timezone.utc)
+    assert run.started == datetime.fromtimestamp(1793268000, UTC)
     assert run.available - run.started == timedelta(hours=2, minutes=20)
 
 
@@ -79,28 +79,28 @@ def test_newest_run_follows_open_meteos_redirect():
         async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
             return await open_meteo.newest_run(client)
 
-    assert asyncio.run(ask()).started == datetime.fromtimestamp(1793268000, timezone.utc)
+    assert asyncio.run(ask()).started == datetime.fromtimestamp(1793268000, UTC)
 
 
 def test_a_newest_run_hours_old_is_not_believed(monkeypatch, capsys):
     # 30 Nov to 2 Dec 2026: Open-Meteo kept naming the 30 Nov 15 UTC run, and no weather was due.
     async def stuck(client, model="dwd_icon_d2", **_):
-        return open_meteo.ModelRun(datetime(2026, 11, 30, 15, tzinfo=timezone.utc),
-                                   datetime(2026, 11, 30, 16, 26, tzinfo=timezone.utc))
+        return open_meteo.ModelRun(datetime(2026, 11, 30, 15, tzinfo=UTC),
+                                   datetime(2026, 11, 30, 16, 26, tzinfo=UTC))
 
     monkeypatch.setattr(open_meteo, "newest_run", stuck)
     monkeypatch.setattr(publish, "RUN", publish.RunCounts())
     monkeypatch.setattr(publish, "MODEL_RUN", None)  # put back after the test
     state = publish.State(None)
-    now = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 10, 30, tzinfo=UTC)
     publish.check_model_run(state, now)
     assert publish.MODEL_RUN is None
     assert publish.RUN.model_run == "too-old"
     assert "not believed" in capsys.readouterr().out
     # Back on the clock: weather loaded on 30 Nov is due again.
-    assert publish.due(datetime(2026, 11, 30, 16, 30, tzinfo=timezone.utc), now, 3)
+    assert publish.due(datetime(2026, 11, 30, 16, 30, tzinfo=UTC), now, 3)
     # A run 4 hours old is the newest one, and is kept.
-    publish.check_model_run(state, datetime(2026, 11, 30, 19, 0, tzinfo=timezone.utc))
+    publish.check_model_run(state, datetime(2026, 11, 30, 19, 0, tzinfo=UTC))
     assert publish.MODEL_RUN is not None and publish.RUN.model_run == "2026-11-30T15:00:00+00:00"
 
 
@@ -123,16 +123,16 @@ def test_a_failed_ask_keeps_the_run_seen_last(monkeypatch, capsys):
     state = publish.State(None)
     state.model_runs = [{"started": "2026-12-13T09:00:00+00:00", "available": "2026-12-13T10:28:50+00:00",
                          "seen": "2026-12-13T11:00:01+00:00"}]
-    now = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
     publish.check_model_run(state, now)
-    assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=timezone.utc)
-    assert publish.MODEL_RUN.available == datetime(2026, 12, 13, 10, 28, 50, tzinfo=timezone.utc)
+    assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=UTC)
+    assert publish.MODEL_RUN.available == datetime(2026, 12, 13, 10, 28, 50, tzinfo=UTC)
     assert publish.RUN.model_run == "unknown"
     assert "keeping the run seen last" in capsys.readouterr().out
     # Weather loaded at 11:00 from that run is not due again.
-    assert not publish.due(datetime(2026, 12, 13, 11, 0, tzinfo=timezone.utc), now, 3)
+    assert not publish.due(datetime(2026, 12, 13, 11, 0, tzinfo=UTC), now, 3)
     # A run seen last more than 6 hours ago is not kept: back on the clock.
-    publish.check_model_run(state, datetime(2026, 12, 13, 15, 30, tzinfo=timezone.utc))
+    publish.check_model_run(state, datetime(2026, 12, 13, 15, 30, tzinfo=UTC))
     assert publish.MODEL_RUN is None
     # Nothing seen yet: on the clock as before.
     publish.check_model_run(publish.State(None), now)
@@ -174,7 +174,7 @@ class FakeOpenMeteo:
                                          "last_run_availability_time": 1797157730})
 
 
-NOON = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+NOON = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
 
 
 def test_a_busy_open_meteo_is_asked_again(monkeypatch, capsys):
@@ -182,7 +182,7 @@ def test_a_busy_open_meteo_is_asked_again(monkeypatch, capsys):
     fake = FakeOpenMeteo(monkeypatch, [503, 503, 200])
     publish.check_model_run(publish.State(None), NOON)
     assert fake.asked_at == [0, 10, 30]
-    assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=timezone.utc)
+    assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=UTC)
     assert publish.RUN.model_run == "2026-12-13T09:00:00+00:00"
     out = capsys.readouterr().out
     assert out.count("newest model run: HTTP 503 after") == 2 and out.count("asking again") == 2
@@ -779,7 +779,7 @@ def test_lake_views_built_on_several_cores_match_the_api(tmp_path, monkeypatch):
 
     from rowfrog import api
 
-    now = datetime(2026, 11, 10, 9, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 10, 9, tzinfo=UTC)
     monkeypatch.setattr(api, "_now", lambda: now)
 
     async def no_water(client, station, now):
@@ -879,7 +879,7 @@ def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "rowfrog.sources.icon_d2_maps", icon_d2_maps)
     monkeypatch.setattr(rowfrog.sources, "icon_d2_maps", icon_d2_maps, raising=False)
     out = tmp_path / "v1"
-    run = datetime(2026, 11, 29, 15, tzinfo=timezone.utc)
+    run = datetime(2026, 11, 29, 15, tzinfo=UTC)
 
     def build(folder, points, now, last):
         for name in ("2026112912/t1/wind", "2026112915/t1/wind"):  # the run before stays a run longer
@@ -1192,7 +1192,7 @@ def test_pictures_go_online_before_the_satellite_file_that_names_them(tmp_path, 
     monkeypatch.setattr(sentinel2, "cloud_by_day", lambda client, ring, start, end: [])
     monkeypatch.setattr(sentinel2, "choose", lambda passes: (day, None, clear))
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
-    publish.publish_pictures(out, ["see"], set(), datetime(2026, 12, 7, 0, 30, tzinfo=timezone.utc), places={"see": [ring]})
+    publish.publish_pictures(out, ["see"], set(), datetime(2026, 12, 7, 0, 30, tzinfo=UTC), places={"see": [ring]})
     steps = recorder.steps
     assert "lakes/see/satellite-latest.jpg" in steps and "lakes/see/satellite-clearest.jpg" in steps
     send = steps.index("SEND")
@@ -1220,7 +1220,7 @@ def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
 
     from rowfrog import api
 
-    now = datetime(2026, 11, 10, 9, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 10, 9, tzinfo=UTC)
     monkeypatch.setattr(api, "_now", lambda: now)
 
     async def no_water(client, station, now):
@@ -1301,7 +1301,7 @@ def test_club_inputs_side_by_side_give_the_same_forecasts(monkeypatch):
 
     from rowfrog import api
 
-    now = datetime(2026, 11, 10, 9, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 10, 9, tzinfo=UTC)
     monkeypatch.setattr(api, "_now", lambda: now)
 
     async def no_water(client, station, now):
@@ -1509,7 +1509,7 @@ def test_pictures_copernicus_refused_twice_go_to_the_end_then_first_in_the_next_
     # Which lake is being looked at: the loop sets the call log's part just before.
     monkeypatch.setattr(publish, "_read_json", lambda path: (lake.__setitem__(0, path.parent.name) or {}) if path.name == "satellite" else publish_read(path))
     publish_read = _real_read
-    now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 29, 12, tzinfo=UTC)
     publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), now, places)
     assert order == ["a-see", "b-see", "c-see", "a-see", "b-see"]
     assert publish._read_json(tmp_path / "copernicus_deferred.json") == {"lakes": ["a-see"]}
@@ -1524,7 +1524,7 @@ _real_read = publish._read_json
 
 
 def test_radar_is_kept_while_its_steps_still_reach_ahead(tmp_path):
-    now = datetime(2026, 11, 24, 7, 30, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 24, 7, 30, tzinfo=UTC)
     for club, minutes in (("fresh", 30), ("old", 125)):
         folder = tmp_path / "clubs" / club
         folder.mkdir(parents=True)
@@ -1674,7 +1674,7 @@ def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tm
     monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
     monkeypatch.setattr(publish, "DEFERRED_PICTURES", tmp_path / "copernicus_deferred.json")
     monkeypatch.setenv("PICTURES_AT_ONCE", "2")
-    now = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 10, 12, tzinfo=UTC)
     publish.publish_pictures(tmp_path, names, set(), now, places=rings)
     assert running["most"] == 2
     assert sorted(order[:6]) == names and order[6:] == ["see-1", "see-4"]
@@ -1739,7 +1739,7 @@ def test_a_failed_look_leaves_the_satellite_file_and_pictures_as_they_were(tmp_p
     folder.mkdir(parents=True)
     (folder / "satellite-latest.jpg").write_bytes(b"old")
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
-    now = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 12, 12, tzinfo=UTC)
     publish.publish_pictures(tmp_path, ["test-see"], {"test-see"}, now, {"test-see": [ring]}, {})
     assert calls, "the new picture was drawn"
     assert (folder / "satellite-latest.jpg").read_bytes() == b"old"

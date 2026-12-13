@@ -1,12 +1,12 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from rowfrog import app_check as ac
 from rowfrog import model_check as mc
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def _club_body():

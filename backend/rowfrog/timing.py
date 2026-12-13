@@ -42,7 +42,7 @@ import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from rowfrog import file_names
@@ -107,7 +107,7 @@ class Timing:
         self.folder = folder
         self.level = level()
         self.started = time.monotonic()
-        self.started_at = datetime.now(timezone.utc)
+        self.started_at = datetime.now(UTC)
         self.cpu0 = _cpu_self()
         self.cpu_children0 = _cpu_children()
         self.io0 = _io()
@@ -361,7 +361,7 @@ def _col(name: str) -> str:
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return t.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _file_job(job: str) -> str:

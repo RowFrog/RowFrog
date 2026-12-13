@@ -1,7 +1,7 @@
 import asyncio
 import io
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from fastapi.testclient import TestClient
@@ -75,7 +75,7 @@ def test_parse_warnings_drops_tests_and_cancels():
     assert len(parsed) == 1
     cell, w = parsed[0]
     assert cell == 1 and w.level == 2
-    assert w.onset == datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    assert w.onset == datetime(2026, 10, 18, 6, tzinfo=UTC)
 
 
 def _club():
@@ -249,7 +249,7 @@ def test_failed_check_shows_the_last_good_one(monkeypatch):
     (owner's screenshot, MRC 1880, 17 Nov 2026: "could not be loaded" while a gust warning was out)."""
     _fake_weather(monkeypatch)
     monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
-    checked = datetime(2026, 10, 18, 5, tzinfo=timezone.utc)
+    checked = datetime(2026, 10, 18, 5, tzinfo=UTC)
     gusts = {"event": "WINDBÖEN", "expires": "2026-10-18T09:00:00+00:00"}
     ended = {"event": "FROST", "expires": "2026-10-18T05:30:00+00:00"}
     block = {"status": "ok", "lakeArea": "Starnberger See", "items": [gusts, ended], "local": {}}
@@ -266,7 +266,7 @@ def test_failed_check_shows_the_last_good_one(monkeypatch):
 def test_last_good_check_is_not_kept_for_ever(monkeypatch):
     _fake_weather(monkeypatch)
     monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
-    old = datetime(2026, 10, 18, 2, tzinfo=timezone.utc)  # four hours before the test's "now"
+    old = datetime(2026, 10, 18, 2, tzinfo=UTC)  # four hours before the test's "now"
     api.prepared.last_warnings["mrc-1880"] = (old, {"status": "ok", "lakeArea": None, "items": [], "local": {}}, [])
     monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(503)))
     _reset()
@@ -283,7 +283,7 @@ def test_a_club_checked_every_6_h_keeps_its_last_check_until_an_hour_past_the_ne
     _fake_weather(monkeypatch)
     monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
     monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(503)))
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)  # the test's "now"
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)  # the test's "now"
     block = {"status": "ok", "lakeArea": None, "items": [], "local": {}}
     for age, every, status in ((6, 6, "ok"), (7.5, 6, "unavailable"), (6, 0.5, "unavailable"), (9, 12, "unavailable")):
         api.prepared.last_warnings["mrc-1880"] = (now - timedelta(hours=age), block, [], timedelta(hours=every))
@@ -298,7 +298,7 @@ def test_a_new_check_keeps_the_time_since_the_one_before(monkeypatch):
 
     _fake_weather(monkeypatch)
     monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(200, json={"features": []})))
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     api.prepared.last_warnings["mrc-1880"] = (now - timedelta(hours=6), {"status": "ok", "items": []}, [])
     _reset()
     TestClient(api.app).get("/clubs/mrc-1880/forecast")

@@ -1,8 +1,8 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from rowfrog import model_check as mc
 
-UTC = timezone.utc
+UTC = UTC
 P = [mc.Point("a", "A", 47.9, 11.3, 1), mc.Point("b", "B", 48.0, 11.1, 1)]
 
 
@@ -131,7 +131,8 @@ def test_summary_pools_the_app_rows_and_falls_back_to_the_model():
 
 
 def test_summary_history_keeps_14_days(tmp_path):
-    import importlib.util, json
+    import importlib.util
+    import json
     from pathlib import Path
     spec = importlib.util.spec_from_file_location("model_check_script", Path(__file__).resolve().parents[2] / "scripts" / "model_check.py")
     script = importlib.util.module_from_spec(spec)

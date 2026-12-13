@@ -19,7 +19,7 @@ import os
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -217,7 +217,7 @@ def parse(payload: dict) -> list[ForecastHour]:
     )
     hours = [
         ForecastHour(
-            time=datetime.fromisoformat(t).replace(tzinfo=timezone.utc),
+            time=datetime.fromisoformat(t).replace(tzinfo=UTC),
             temperature_c=temp,
             wind_speed_ms=ws,
             wind_gust_ms=wg,
@@ -356,7 +356,7 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
         uv_params["hourly"] = "uv_index"
         try:
             payload = (await _get(client, BASE_URL, uv_params))["hourly"]
-            uv = {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
+            uv = {datetime.fromisoformat(t).replace(tzinfo=UTC): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
             hours = [replace(h, uv_index=uv.get(h.time)) for h in hours]
         except (httpx.HTTPError, KeyError, ValueError):
             pass
@@ -368,7 +368,7 @@ async def fetch_uv(client: httpx.AsyncClient, lat: float, lon: float) -> dict[da
     params = request_params(lat, lon, OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=["uv_index"])
     del params["models"]
     payload = (await _get(client, BASE_URL, params))["hourly"]
-    return {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
+    return {datetime.fromisoformat(t).replace(tzinfo=UTC): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
 
 
 async def fetch_many(
@@ -441,6 +441,6 @@ async def newest_run(client: httpx.AsyncClient, model: str = "dwd_icon_d2", time
     resp.raise_for_status()
     meta = resp.json()
     return ModelRun(
-        started=datetime.fromtimestamp(int(meta["last_run_initialisation_time"]), timezone.utc),
-        available=datetime.fromtimestamp(int(meta["last_run_availability_time"]), timezone.utc),
+        started=datetime.fromtimestamp(int(meta["last_run_initialisation_time"]), UTC),
+        available=datetime.fromtimestamp(int(meta["last_run_availability_time"]), UTC),
     )

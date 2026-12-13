@@ -1,11 +1,11 @@
 """The one-time move to the lower-case file names (rowfrog.file_names, decision 0100)."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from rowfrog import file_names
 
-NOW = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 
 
 def make(path, text="x\n"):

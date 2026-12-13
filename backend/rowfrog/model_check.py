@@ -27,7 +27,7 @@ import math
 import re
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from statistics import mean
 
@@ -138,7 +138,7 @@ def rows_from_payload(payload, points: list[Point], model: str, issued: datetime
         ):
             if ws is None:
                 continue
-            valid = datetime.fromisoformat(t).replace(tzinfo=timezone.utc)
+            valid = datetime.fromisoformat(t).replace(tzinfo=UTC)
             lead = "" if issued is None else round((valid - issued).total_seconds() / 3600)
             rows.append({
                 "issued": "archive" if issued is None else issued.strftime("%Y-%m-%dT%H:%MZ"),
@@ -262,7 +262,7 @@ def parse_measurements(text: str, column: str) -> dict[datetime, float]:
         parts = [p.strip() for p in line.split(";")]
         try:
             v = float(parts[i_value])
-            t = datetime.strptime(parts[i_time], "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+            t = datetime.strptime(parts[i_time], "%Y%m%d%H%M").replace(tzinfo=UTC)
         except (ValueError, IndexError):
             continue
         if v > -998:
@@ -386,7 +386,7 @@ def score(rows: list[dict], obs: dict, apart: set[str] = frozenset()) -> dict[tu
         point_obs = obs.get(r["point"])
         if not point_obs:
             continue
-        valid = datetime.strptime(r["valid"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
+        valid = datetime.strptime(r["valid"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=UTC)
         ow, og, ot, oa = (point_obs.get(k, {}).get(valid) for k in ("wind", "gust", "temp", "water"))
         if ow is None and og is None and ot is None and oa is None:
             continue
@@ -613,7 +613,7 @@ def summary(points: list[Point], rows: list[dict], obs: dict, used: dict, now: d
     stations = {v["station"] for st in used.values() for k, v in st.items() if not str(v.get("name", "")).startswith("GKD")}
     return {
         "version": 1,
-        "time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "time": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model": model,
         "lead": "day 1",
         "points": len(points),

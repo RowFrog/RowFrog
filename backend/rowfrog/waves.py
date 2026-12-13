@@ -14,7 +14,7 @@ lake outline (outer ring plus island holes) for the wind's "from" direction.
 from __future__ import annotations
 
 import math
-from typing import Sequence
+from collections.abc import Sequence
 
 try:  # only the publishing job has numpy (satellite extra); without it the plain loop is used
     import numpy as np

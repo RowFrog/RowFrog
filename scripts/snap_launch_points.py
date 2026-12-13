@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from live_check import in_water, nearest_shore
+
 from rowfrog import locations, outlines
 
 ROOT = Path(__file__).resolve().parents[1]

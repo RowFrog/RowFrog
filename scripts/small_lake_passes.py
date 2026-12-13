@@ -25,10 +25,11 @@ import statistics
 import sys
 import time
 from collections import defaultdict
+from datetime import UTC, date, datetime
 from itertools import pairwise
-from datetime import date, datetime, timezone
 
 import httpx
+
 from rowfrog import outlines
 from rowfrog.sources import lake_temperature_satellite as sat
 
@@ -141,7 +142,7 @@ def read(
 
 
 def main(first: date, lake_ids: list[str]) -> int:
-    last = datetime.now(timezone.utc).date()
+    last = datetime.now(UTC).date()
     shores = {}
     for lake_id in lake_ids:
         rings = outlines.load(lake_id)
@@ -247,6 +248,6 @@ if __name__ == "__main__":
     start = (
         date.fromisoformat(args.pop(0))
         if args and args[0][:2] == "20"
-        else date(datetime.now(timezone.utc).year, 1, 1)
+        else date(datetime.now(UTC).year, 1, 1)
     )
     sys.exit(main(start, args or LAKES))

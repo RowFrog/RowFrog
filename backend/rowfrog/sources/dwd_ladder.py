@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import numpy as np
@@ -95,7 +95,7 @@ class Store(Protocol):
 
 def runs_to_try(model: Model, now: datetime) -> list[datetime]:
     """The model's possible runs from the newest one back to max_age, newest first."""
-    t = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    t = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     out = []
     for back in range(int(model.max_age / timedelta(hours=1)) + 1):
         run = t - timedelta(hours=back)

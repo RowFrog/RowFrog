@@ -22,8 +22,9 @@ The publish run reports the extra calls to the usage counter as their own job
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from datetime import datetime, timedelta
-from typing import Iterable, Protocol
+from typing import Protocol
 
 # The two values asked for besides the usual ones.
 HOURLY = ["rain", "snowfall"]

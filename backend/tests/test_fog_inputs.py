@@ -2,7 +2,7 @@
 
 import gzip
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -11,10 +11,10 @@ np = pytest.importorskip("numpy")
 from rowfrog.sources import dwd_ladder as dl  # noqa: E402
 from rowfrog.sources import fog_inputs as fi  # noqa: E402
 
-NOW = datetime(2026, 12, 12, 14, 20, tzinfo=timezone.utc)
-RUC_RUN = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
-RUC_OFF_HOUR = datetime(2026, 12, 12, 13, tzinfo=timezone.utc)
-D2_RUN = datetime(2026, 12, 12, 9, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 12, 14, 20, tzinfo=UTC)
+RUC_RUN = datetime(2026, 12, 12, 12, tzinfo=UTC)
+RUC_OFF_HOUR = datetime(2026, 12, 12, 13, tzinfo=UTC)
+D2_RUN = datetime(2026, 12, 12, 9, tzinfo=UTC)
 
 
 class Store:

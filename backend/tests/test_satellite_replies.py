@@ -6,7 +6,7 @@ written here."""
 import io
 import json
 import zipfile
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
@@ -192,7 +192,7 @@ def test_lswt_reads_the_two_newest_files_once(web, monkeypatch):
 
 
 def test_lswt_failure_leaves_landsat(web, monkeypatch, caplog):
-    landsat = temp.Reading(temp.LANDSAT, date(2026, 1, 15), 4.2, 300, time=datetime(2026, 1, 15, 10, tzinfo=timezone.utc), platform="landsat-9")
+    landsat = temp.Reading(temp.LANDSAT, date(2026, 1, 15), 4.2, 300, time=datetime(2026, 1, 15, 10, tzinfo=UTC), platform="landsat-9")
     monkeypatch.setattr(temp, "fetch_landsat", lambda *a, **k: {"lake": [landsat]})
     web({**TOKEN, temp.CATALOGUE: httpx.Response(500)})
     assert temp.fetch({"lake": LAKE}, TODAY) == {"lake": [landsat]}

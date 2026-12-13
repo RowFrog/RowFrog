@@ -1,6 +1,6 @@
 """The DWD store kept between publish runs (per model run, cut to our cells)."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -10,7 +10,7 @@ np = pytest.importorskip("numpy")
 from rowfrog.sources import dwd_store as ds  # noqa: E402
 from rowfrog.sources import icon_native  # noqa: E402
 
-T0 = datetime(2026, 12, 5, 9, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 5, 9, tzinfo=UTC)
 N = 40  # 40 x 40 lattice of cell centres stands in for the native grid
 LATS, LONS = np.meshgrid(47.0 + 0.02 * np.arange(N), 11.0 + 0.02 * np.arange(N), indexing="ij")
 
@@ -31,7 +31,7 @@ class FakeDWD:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         var = path.split("/p/")[1].split("/")[0]
-        run = datetime.strptime(path.split("/r/")[1][:13], "%Y-%m-%dT%H").replace(tzinfo=timezone.utc)
+        run = datetime.strptime(path.split("/r/")[1][:13], "%Y-%m-%dT%H").replace(tzinfo=UTC)
         step = int(path.split("/s/PT")[1][:3])
         if self.broken or run > self.newest:
             return httpx.Response(404)
