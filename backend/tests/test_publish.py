@@ -7,6 +7,8 @@ import types
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
+
 from rowfrog.sources import open_meteo, sentinel2
 
 _spec = importlib.util.spec_from_file_location(
@@ -176,13 +178,42 @@ NOON = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 
 
 def test_a_busy_open_meteo_is_asked_again(monkeypatch, capsys):
-    # 503 at the full hour, then an answer at 30 s: the run is known and nothing falls back.
-    fake = FakeOpenMeteo(monkeypatch, [503, 503, 200])
+    # 503 at the full hour, then an answer at 10 s: the run is known and nothing falls back.
+    fake = FakeOpenMeteo(monkeypatch, [503, 200])
     publish.check_model_run(publish.State(None), NOON)
-    assert fake.asked_at == [0, 10, 30]
+    assert fake.asked_at == [0, 10]
     assert publish.MODEL_RUN.started == datetime(2026, 12, 13, 9, tzinfo=timezone.utc)
     assert publish.RUN.model_run == "2026-12-13T09:00:00+00:00"
-    assert capsys.readouterr().out.count("asking again") == 2
+    assert capsys.readouterr().out.count("asking again") == 1
+
+
+def test_the_check_alone_never_takes_open_meteo_down():
+    # Each failed ask counts toward the outage rule's "down"; down would stop the run's weather calls.
+    assert len(publish.MODEL_RUN_ASKS_AT_S) < publish.outage.DOWN_AFTER_TIMEOUT
+
+
+def test_two_503s_leave_open_meteo_up_for_the_weather_calls(monkeypatch):
+    fake = FakeOpenMeteo(monkeypatch, [503, 503])
+    guard = publish.outage.Guard(checker=lambda: (True, "ok"))
+    request = httpx.Request("GET", "https://api.open-meteo.com/data/dwd_icon_d2/static/meta.json")
+    for _ in fake.answers:  # what the request hook tells the rule for each ask
+        guard.before("openmeteo", request)
+        guard.after("openmeteo", request, httpx.Response(503, request=request), None)
+    publish.check_model_run(publish.State(None), NOON)
+    assert fake.asked_at == [0, 10]
+    assert guard.sources["openmeteo"].down_since is None
+
+
+def test_a_request_the_outage_rule_held_back_is_not_asked_again(monkeypatch):
+    fake = FakeOpenMeteo(monkeypatch, [])
+
+    async def held_back(client, model="dwd_icon_d2", timeout=20):
+        fake.asked_at.append(fake.now)
+        raise publish.outage.SourceDown("openmeteo down; not sent (outage rule)")
+
+    monkeypatch.setattr(open_meteo, "newest_run", held_back)
+    publish.check_model_run(publish.State(None), NOON)
+    assert fake.asked_at == [0]
 
 
 def test_a_timeout_is_asked_again_at_once_and_the_check_ends_at_40_s(monkeypatch):
@@ -195,12 +226,12 @@ def test_a_timeout_is_asked_again_at_once_and_the_check_ends_at_40_s(monkeypatch
     assert publish.MODEL_RUN is None and publish.RUN.model_run == "unknown"
 
 
-def test_a_503_then_timeouts_never_go_past_40_s(monkeypatch):
-    fake = FakeOpenMeteo(monkeypatch, [503, "timeout", "timeout"])
+def test_a_503_then_a_timeout_never_goes_past_40_s(monkeypatch):
+    fake = FakeOpenMeteo(monkeypatch, [503, "timeout"])
     publish.check_model_run(publish.State(None), NOON)
-    assert fake.asked_at == [0, 10, 30]
-    assert fake.timeouts == [20, 20, 10]
-    assert fake.now == 40
+    assert fake.asked_at == [0, 10]
+    assert fake.timeouts == [20, 20]
+    assert fake.now == 30
 
 
 def test_a_missing_file_is_not_asked_again(monkeypatch):

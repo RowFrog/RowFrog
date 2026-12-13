@@ -110,7 +110,9 @@ MODEL_RUN_MAX_AGE = timedelta(hours=6)
 # 13 Dec 2026, all at :00, the :30 run always got through). After a 503 or a timeout the check asks
 # again, at these seconds from its start; an ask that ran past its time is followed at once, and
 # no ask waits beyond MODEL_RUN_CHECK_S, so the check never holds a run longer than that.
-MODEL_RUN_ASKS_AT_S = (0, 10, 30)
+# Fewer asks than the outage rule's DOWN_AFTER_TIMEOUT: failed asks count toward Open-Meteo being
+# down, and the check alone must never take it down for the run's weather calls.
+MODEL_RUN_ASKS_AT_S = (0, 10)
 MODEL_RUN_CHECK_S = 40
 WEATHER_HOURS = {"used": 3, "other": 6, "other with usage": 12}
 # Finding 10 of the code review (2026-11-04): anyone can request forecasts,
@@ -300,7 +302,10 @@ def seconds_now() -> float:
 
 
 def busy(error: httpx.HTTPError) -> bool:
-    """A failure worth asking again: no answer in time, no connection, or a server error (5xx)."""
+    """A failure worth asking again: no answer in time, no connection, or a server error (5xx);
+    not a request the outage rule held back because Open-Meteo or the network is down."""
+    if outage.is_down(error):
+        return False
     if isinstance(error, httpx.HTTPStatusError):
         return error.response.status_code >= 500
     return isinstance(error, httpx.TransportError)
