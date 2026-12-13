@@ -20,7 +20,7 @@ import httpx
 # Starlette's exception, not FastAPI's: FastAPI answers both the same way, and the
 # publish script's helper processes then never import FastAPI (see `app` below).
 
-from . import ice, lake_level, lake_view, locations, outage, outlines, river, timing, water_estimate, warning_links, water_stations, weather_models
+from . import ice, lake_level, lake_view, locations, outage, outlines, plain_json, river, timing, water_estimate, warning_links, water_stations, weather_models
 from .errors import Unavailable
 from .forecast import LOCAL, RowingHour, _thunderstorm, rowing_forecast
 from .prepared import Prepared
@@ -1301,21 +1301,9 @@ async def club_inputs(club: locations.Club) -> tuple[ClubInputs, datetime]:
 
 
 def _plain_json(x):
-    """jsonable_encoder(x), but quick for what a forecast is made of: dicts with text keys, lists,
-    text, numbers, true/false and null are copied as they are; anything else (an enum, a date, a
-    tuple's items, a dict with other keys) still goes through jsonable_encoder, so the result is
-    the same. jsonable_encoder alone was about 10 % of an all-clubs run (profile, 29 Nov 2026)."""
-    t = type(x)
-    if t is str or t is int or t is float or t is bool or x is None:
-        return x
-    if t is dict:
-        if all(type(k) is str for k in x):
-            return {k: _plain_json(v) for k, v in x.items()}
-    elif t is list or t is tuple:
-        return [_plain_json(v) for v in x]
-    from fastapi.encoders import jsonable_encoder
-
-    return jsonable_encoder(x)
+    """The forecast as plain JSON types (plain_json.plain). FastAPI's jsonable_encoder gave the
+    same and was about 10 % of an all-clubs run (profile, 29 Nov 2026)."""
+    return plain_json.plain(x)
 
 
 def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str | None, float, float]]:

@@ -630,7 +630,7 @@ def test_lake_views_built_on_several_cores_match_the_api(tmp_path, monkeypatch):
                                      50.0, 10.0, 300.0 if h == 3 else 20_000.0, 0.0, 0.0, True) for h in range(12)]
             for p in range(len(grid.samples))
         ]
-        expected[lake_id] = json.loads(json.dumps(publish.jsonable_encoder(asyncio.run(api.lake_view_forecast(lake_id)))))
+        expected[lake_id] = json.loads(json.dumps(publish.plain(asyncio.run(api.lake_view_forecast(lake_id)))))
 
     class BrokenPool:  # a worker that dies after the first view (out of memory, say)
         def __init__(self, *args, **kwargs):
