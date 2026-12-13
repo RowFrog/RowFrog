@@ -177,12 +177,12 @@ def _serve(handler):
 
 
 def _reset():
-    api._cache.clear()
-    api._warnings_cache.clear()
-    api._lake_areas = None
-    api._swiss_alerts = None
-    api._lake_warnings = None
-    api._english = None
+    api.run.forecasts.clear()
+    api.run.warnings.clear()
+    api.run.lake_areas = None
+    api.run.swiss_alerts = None
+    api.run.lake_warnings = None
+    api.run.english = None
     api.prepared.local_warnings.clear()
 
 
@@ -536,18 +536,18 @@ def test_the_lake_areas_note_says_unchanged_changed_or_failed(monkeypatch):
 
     monkeypatch.setattr(dwd_warnings, "fetch_lake_areas", fetch)
     club = _club_at(*areas[0].rings[0][0])
-    api.lake_areas_note = None
+    api.run.lake_areas_note = None
     api.kept_lake_areas(areas, 3600)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note is None  # the kept copy served, nothing was asked
+    assert api.run.lake_areas_note is None  # the kept copy served, nothing was asked
     api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 1)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note == f"re-fetched, {len(areas)} unchanged"
+    assert api.run.lake_areas_note == f"re-fetched, {len(areas)} unchanged"
     api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 1)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note == f"re-fetched, changed ({len(areas) - 1} areas, were {len(areas)})"
+    assert api.run.lake_areas_note == f"re-fetched, changed ({len(areas) - 1} areas, were {len(areas)})"
     api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 7200)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note.startswith("DWD failed, kept copy 26 h old used (ConnectError(")
-    api.lake_areas_note = None
+    assert api.run.lake_areas_note.startswith("DWD failed, kept copy 26 h old used (ConnectError(")
+    api.run.lake_areas_note = None
     _reset()
