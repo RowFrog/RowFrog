@@ -28,7 +28,7 @@ def main() -> int:
         # tr("Clear", key: "Clear route"): the German comes from the key.
         keys |= {unescape(k) for k in re.findall(r"\btr\(\s*" + STRING + r",\s*key:\s*" + STRING, source) for k in [k[1]]}
     # Credits the backend sends, shown through tr().
-    api = Path("backend/rowfrog/api.py").read_text()
+    api = Path("backend/rowfrog/club_forecast.py").read_text()
     credits = re.search(r"ATTRIBUTION = \[(.*?)\]", api, re.S).group(1)
     keys |= set(re.findall(r'"([^"]+)"', credits))
     warning_credits = re.search(r"^WARNING_CREDIT = \{(.*?)\}", api, re.S | re.M).group(1)
