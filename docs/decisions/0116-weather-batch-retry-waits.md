@@ -1,4 +1,4 @@
-# 0115. Weather batches: a short wait after a busy answer, none while Open-Meteo is down
+# 0116. Weather batches: a short wait after a busy answer, none while Open-Meteo is down
 
 - Date: 2026-12-13
 - Status: accepted (owner, 13 Dec 2026, project thread "Restore run time text in club top tile")
