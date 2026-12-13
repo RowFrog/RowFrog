@@ -337,7 +337,7 @@ svg.filled { width: 22px; height: 22px; }
 
 /* Next 48 hours (HourlyCard). */
 .hourly { font-variant-numeric: tabular-nums; }
-.hrow { display: grid; grid-template-columns: 46px 16px 26px repeat(6, minmax(0, 1fr)); gap: 6px; align-items: center; width: 100%; padding: 6.5px 0; font-size: 15px; }
+.hrow { display: grid; grid-template-columns: 46px 16px 26px var(--hnums, repeat(6, minmax(0, 1fr))); gap: 6px; align-items: center; width: 100%; padding: 6.5px 0; font-size: 15px; }
 /* One line, as the app's lineLimit(1): fitHourTimes (app.js) makes a 12-hour time smaller to fit instead. */
 .hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .hrow.night { opacity: .6; }
@@ -1250,7 +1250,9 @@ body.has-picture[data-tiles="frosted"] #arrange.pill, body.has-picture[data-tile
 .arrange .apply-card .segmented { margin: 0; }
 .arrange #arrange-reset, .arrange #arrange-follow { display: block; margin: 0 auto; }
 .arrange #arrange-reset { color: var(--red); }
-.hourly.ampm .hrow { grid-template-columns: 64px 16px 26px repeat(6, minmax(0, 1fr)); }
+.hourly.ampm .hrow { grid-template-columns: 64px 16px 26px var(--hnums, repeat(6, minmax(0, 1fr))); }
+/* fitHourColumns reads each value's own width for a moment: the columns share the row by what they hold (--hnums). */
+.hourly.measuring .hrow > .num { justify-self: start; width: max-content; overflow: visible; font-size: 15px; }
 /* Settings: unit and format menus shrink to fit beside their name on a phone. */
 .row-setting > span:first-child { flex: 0 1 auto; min-width: 0; }
 .row-setting select { flex: 0 1 auto; min-width: 0; max-width: 60%; text-overflow: ellipsis; }
