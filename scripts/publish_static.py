@@ -68,11 +68,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
-from fastapi.encoders import jsonable_encoder
 
 from rowfrog import api, call_log, file_names, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
 from rowfrog.api import LOCAL
 from rowfrog.errors import Unavailable
+from rowfrog.plain_json import plain
 from rowfrog.sources import dwd_radar, dwd_warnings, fog_blend, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
 
 try:  # the usage counter (PR #15) may not be part of this checkout yet
@@ -2392,7 +2392,7 @@ def built(forecast) -> tuple[dict | None, str | None]:
     client) and gives its JSON as the API would send it, or what went wrong.
     One broken club or lake must not stop the others."""
     try:
-        return jsonable_encoder(asyncio.run(forecast)), None
+        return plain(asyncio.run(forecast)), None
     except Unavailable as e:
         return None, f"HTTP {e.status_code} {str(e.detail)[:120]}"
     except Exception as e:
@@ -2584,11 +2584,11 @@ def publish(args, now: datetime, state: "State") -> int:
     print(f"Used: {len(used_clubs)} clubs, {len(used_lakes)} lakes{'' if with_usage else ' (no usage counter)'}")
 
     with timing.step("lists and model run"):
-        write(args.out / "lakes" / "index", jsonable_encoder(api.list_lakes()))
-        countries = jsonable_encoder(api.list_countries())
+        write(args.out / "lakes" / "index", plain(api.list_lakes()))
+        countries = plain(api.list_countries())
         write(args.out / "countries" / "index", countries)
         for country in countries:
-            write(args.out / "countries" / country["code"] / "lakes", jsonable_encoder(api.country_lakes(country["code"])))
+            write(args.out / "countries" / country["code"] / "lakes", plain(api.country_lakes(country["code"])))
 
         check_model_run(state, now)
         write(args.out / "status" / "model-runs", {"model": "dwd_icon_d2", "runs": state.model_runs})
