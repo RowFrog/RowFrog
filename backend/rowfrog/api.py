@@ -22,8 +22,9 @@ import httpx
 
 from . import ice, lake_level, lake_view, locations, outage, outlines, plain_json, river, timing, water_estimate, warning_links, water_stations, weather_models
 from .errors import Unavailable
+# Transition code: the names below are re-exported only so callers and tests that still say api.<name>
+# keep working. Remove once they import from club_forecast / run_state directly (next refactor PR).
 from .run_state import WATER_NETWORK_NAMES, RunState, WaterCounts  # noqa: F401
-# Re-exported: callers and tests use api.<name> for these (club_forecast.py).
 from .club_forecast import ClubForecasts
 from .club_forecast import (  # noqa: F401
     _from_now,
@@ -147,6 +148,7 @@ run = RunState()
 
 
 def reset_water_counts() -> None:
+    """Transition code: remove with the re-exports above (callers use run.reset_water_counts())."""
     run.reset_water_counts()
 
 
