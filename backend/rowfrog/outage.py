@@ -25,6 +25,9 @@ outage doc (27-29 Nov 2026):
    its first failure takes it down at once.
 6. A dropped connection (not a timeout) of a GET is tried once more after RETRY_AFTER s.
 7. One "outage:" line at the end of the run.
+8. A request sent with the extension BUSY_IS_NOT_DOWN (only the forecast run's model run check,
+   13 Dec 2026) does not count a 5xx answer toward "down": Open-Meteo's meta.json answers 503
+   when busy at the full hour, and the weather calls right after still count as before.
 
 Only active in jobs that call start() (the forecast run). Never makes a request of its
 own except the network check, which runs only after a failed connect.
@@ -48,6 +51,8 @@ DOWN_AFTER_CONNECT = 3  # was 2
 DOWN_AFTER_TIMEOUT = 3
 TEST_AFTER = (30.0, 60.0, 120.0)
 RETRY_AFTER = 0.5
+# Request extension (httpx extensions={BUSY_IS_NOT_DOWN: True}): a 5xx answer to it is not counted (point 8).
+BUSY_IS_NOT_DOWN = "rowfrog_busy_is_not_down"
 HINT_MAX_AGE = 6 * 60
 NETWORK_CHECK_SECONDS = 3.0
 # Large hosts for the network check, by address (no DNS needed): Cloudflare and Quad9.
@@ -168,10 +173,16 @@ class Guard:
         kind = kind_of(response, error)
         if kind == "skipped":
             return
+        if kind == "timeout" and response is not None and request.extensions.get(BUSY_IS_NOT_DOWN):
+            kind = "busy"  # a 5xx answer to a request that asked for it: neither counted nor a reset
         check = False
         with self.lock:
             s = self._source(source)
             was_test, s.testing = s.testing, False
+            if kind == "busy":
+                if s.down_since is not None:
+                    s.next_test = time.monotonic() + _test_delay(s.tests)
+                return
             if kind in ("ok", "other") or (kind == "dropped" and not was_test):
                 if kind == "ok" and s.down_since is not None:
                     s.go_up()

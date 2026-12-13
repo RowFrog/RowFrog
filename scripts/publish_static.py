@@ -106,6 +106,15 @@ MODEL_RUNS_KEPT = 112
 # about 1.5 hours after it starts): the runs fall back to the clock, as when Open-Meteo can't be asked.
 # Open-Meteo's meta.json for dwd_icon_d2 stayed at the 30 Nov 15 UTC run, and no weather loaded until 2 Dec.
 MODEL_RUN_MAX_AGE = timedelta(hours=6)
+# Open-Meteo answers meta.json with 503 now and then at the full hour (14 of 704 runs, 29 Nov to
+# 13 Dec 2026, all at :00, the :30 run always got through). After a 503 or a timeout the check asks
+# again, at these seconds from its start; an ask that ran past its time is followed at once, and
+# no ask waits beyond MODEL_RUN_CHECK_S, so the check never holds a run longer than that.
+# A 503 to these asks does not count toward the outage rule's "down" for Open-Meteo (outage.py,
+# point 8); a timeout does, so the check stops one short of DOWN_AFTER_TIMEOUT counted failures:
+# the check alone never takes Open-Meteo down for the run's weather calls.
+MODEL_RUN_ASKS_AT_S = (0, 10, 30)
+MODEL_RUN_CHECK_S = 40
 WEATHER_HOURS = {"used": 3, "other": 6, "other with usage": 12}
 # Finding 10 of the code review (2026-11-04): anyone can request forecasts,
 # so someone could mark hundreds of different clubs as used, which moves them
@@ -288,6 +297,26 @@ def last_ready(now: datetime, every_hours: int, offset: timedelta = timedelta())
     return run + delay + offset
 
 
+def seconds_now() -> float:
+    """The clock the model run check keeps its times by (a function so the tests can step it)."""
+    return time.monotonic()
+
+
+def busy(error: httpx.HTTPError) -> bool:
+    """A failure worth asking again: a server error (5xx) or no answer in time. Not a failed
+    connect (the outage rule checks the network then) and not a request the rule held back."""
+    if outage.is_down(error):
+        return False
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TimeoutException) and not isinstance(error, httpx.ConnectTimeout)
+
+
+def counts_for_outage(error: httpx.HTTPError) -> bool:
+    """Whether the outage rule counts this failed ask toward "down" (a 5xx of the check does not, outage.py point 8)."""
+    return not isinstance(error, httpx.HTTPStatusError)
+
+
 def last_seen_run(state: "State", now: datetime) -> open_meteo.ModelRun | None:
     """The newest run noted in an earlier publish, while not older than MODEL_RUN_MAX_AGE.
     One failed ask of Open-Meteo's meta.json then keeps the club page's "Model run" line
@@ -306,8 +335,23 @@ def check_model_run(state: "State", now: datetime) -> None:
     global MODEL_RUN
 
     async def ask() -> open_meteo.ModelRun:
+        start, counted = seconds_now(), 0
         async with httpx.AsyncClient() as client:
-            return await open_meteo.newest_run(client)
+            for n, at in enumerate(MODEL_RUN_ASKS_AT_S):
+                await asyncio.sleep(max(at - (seconds_now() - start), 0))
+                left = MODEL_RUN_CHECK_S - (seconds_now() - start)
+                try:
+                    return await open_meteo.newest_run(client, timeout=min(open_meteo.META_TIMEOUT_S, left),
+                                                       busy_is_not_down=True)
+                except httpx.HTTPError as e:
+                    asks_left = MODEL_RUN_ASKS_AT_S[n + 1:]
+                    counted += counts_for_outage(e)
+                    # Never the failure that would take Open-Meteo down for the run's weather calls.
+                    if (not asks_left or not busy(e) or seconds_now() - start >= MODEL_RUN_CHECK_S
+                            or counted >= outage.DOWN_AFTER_TIMEOUT - 1):
+                        raise
+                    what = f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else e.__class__.__name__
+                    print(f"  newest model run: {what} after {seconds_now() - start:.0f} s, asking again at {asks_left[0]} s")
 
     try:
         MODEL_RUN = asyncio.run(ask())
