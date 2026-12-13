@@ -283,6 +283,11 @@ _failed_in_row = 0
 _down_until = 0.0
 
 
+def resting() -> bool:
+    """True while Open-Meteo counts as down here (DOWN_AFTER failures in a row): calls fail at once."""
+    return time.monotonic() < _down_until
+
+
 def _tape_file(url: str, params: dict[str, str]) -> Path | None:
     """Where an answer is kept on the tape, or None without one.
 
@@ -311,7 +316,7 @@ async def _get(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> d
 
 async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> dict:
     global calls_counted, _failed_in_row, _down_until
-    if time.monotonic() < _down_until:
+    if resting():
         raise httpx.ConnectError("Open-Meteo did not answer the last calls; not asked again yet")
     weight = params_weight(params)
     # Live checks on GitHub saw about one connect timeout in six calls, so

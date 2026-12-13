@@ -135,3 +135,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 112 | 2026-12-12 | [A coding guideline after Clean Code](0112-coding-guideline.md) |
 | 113 | 2026-12-13 | [Putting the coding guideline into practice](0113-guideline-in-practice.md) |
 | 114 | 2026-12-13 | [Model run check: keep the run, ask again, and a busy Open-Meteo is not down](0114-model-run-check-busy-is-not-down.md) |
+| 115 | 2026-12-13 | [Weather batches: a short wait after a busy answer, none while Open-Meteo is down](0115-weather-batch-retry-waits.md) |
