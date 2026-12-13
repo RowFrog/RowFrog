@@ -19,9 +19,9 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 # Starlette's exception, not FastAPI's: FastAPI answers both the same way, and the
 # publish script's helper processes then never import FastAPI (see `app` below).
-from starlette.exceptions import HTTPException
 
 from . import ice, lake_level, lake_view, locations, outage, outlines, river, timing, water_estimate, warning_links, water_stations, weather_models
+from .errors import Unavailable
 from .forecast import LOCAL, RowingHour, _thunderstorm, rowing_forecast
 from .prepared import Prepared
 from .score import HAIL_CODES, Light
@@ -129,12 +129,20 @@ def _get(path: str):
     return keep
 
 
+def _unavailable_answer(request, error: Unavailable):
+    """The same answer the framework gave for its own HTTPException: the status and {"detail": why}."""
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse({"detail": error.detail}, status_code=error.status_code)
+
+
 def __getattr__(name: str):
     if name != "app":
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from fastapi import FastAPI
 
     app = FastAPI(title="RowFrog")
+    app.add_exception_handler(Unavailable, _unavailable_answer)
     for path, endpoint in _ROUTES:
         app.get(path)(endpoint)
     globals()["app"] = app
@@ -309,7 +317,7 @@ def country_lakes(code: str) -> list[dict]:
     A lake on a border (Lake Constance) is listed in each country with its own clubs.
     """
     if code not in _locations.countries():
-        raise HTTPException(status_code=404, detail="unknown country")
+        raise Unavailable(status_code=404, detail="unknown country")
     return [_lake_json(lake, code) for lake in _locations.lakes.values() if _locations.clubs_on(lake.id, code)]
 
 
@@ -1024,14 +1032,14 @@ async def club_forecast_with_model(club_id: str, model_id: str) -> dict:
     club = _locations.clubs.get(club_id)
     picked = None if club is None else weather_models.choice(club.launch_point.lat, club.launch_point.lon, model_id)
     if club is None or picked is None or not offers_choices(club):
-        raise HTTPException(status_code=404, detail="no such model for this club")
+        raise Unavailable(status_code=404, detail="no such model for this club")
     return await _club_forecast(club_id, picked)
 
 
 async def _club_forecast(club_id: str, picked: weather_models.Choice | None) -> dict:
     club = _locations.clubs.get(club_id)
     if club is None:
-        raise HTTPException(status_code=404, detail="unknown club")
+        raise Unavailable(status_code=404, detail="unknown club")
     now = _now()
     inputs = await _club_inputs(club, picked, now)
     return build_club_forecast(club, _locations.lakes[club.lake_id], inputs, picked, now)
@@ -1082,7 +1090,7 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                     weather = await open_meteo.fetch(client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS)
                 except httpx.HTTPError as e:
                     logging.getLogger(__name__).warning("Open-Meteo unavailable for %s: %r", club_id, e)
-                    raise HTTPException(status_code=503, detail="weather service unavailable, try again shortly")
+                    raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
             water, water_history = None, []
             if station:
                 water, water_history = await _water(client, station, now)
@@ -1108,7 +1116,7 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
                             client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS, models=picked.id
                         )
                     except httpx.HTTPError:
-                        raise HTTPException(status_code=503, detail="weather service unavailable, try again shortly")
+                        raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
                 weather = _filled(other, weather)
                 _cache[key] = (time.monotonic(), weather)
         warnings_block, warnings = await _warnings(client, club, now)
@@ -1207,7 +1215,7 @@ def build_club_forecast(
     ice_by_day = {} if ice_estimate is None else {d.day: Light(ice.STATUS_LIGHT[d.status]) for d in ice_estimate.days}
     weather = _from_now(weather, now, FORECAST_HOURS + NIGHT_TAIL_HOURS)
     if not weather:
-        raise HTTPException(status_code=503, detail="forecast too old, try again shortly")
+        raise Unavailable(status_code=503, detail="forecast too old, try again shortly")
     rings = outlines.load(club.lake_id)
     river_now = None
     if gauge and readings:
@@ -1322,7 +1330,7 @@ def club_forecasts_json(task: list[tuple]) -> list[tuple[str, dict | None, str |
         try:
             body = build_club_forecast(club, _locations.lakes[club.lake_id], inputs, None, now)
             row = (club_id, _plain_json(body), None)
-        except HTTPException as e:
+        except Unavailable as e:
             row = (club_id, None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
         except Exception as e:  # one broken club must not stop the others
             row = (club_id, None, f"{type(e).__name__}: {e}")
@@ -1346,7 +1354,7 @@ async def lake_view_inputs(lake_id: str) -> tuple:
     lake = _locations.lakes.get(lake_id)
     rings = outlines.load(lake_id) if lake else None
     if lake is None or rings is None:
-        raise HTTPException(status_code=404, detail="no outline for this lake")
+        raise Unavailable(status_code=404, detail="no outline for this lake")
     grid = lake_grid(lake_id, rings)
     clubs = _locations.clubs_on(lake_id)
     now = _now()
@@ -1367,7 +1375,7 @@ async def lake_view_inputs(lake_id: str) -> tuple:
             except httpx.HTTPError as e:
                 body = e.response.text[:300] if isinstance(e, httpx.HTTPStatusError) else ""
                 logging.getLogger(__name__).warning("Open-Meteo failed for lake view %s: %r %s", lake_id, e, body)
-                raise HTTPException(status_code=503, detail="weather service unavailable, try again shortly")
+                raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly")
             water = None
             if station := water_stations.for_lake(lake, clubs):
                 water = (await _water(client, station, now))[0]

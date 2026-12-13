@@ -1427,9 +1427,8 @@ def test_the_helper_history_is_kept_in_the_state(tmp_path, monkeypatch):
 def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
     # Pi speed-up, 9 Dec 2026 (decision 0104): LAKE_INPUTS_AT_ONCE lakes' view inputs load side by
     # side; the result keeps the order asked, a failing lake is left out, and 1 is one after another.
-    from fastapi import HTTPException
-
     from rowfrog import api
+    from rowfrog.errors import Unavailable
 
     running = {"now": 0, "most": 0}
 
@@ -1439,7 +1438,7 @@ def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
         try:
             await asyncio.sleep(0.01 if lake_id != "b" else 0.03)  # "b" answers last
             if lake_id == "bad":
-                raise HTTPException(status_code=404, detail="no outline for this lake")
+                raise Unavailable(status_code=404, detail="no outline for this lake")
             if lake_id == "boom":
                 raise RuntimeError("SSL record layer failure")
             return (lake_id, "inputs")
