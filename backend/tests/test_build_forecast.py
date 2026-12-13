@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from rowfrog import api
 from rowfrog.sources import open_meteo
+from rowfrog.sun import sun_days
 
 NOW = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
 
@@ -81,7 +82,7 @@ def test_the_table_finishes_the_night_it_ends_in():
     times = [datetime.fromisoformat(h["time"]) for h in body["hours"]]
     assert len(times) > 48
     sunrise = next(
-        d.sunrise for d in api.sun_days(now, now + timedelta(days=3), club.launch_point.lat, club.launch_point.lon)
+        d.sunrise for d in sun_days(now, now + timedelta(days=3), club.launch_point.lat, club.launch_point.lon)
         if d.sunrise > times[47]
     )
     # The last hour ends before sunrise, and the next one would hold it.

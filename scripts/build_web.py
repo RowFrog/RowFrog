@@ -43,7 +43,7 @@ def web_keys() -> set[str]:
         # A choice inside t(), e.g. t(mm < 2.5 ? "Light rain" : "Rain"): every text in it.
         for choice in re.findall(r"\bt\(([^()`\"]*\?[^()`]*)\)", source):
             keys |= {unescape(k) for k in re.findall(STRING, choice)}
-    api = Path("backend/rowfrog/api.py").read_text(encoding="utf-8")
+    api = Path("backend/rowfrog/club_forecast.py").read_text(encoding="utf-8")
     credits = re.search(r"ATTRIBUTION = \[(.*?)\]", api, re.S).group(1)
     keys |= set(re.findall(r'"([^"]+)"', credits))
     # The satellite credits (ice map, water estimate), shown part by part through credit() (i18n.js).
