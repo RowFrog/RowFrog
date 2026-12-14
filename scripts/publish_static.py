@@ -704,82 +704,14 @@ def sleet_line() -> str:
 def club_weather(state: State, clubs: list[locations.Club], used: set[str], with_usage: bool, now: datetime) -> None:
     """Loads the forecasts that are due and hands every club's last forecast to the API."""
     other = WEATHER_HOURS["other with usage" if with_usage else "other"]
-    # The DWD ladder (RW_DWD_LADDER=on, decision 0096): every club whose launch point has all its hours
-    # from DWD takes them, in every run (no Open-Meteo call); the others go to Open-Meteo as before.
-    from_ladder = {}
-    if this_run.ladder is not None:
-        for c in clubs:
-            hours = this_run.ladder.full((c.launch_point.lat, c.launch_point.lon), FETCH_HOURS)
-            if hours is not None:
-                from_ladder[c.id] = hours
-        if from_ladder:
-            ids = list(from_ladder)
-            spots = [next((c.launch_point.lat, c.launch_point.lon) for c in clubs if c.id == i) for i in ids]
-            with call_log.part(True):
-                foggy = _fog(spots, [from_ladder[i] for i in ids])
-            from_ladder = dict(zip(ids, foggy, strict=True))
-        for c in clubs:
-            if c.id in from_ladder:
-                state.clubs[c.id] = (now, from_ladder[c.id])
-                if this_run.ladder.run is not None:
-                    state.club_runs[c.id] = {"started": this_run.ladder.run.isoformat(), "available": now.isoformat(), "model": "ICON-D2-RUC"}
-        print(f"  club weather from the DWD ladder: {len(from_ladder)} of {len(clubs)} clubs, the rest from Open-Meteo")
+    from_ladder = _ladder_weather(state, clubs, now) if this_run.ladder is not None else {}
     stale = [
         c for c in clubs
         if c.id not in from_ladder and due(state.clubs.get(c.id, (None,))[0], now, WEATHER_HOURS["used"] if c.id in used else other)
     ]
     points = 0
     if stale:
-        # Clubs in the cold band also get rain and snowfall, for Schneeregen (sleet.py); the others cost nothing extra.
-        def cold_(c: locations.Club) -> bool:
-            return sleet.in_cold_band(state.clubs.get(c.id, (None, None))[1], now)
-
-        # Clubs that share a launch point share one forecast: each point is asked once, and a club
-        # that is not due yet comes along with a due one at its point (same cold band), for free.
-        def spot(c: locations.Club) -> tuple[float, float, bool]:
-            return (c.launch_point.lat, c.launch_point.lon, cold_(c))
-
-        at: dict[tuple[float, float, bool], list[locations.Club]] = {}
-        for c in clubs:
-            at.setdefault(spot(c), []).append(c)
-        due_spots = list(dict.fromkeys(spot(c) for c in stale))
-        riders = {c.id for s in due_spots for c in at[s]} - {c.id for c in stale}
-        # Used and other points in batches of their own, so the call log can tell their costs apart
-        # (decision 0069); a point counts as used when any club there is used.
-        groups = []
-        for cold in (True, False):
-            for in_use in (True, False):
-                group = [s for s in due_spots if s[2] == cold and any(c.id in used for c in at[s]) == in_use]
-                groups.append((group, open_meteo.HOURLY + sleet.HOURLY if cold else open_meteo.HOURLY, in_use))
-        forecasts: dict[tuple[float, float, bool], list | None] = {}
-        problems: list[str] = []
-        for group, hourly, in_use in groups:
-            if group:
-                with call_log.part(in_use):
-                    loaded, trouble = asyncio.run(_batched([(s[0], s[1]) for s in group], hourly))
-                forecasts.update(zip(group, loaded, strict=True))
-                problems += trouble
-        points = len(due_spots)
-        count_sleet([at[s][0] for s in due_spots if s[2]], FETCH_HOURS)
-        this_run.counts.sleet_clubs.update(c.id for s in due_spots if s[2] for c in at[s])
-        for line in problems:
-            print("  weather", line)
-        if riders:
-            print(f"  club weather: {len(riders)} not yet due came along with a club at the same launch point")
-        stale = [c for s in due_spots for c in at[s]]
-        # Each club's share of its launch point's cost (decision 0076): clubs at one point share it.
-        point_share = {c.id: 1 / len(at[s]) for s in due_spots for c in at[s]}
-        for club in stale:
-            weather = forecasts.get(spot(club))
-            if weather is not None:
-                state.clubs[club.id] = (now, weather)
-                place_log.note("club", club.id, club.id in used, point_share[club.id])
-                # Which model run this is, for the app's "Forecast from" line (unknown when Open-Meteo was not asked).
-                if this_run.model_run and this_run.model_run.available <= now:
-                    state.club_runs[club.id] = {"started": this_run.model_run.started.isoformat(),
-                                                "available": this_run.model_run.available.isoformat()}
-                else:
-                    state.club_runs.pop(club.id, None)
+        stale, points = _load_due_points(state, clubs, stale, used, now)
     fresh = {c.id for c in stale if state.clubs.get(c.id, (None,))[0] == now} | set(from_ladder)
     stale = stale + [c for c in clubs if c.id in from_ladder]
     ids = [c.id for c in clubs]
@@ -789,6 +721,102 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
     for club in clubs:
         if club.id in state.clubs:
             api.prepared.weather[club.id] = state.clubs[club.id][1]
+
+
+def _ladder_weather(state: State, clubs: list[locations.Club], now: datetime) -> dict[str, list]:
+    """The DWD ladder (RW_DWD_LADDER=on, decision 0096): every club whose launch point has all its hours
+    from DWD takes them, in every run (no Open-Meteo call); the others go to Open-Meteo as before.
+    Stores them in `state` and returns them by club id."""
+    from_ladder = {}
+    for c in clubs:
+        hours = this_run.ladder.full((c.launch_point.lat, c.launch_point.lon), FETCH_HOURS)
+        if hours is not None:
+            from_ladder[c.id] = hours
+    if from_ladder:
+        ids = list(from_ladder)
+        spots = [next((c.launch_point.lat, c.launch_point.lon) for c in clubs if c.id == i) for i in ids]
+        with call_log.part(True):
+            foggy = _fog(spots, [from_ladder[i] for i in ids])
+        from_ladder = dict(zip(ids, foggy, strict=True))
+    for c in clubs:
+        if c.id in from_ladder:
+            state.clubs[c.id] = (now, from_ladder[c.id])
+            if this_run.ladder.run is not None:
+                state.club_runs[c.id] = {"started": this_run.ladder.run.isoformat(), "available": now.isoformat(), "model": "ICON-D2-RUC"}
+    print(f"  club weather from the DWD ladder: {len(from_ladder)} of {len(clubs)} clubs, the rest from Open-Meteo")
+    return from_ladder
+
+
+Spot = tuple[float, float, bool]
+
+
+def _club_spot(state: State, c: locations.Club, now: datetime) -> Spot:
+    """A club's launch point and whether it is in the cold band. Clubs in the cold band also get
+    rain and snowfall, for Schneeregen (sleet.py); the others cost nothing extra."""
+    return (c.launch_point.lat, c.launch_point.lon, sleet.in_cold_band(state.clubs.get(c.id, (None, None))[1], now))
+
+
+def _load_due_points(state: State, clubs: list[locations.Club], stale: list[locations.Club], used: set[str],
+                     now: datetime) -> tuple[list[locations.Club], int]:
+    """Asks Open-Meteo for the launch points of the `stale` clubs and stores what came back.
+
+    Clubs that share a launch point share one forecast: each point is asked once, and a club
+    that is not due yet comes along with a due one at its point (same cold band), for free.
+    Returns every club that was asked for (riders included) and the number of points asked.
+    """
+    at: dict[Spot, list[locations.Club]] = {}
+    for c in clubs:
+        at.setdefault(_club_spot(state, c, now), []).append(c)
+    due_spots = list(dict.fromkeys(_club_spot(state, c, now) for c in stale))
+    riders = {c.id for s in due_spots for c in at[s]} - {c.id for c in stale}
+    forecasts, problems = _load_points(due_spots, at, used)
+    count_sleet([at[s][0] for s in due_spots if s[2]], FETCH_HOURS)
+    this_run.counts.sleet_clubs.update(c.id for s in due_spots if s[2] for c in at[s])
+    for line in problems:
+        print("  weather", line)
+    if riders:
+        print(f"  club weather: {len(riders)} not yet due came along with a club at the same launch point")
+    asked = [c for s in due_spots for c in at[s]]
+    # Each club's share of its launch point's cost (decision 0076): clubs at one point share it.
+    point_share = {c.id: 1 / len(at[s]) for s in due_spots for c in at[s]}
+    for club in asked:
+        weather = forecasts.get(_club_spot(state, club, now))
+        if weather is not None:
+            state.clubs[club.id] = (now, weather)
+            place_log.note("club", club.id, club.id in used, point_share[club.id])
+            _note_model_run(state, club.id, now)
+    return asked, len(due_spots)
+
+
+def _load_points(due_spots: list[Spot], at: dict[Spot, list[locations.Club]],
+                 used: set[str]) -> tuple[dict[Spot, list | None], list[str]]:
+    """Loads the forecasts of `due_spots` from Open-Meteo, with the problems it reported.
+
+    Used and other points go in batches of their own, so the call log can tell their costs apart
+    (decision 0069); a point counts as used when any club there is used.
+    """
+    forecasts: dict[Spot, list | None] = {}
+    problems: list[str] = []
+    for cold in (True, False):
+        for in_use in (True, False):
+            group = [s for s in due_spots if s[2] == cold and any(c.id in used for c in at[s]) == in_use]
+            if group:
+                hourly = open_meteo.HOURLY + sleet.HOURLY if cold else open_meteo.HOURLY
+                with call_log.part(in_use):
+                    loaded, trouble = asyncio.run(_batched([(s[0], s[1]) for s in group], hourly))
+                forecasts.update(zip(group, loaded, strict=True))
+                problems += trouble
+    return forecasts, problems
+
+
+def _note_model_run(state: State, club_id: str, now: datetime) -> None:
+    """Which model run a club's new forecast is from, for the app's "Forecast from" line
+    (unknown when Open-Meteo was not asked)."""
+    if this_run.model_run and this_run.model_run.available <= now:
+        state.club_runs[club_id] = {"started": this_run.model_run.started.isoformat(),
+                                    "available": this_run.model_run.available.isoformat()}
+    else:
+        state.club_runs.pop(club_id, None)
 
 
 def warn_point(club: locations.Club) -> str:
@@ -1095,6 +1123,26 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
 
 def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetime) -> list[str]:
     """The same for the lake views; returns the lakes that have a forecast."""
+    stale = _due_lakes(state, lake_ids, used, now)
+    owners, points = [], []
+    for lake_id, grid in stale:
+        for lon, lat in grid.samples:
+            owners.append(lake_id)
+            points.append((lat, lon))
+    fresh = _load_lake_points(state, owners, points, used, now) if points else set()
+    print(weather_line("lake", [i for i, _ in stale], fresh, len(points), state.lakes, lake_ids))
+    for i in lake_ids:
+        this_run.counts.lakes[i] = "fresh" if i in fresh else "kept" if i in state.lakes else "none"
+    ready = []
+    for lake_id in lake_ids:
+        if lake_id in state.lakes:
+            api.prepared.lake_weather[lake_id] = state.lakes[lake_id][2]
+            ready.append(lake_id)
+    return ready
+
+
+def _due_lakes(state: State, lake_ids: list[str], used: set[str], now: datetime) -> list[tuple[str, lake_view.Grid]]:
+    """The lakes whose forecast is due (or whose grid changed), with their grids, used lakes first."""
     stale = []
     for lake_id in lake_ids:
         samples = lake_view.USED_SAMPLES if lake_id in used else lake_view.MAX_SAMPLES
@@ -1111,40 +1159,34 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
             stale.append((lake_id, grid))
     # Used lakes first, in batches of their own (see club_weather).
     stale.sort(key=lambda s: s[0] not in used)
-    owners, points = [], []
-    for lake_id, grid in stale:
-        for lon, lat in grid.samples:
-            owners.append(lake_id)
-            points.append((lat, lon))
+    return stale
+
+
+def _load_lake_points(state: State, owners: list[str], points: list[tuple[float, float]], used: set[str],
+                      now: datetime) -> set[str]:
+    """Loads the forecasts of the lakes' sample points (`owners` names each point's lake, used lakes
+    first) and keeps a lake's new forecast only when every one of its points came back.
+    Returns the lakes that got a new forecast."""
+    forecasts, problems = [], []
+    n_used = sum(1 for o in owners if o in used)
+    for in_use, some in ((True, points[:n_used]), (False, points[n_used:])):
+        if some:
+            with call_log.part(in_use):
+                loaded, trouble = asyncio.run(_batched(some, open_meteo.LAKE_HOURLY))
+            forecasts += loaded
+            problems += trouble
+    for line in problems:
+        print("  lake weather", line)
+    per_lake: dict[str, list] = {}
+    for lake_id, weather in zip(owners, forecasts, strict=True):
+        per_lake.setdefault(lake_id, []).append(weather)
     fresh: set[str] = set()
-    if points:
-        forecasts, problems = [], []
-        n_used = sum(1 for o in owners if o in used)
-        for in_use, some in ((True, points[:n_used]), (False, points[n_used:])):
-            if some:
-                with call_log.part(in_use):
-                    loaded, trouble = asyncio.run(_batched(some, open_meteo.LAKE_HOURLY))
-                forecasts += loaded
-                problems += trouble
-        for line in problems:
-            print("  lake weather", line)
-        per_lake: dict[str, list] = {}
-        for lake_id, weather in zip(owners, forecasts, strict=True):
-            per_lake.setdefault(lake_id, []).append(weather)
-        for lake_id, weathers in per_lake.items():
-            if all(w is not None for w in weathers):
-                state.lakes[lake_id] = (now, len(weathers), weathers)
-                fresh.add(lake_id)
-                place_log.note("lake", lake_id, lake_id in used, len(weathers))
-    print(weather_line("lake", [i for i, _ in stale], fresh, len(points), state.lakes, lake_ids))
-    for i in lake_ids:
-        this_run.counts.lakes[i] = "fresh" if i in fresh else "kept" if i in state.lakes else "none"
-    ready = []
-    for lake_id in lake_ids:
-        if lake_id in state.lakes:
-            api.prepared.lake_weather[lake_id] = state.lakes[lake_id][2]
-            ready.append(lake_id)
-    return ready
+    for lake_id, weathers in per_lake.items():
+        if all(w is not None for w in weathers):
+            state.lakes[lake_id] = (now, len(weathers), weathers)
+            fresh.add(lake_id)
+            place_log.note("lake", lake_id, lake_id in used, len(weathers))
+    return fresh
 
 
 def ice_kept_path(state: State) -> Path | None:
