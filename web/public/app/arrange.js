@@ -22,19 +22,14 @@ export const CARDS = {
 const ON_WEBSITE = ["conditions", "radar", "lakeView", "hourly", "launchPoint", "satellite"];
 
 // The rain radar card starts switched off: the rain tile shows the radar.
-export const STANDARD = { order: ["conditions", "radar", "lakeView", "hourly", "launchPoint", "satellite"], hidden: ["radar"], radarInTile: true };
+export const STANDARD = { order: ["conditions", "radar", "lakeView", "hourly", "launchPoint", "satellite"], hidden: ["radar"] };
 
-/**
- * Every card once, unknown names dropped; cards added in a later version join at the end.
- * Orders saved before the rain tile took over the radar switch its card off once
- * (`radarInTile`, as PageLayout in the app); switched on again later, it stays on.
- */
+/** Every card once, unknown names dropped; cards added in a later version join at the end. */
 export function normalized(layout) {
   const known = (list) => (Array.isArray(list) ? list : []).filter((c) => c in CARDS);
   const order = [...new Set([...known(layout?.order), ...STANDARD.order])];
   const hidden = known(layout?.hidden ?? STANDARD.hidden);
-  if (layout?.radarInTile !== true) hidden.push("radar");
-  return { order, hidden: [...new Set(hidden)], radarInTile: true };
+  return { order, hidden: [...new Set(hidden)] };
 }
 
 const clubLayouts = () => {

@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import contextlib
 import fcntl
 import json
 import os
@@ -315,10 +316,8 @@ def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None 
             for tally in tallies.values():
                 tally.mark_added()  # a later write in the same run adds only what came since
         except BaseException:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp)
-            except OSError:
-                pass
             raise
     return body
 
@@ -384,11 +383,6 @@ def start(job: str, default_dir: Path | None = None, expect: dict[str, int | Non
     path = status_path(default_dir)
     if path is None:
         return None
-    # The first run after the switch to the lower-case names moves the old files (decision 0100).
-    from rowfrog import file_names
-
-    for line in file_names.migrate_state(path.parent, path):
-        print(line, file=sys.stderr)
     RECORDER = Recorder(job, path, expect)
     _hook_httpx()
     atexit.register(flush)

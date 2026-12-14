@@ -1,4 +1,4 @@
-from rowfrog import api, locations, water_stations
+from rowfrog import club_forecast, locations, water_stations
 
 
 def test_station_place_from_locations_json():
@@ -17,7 +17,7 @@ def test_station_place_from_locations_json():
     }
     lakes: dict = {}
     locations._parse(raw, lakes, {})
-    station = api._water_station_json(water_stations.Station("gkd", "town-123"), lakes["l"])
+    station = club_forecast._water_station_json(water_stations.Station("gkd", "town-123"), lakes["l"])
     assert station == {
         "network": "gkd",
         "name": "Town",
@@ -27,4 +27,4 @@ def test_station_place_from_locations_json():
         "distanceM": None,
         "url": "https://www.gkd.bayern.de/en/lakes/watertemperature/bayern/town-123/current-values",
     }
-    assert api._water_station_json(None, lakes["m"]) is None
+    assert club_forecast._water_station_json(None, lakes["m"]) is None

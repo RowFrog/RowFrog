@@ -293,9 +293,6 @@ final class PowerState {
     /// -RWLowPower YES draws the app as in Low Power Mode, for screenshots.
     nonisolated static let forcedKey = "RWLowPower"
     private static var isOn: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled || UserDefaults.standard.bool(forKey: forcedKey) }
-    /// The developer switch "Draw as in Low Power Mode" (Nov to Dec 2026) saved this key; it is
-    /// gone, so a value it saved is dropped at launch. `-RWLowPower YES` still sets it for one run.
-    nonisolated static func dropSavedSwitch() { UserDefaults.standard.removeObject(forKey: forcedKey) }
     @ObservationIgnored private var observer: NSObjectProtocol?
 
     private init() {

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 
 import httpx
 
@@ -21,10 +22,8 @@ def test_open_meteo_counts_as_down_after_calls_in_a_row_fail(monkeypatch):
     async def run():
         async with _client(unreachable) as client:
             for _ in range(open_meteo.DOWN_AFTER + 3):
-                try:
+                with contextlib.suppress(httpx.HTTPError):
                     await open_meteo._get(client, open_meteo.BASE_URL, {"latitude": "48", "longitude": "11"})
-                except httpx.HTTPError:
-                    pass
 
     asyncio.run(run())
     # Each failing call is tried twice; after DOWN_AFTER of them nothing more is asked.

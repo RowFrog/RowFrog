@@ -25,4 +25,4 @@ def test_cold_water_and_current_match_the_shared_table():
         cold["belowC"], cold["windMarginMs"], cold["freezingC"],
     )
     every = TABLE["everyBoat"]
-    assert (river.CURRENT_AMBER_MS, river.CURRENT_RED_MS) == (every["currentAmber"], every["currentRed"])
+    assert (every["currentAmber"], every["currentRed"]) == (river.CURRENT_AMBER_MS, river.CURRENT_RED_MS)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from pathlib import Path
 
 import httpx
 
@@ -18,7 +19,7 @@ URL = "https://www.gkd.bayern.de/de/seen/wassertemperatur/bayern/{station}"
 
 
 def main() -> int:
-    lakes = json.load(open("data/locations.json"))["lakes"]
+    lakes = json.loads(Path("data/locations.json").read_text())["lakes"]
     with httpx.Client(headers={"User-Agent": "Mozilla/5.0 (compatible; RowFrog/0.1; +https://github.com/RowFrog/RowFrog)"}, follow_redirects=True) as client:
         for lake in lakes:
             station = lake.get("gkdWaterTemperatureStation")

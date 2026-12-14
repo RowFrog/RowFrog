@@ -45,5 +45,5 @@ def test_water_counts_line():
 
 def test_the_api_keeps_its_state_on_one_run_state():
     assert isinstance(api.run, RunState)
-    api.reset_water_counts()
+    api.run.reset_water_counts()
     assert all(not c.asked for c in api.run.water_counts.values())

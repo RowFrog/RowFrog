@@ -13,21 +13,42 @@ import SwiftUI
 /// cards show, with a light sweep (LoadingCards).
 @MainActor
 enum ColdStart {
-    static func prime(locations: LocationStore, forecasts: ForecastStore, api: APIClient) {
-        guard !UserDefaults.standard.bool(forKey: DefaultsKey.stayLoading) else { return }
-        locations.primeCatalog(api)
-        guard let club = locations.saved.first else { return }
-        forecasts.primeKept(club.id)
+    /// Reads what the last visit showed; returns how long each part took, for the start-up
+    /// timings ("catalog 20 ms, forecast 15 ms, …"), so the next cut can be picked from them.
+    @discardableResult
+    static func prime(locations: LocationStore, forecasts: ForecastStore, api: APIClient) -> String {
+        // What the side thread read ahead and nobody took is dropped (KeptPrefetch, decision 0120).
+        defer { KeptPrefetch.shared.end() }
+        guard !UserDefaults.standard.bool(forKey: DefaultsKey.stayLoading) else { return "" }
+        var parts = PartTimes()
+        parts.time("catalog") { locations.primeCatalog(api) }
+        guard let club = locations.saved.first else { return parts.line }
+        parts.time("forecast") { forecasts.primeKept(club.id) }
         if let forecast = forecasts.forecasts[club.id] {
-            LakeViewStore.shared.primeKept(forecast.lakeId)
+            parts.time("lake view") { LakeViewStore.shared.primeKept(forecast.lakeId) }
             let lake = locations.lake(of: club)
             // As LocationPageView.satelliteID: a river stretch without an outline has the club's own picture.
-            SatellitePictureStore.shared.primeKept(lake?.hasOutline == false ? "club-\(club.id)" : forecast.lakeId, clubID: club.id)
+            let satelliteID = lake?.hasOutline == false ? "club-\(club.id)" : forecast.lakeId
+            parts.time("satellite") { SatellitePictureStore.shared.primeKept(satelliteID, clubID: club.id) }
         }
         // The page's picture, which otherwise is read off the main thread and fades in later.
         let choice = AppSettings.shared.background(for: .clubPages, clubID: club.id)
-        if case .satellite = choice { return }
-        _ = BackgroundLibrary.image(for: choice, clubID: club.id)
+        if case .satellite = choice { return parts.line }
+        parts.time("picture") { _ = BackgroundLibrary.image(for: choice, clubID: club.id) }
+        return parts.line
+    }
+
+    /// How long each part of prime took, in the order they ran.
+    struct PartTimes {
+        private(set) var parts: [(name: String, seconds: TimeInterval)] = []
+
+        mutating func time(_ name: String, _ work: () -> Void) {
+            let start = Date.now
+            work()
+            parts.append((name, Date.now.timeIntervalSince(start)))
+        }
+
+        var line: String { parts.map { "\($0.name) \(StartTimes.ms($0.seconds)) ms" }.joined(separator: ", ") }
     }
 }
 

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import httpx
 from fastapi.testclient import TestClient
 
-from rowfrog import api, locations
+from rowfrog import api, club_forecast, locations
 from rowfrog.forecast import rowing_forecast, warning_topic
 from rowfrog.score import Light
 from rowfrog.sources import dwd_warnings, open_meteo
@@ -130,7 +130,7 @@ def test_worst_weather_warning_names_the_topic():
     (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
     assert ("weather_warning", Light.RED) in hour.assessment.reasons
     assert hour.warning_topic == "wind"
-    assert {"condition": "weather_warning", "light": "red", "topic": "wind"} in api._hour_json(hour)["reasons"]
+    assert {"condition": "weather_warning", "light": "red", "topic": "wind"} in club_forecast._hour_json(hour)["reasons"]
 
 
 def test_sample_frost_warning_shows_but_leaves_the_light_alone(monkeypatch):
@@ -408,7 +408,7 @@ def test_local_warnings_for_many_cells_take_a_few_queries(monkeypatch):
 def test_warn_cell_lookup_reads_the_municipality(monkeypatch):
     def handler(request):
         assert request.url.params["typeName"] == "dwd:Warngebiete_Gemeinden"
-        assert "INTERSECTS(SHAPE,POINT(47.99 11.34))" == request.url.params["CQL_FILTER"]
+        assert request.url.params["CQL_FILTER"] == "INTERSECTS(SHAPE,POINT(47.99 11.34))"
         return httpx.Response(200, json={"features": [{"properties": {"WARNCELLID": 809188139}}]})
 
     async def run():

@@ -13,20 +13,22 @@ def at(minute):
     return f"2026-12-07T10:{minute:02d}:00Z"
 
 
-def job(name, labels, conclusion, created, started, done, runner="GitHub Actions 1"):
+def job(name, labels, conclusion, minutes, runner="GitHub Actions 1"):
+    """A job as the API lists it; minutes = (created, started, done) past 10:00, None when it never started or ended."""
+    created, started, done = minutes
     return {"name": name, "labels": labels, "conclusion": conclusion, "runner_name": runner,
             "created_at": at(created), "started_at": at(started) if started is not None else None,
             "completed_at": at(done) if done is not None else None}
 
 
 JOBS = {
-    1: [job("ios (Xcode 26)", ["macos-26-intel"], "success", 0, 2, 40),
-        job("ios (iOS 18)", ["macos-15-intel"], "failure", 0, 1, 30),
-        job("ios (newest Xcode)", ["xcode-27"], "success", 0, 1, 20),
-        job("backend", ["ubuntu-latest"], "success", 0, 0, 2)],
-    2: [job("ios (Xcode 26)", ["macos-26"], "success", 0, 10, 30),
-        job("ios (iOS 18)", ["macos-15"], "cancelled", 0, None, None, runner=""),
-        job("ios (Xcode 26)", ["macos-26"], "skipped", 0, None, None)],
+    1: [job("ios (Xcode 26)", ["macos-26-intel"], "success", (0, 2, 40)),
+        job("ios (iOS 18)", ["macos-15-intel"], "failure", (0, 1, 30)),
+        job("ios (newest Xcode)", ["xcode-27"], "success", (0, 1, 20)),
+        job("backend", ["ubuntu-latest"], "success", (0, 0, 2))],
+    2: [job("ios (Xcode 26)", ["macos-26"], "success", (0, 10, 30)),
+        job("ios (iOS 18)", ["macos-15"], "cancelled", (0, None, None), runner=""),
+        job("ios (Xcode 26)", ["macos-26"], "skipped", (0, None, None))],
 }
 
 

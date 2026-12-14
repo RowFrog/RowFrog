@@ -5,7 +5,7 @@ Fetches each lake's clearest picture (and the middle 10 m tile for big lakes)
 as PNG, saves it as JPEG at 100 down to 70, and prints size and loss: PSNR
 and SSIM against the PNG (higher is closer; SSIM 1 = identical).
 
-Usage: CDSE_CLIENT_ID=... CDSE_CLIENT_SECRET=... python3 scripts/jpeg_quality_probe.py [save-dir]
+Usage: CDSE_CLIENT_ID=... CDSE_CLIENT_SECRET=... python3 scripts/probes/jpeg_quality_probe.py [save-dir]
 
 With a directory, the lossless originals are saved there as PNG too.
 """

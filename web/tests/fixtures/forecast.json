@@ -64,7 +64,8 @@
 "warnings": {
 "status": "ok",
 "lakeArea": "Starnberger See",
-"items": []
+"items": [],
+"local": {"checked": true, "service": "Deutscher Wetterdienst (DWD)", "source": "dwd", "url": "https://www.wettergefahren.de/"}
 },
 "ice": {
 "status": "open",

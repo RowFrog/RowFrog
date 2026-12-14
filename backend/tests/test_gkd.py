@@ -1,5 +1,8 @@
 from datetime import UTC, datetime, timedelta
 
+import httpx
+import pytest
+
 from rowfrog.sources import gkd
 
 # Shape of the GKD "current values" table: a date cell and a value cell per row.
@@ -197,7 +200,7 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
 
     from rowfrog import api
 
-    api.reset_water_counts()
+    api.run.reset_water_counts()
     now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
     kept = gkd.WaterTemperature(datetime(2026, 10, 18, 4, 0, tzinfo=UTC), 12.1)
@@ -234,7 +237,7 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
     )
     assert p.line("pegelonline").startswith("PEGELONLINE: 1 stations asked, 2 requests (at most 2 per station), 0 with a value,")
     assert b.line("bafu").startswith("BAFU: 0 stations asked, 0 requests")
-    api.reset_water_counts()
+    api.run.reset_water_counts()
 
 
 def test_gkd_pages_go_two_at_a_time_unless_gkd_at_once_says_otherwise(monkeypatch):
@@ -263,3 +266,44 @@ def test_gkd_pages_go_two_at_a_time_unless_gkd_at_once_says_otherwise(monkeypatc
         most[0] = 0
         asyncio.run(four_at_once())
         assert most[0] == expected, setting
+
+
+def test_a_bafu_station_is_read_from_bafu(monkeypatch):
+    import asyncio
+
+    from rowfrog import api
+
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 50, tzinfo=UTC), 11.4)
+    asked = []
+
+    async def bafu_recent(client, station_id, now):
+        asked.append(station_id)
+        return reading, [reading]
+
+    monkeypatch.setattr(api.bafu, "fetch_recent", bafu_recent)
+    monkeypatch.setattr(api.gkd, "fetch_recent", lambda *a, **k: pytest.fail("asked GKD for a BAFU station"))
+    station = api.water_stations.Station("bafu", "2104")
+    assert asyncio.run(api._water(None, station, datetime(2026, 10, 18, 6, tzinfo=UTC))) == (reading, [reading])
+    assert asked == ["2104"]
+
+
+def test_while_the_outage_rule_runs_a_dropped_connection_is_not_tried_twice(monkeypatch):
+    """The rule retries dropped connections itself, so the water module asks once and the kept reading stands in."""
+    import asyncio
+
+    from rowfrog import api, outage
+
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
+    station = api.water_stations.Station("gkd", "starnberg-16663002")
+    api.prepared.last_water[station.key] = (reading, [reading])
+    asked = []
+
+    async def dropped(client, station_id, now, kind="lake"):
+        asked.append(station_id)
+        raise httpx.ConnectError("dropped")
+
+    monkeypatch.setattr(api.gkd, "fetch_recent", dropped)
+    monkeypatch.setattr(outage, "GUARD", object())
+    assert asyncio.run(api._water(None, station, datetime(2026, 10, 18, 6, tzinfo=UTC)))[0] == reading
+    assert asked == ["starnberg-16663002"]
+    assert station.key in api.run.failed_at
