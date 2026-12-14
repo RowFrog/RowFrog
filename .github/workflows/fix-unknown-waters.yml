@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 concurrency:
   group: fix-unknown-waters-${{ github.ref }}
@@ -40,15 +43,11 @@ jobs:
       # catalog fails here instead of turning main red (2026-11-04).
       - name: Check the catalogs before committing
         run: python3 scripts/check_catalog_update.py
-      - name: Commit the catalogs
-        run: |
-          git add data/catalogs
-          if git diff --cached --quiet; then
-            echo "No changes."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "Launch points of hand-checked waters moved to the shore"
-            git pull --rebase
-            git push
-          fi
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/catalogs
+          name: fix-unknown-waters
+          title: "Launch points of hand-checked waters moved to the shore"

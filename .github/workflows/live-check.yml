@@ -3,10 +3,10 @@ name: Live data check
 # Downloads missing lake outlines from OpenStreetMap, checks the club launch
 # points against them and runs the forecast against live Open-Meteo and GKD.
 # Runs when the club list, the data sources or these scripts change, or by hand from the
-# Actions tab. New outlines are committed back to the branch.
+# Actions tab. New outlines are handed in as a pull request (decision 0118).
 
 on:
-  # Only on main: a run can commit lake outlines back to its branch, and a
+  # Only on main: a run can hand lake outlines in as a pull request, and a
   # bot commit on a pull request branch holds that PR's checks for approval.
   push:
     branches: [main]
@@ -20,6 +20,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 jobs:
   live-check:
@@ -54,15 +57,12 @@ jobs:
       - name: GKD water temperature stations
         if: always()
         run: python3 scripts/gkd_station_probe.py
-      - name: Commit new outlines
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
         if: always()
-        run: |
-          git add data/outlines
-          if git diff --cached --quiet; then
-            echo "No new outlines."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "Add lake outlines from OpenStreetMap"
-            git push
-          fi
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/outlines
+          name: live-check
+          title: "Add lake outlines from OpenStreetMap"

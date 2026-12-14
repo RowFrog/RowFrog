@@ -138,5 +138,6 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 115 | 2026-12-13 | [Transition code ends](0115-transition-code-ends.md) |
 | 116 | 2026-12-13 | [Weather batches: a short wait after a busy answer, none while Open-Meteo is down](0116-weather-batch-retry-waits.md) |
 | 117 | 2026-12-14 | [Changed lines of a pull request are at least 80 % covered](0117-changed-lines-covered.md) |
+| 118 | 2026-12-14 | [Data bots hand in a pull request instead of pushing to main](0118-data-bots-hand-in-a-pull-request.md) |
 | 119 | 2026-12-14 | [GitHub as a working backup for the Pi's forecast run](0119-github-as-backup-for-the-pi.md) |
 | 120 | 2026-12-14 | [A cold start reads the first page's kept files ahead](0120-cold-start-reads-ahead.md) |

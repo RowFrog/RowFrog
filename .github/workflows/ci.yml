@@ -13,6 +13,12 @@ on:
         type: choice
         options: [intel, arm]
         default: intel
+      base:
+        # A data bot's PR (decision 0118) starts CI on its branch and names the commit it
+        # started from, so the iOS jobs run only when the bot changed something they test.
+        description: "Commit the branch started from (for the changed files)"
+        required: false
+        default: ""
 
 # A newer push to the same PR cancels the run still going for the older one
 # (382 CI runs in 3 days, Oct 2026), so the macOS runners are free sooner.
@@ -142,10 +148,10 @@ jobs:
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+          if { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "${{ inputs.base }}" ]; } || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if ! compare=$(gh api --paginate "repos/${{ github.repository }}/compare/$BASE...$HEAD"); then
