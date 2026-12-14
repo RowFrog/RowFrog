@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One forecast run on the Raspberry Pi (stopgap while GitHub is away, Nov 2026).
+# One forecast run on the Raspberry Pi (the Pi publishes the forecasts since Nov 2026).
 # Does what .github/workflows/publish-backend.yml did on GitHub:
 #   1. takes the newest code from the Pi's own git repository (~/git/rowfrog.git),
 #   2. installs exactly backend/uv.lock when it changed (keeping the old set if that fails),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the backend's answers as static files, for hosting on GitHub Pages.
+"""Write the backend's answers as static files, which api.rowfrog.com serves.
 
 Usage (from the repository root, after `pip install -e backend`):
     python3 scripts/publish_static.py OUT_DIR [--clubs confirmed|all] [--state FILE]
@@ -25,18 +25,18 @@ After each new ICON-D2 run (every 3 hours) it also writes the weather maps
 from DWD's open model data (rowfrog.sources.icon_d2_maps), no Open-Meteo calls:
     OUT_DIR/maps/index, OUT_DIR/maps/<tile>/<value>
 
-"confirmed" rebuilds the clubs people use (until the usage counter is set up,
-the clubs in data/locations.json), "all" every club in the catalogs too.
+"confirmed" rebuilds the clubs people use (when the usage counter is missing or does not
+answer, the clubs in data/locations.json), "all" every club in the catalogs too.
 Warnings, water temperatures and, for the clubs people use, DWD's rain
 radar (the widget's radar line) are fresh in every file, but weather is
 loaded only when the weather model
 has a new run for it (WEATHER_HOURS), to stay within Open-Meteo's free
-10,000 calls a day; between loads the --state file (kept by the workflow's
-cache) holds the last forecast. A club whose forecast fails keeps its
+10,000 calls a day; between loads the --state file (kept between runs)
+holds the last forecast. A club whose forecast fails keeps its
 previous file, which still shows when it was made.
 
 Which clubs and lakes are "used" comes from the usage counter in front of
-api.rowfrog.com (rowfrog.usage, when it is set up); without it the
+api.rowfrog.com (rowfrog.usage); when it is missing or silent, the
 confirmed clubs count as used and the rest follow the fixed schedule.
 """
 
@@ -1254,7 +1254,6 @@ def station_lake_water(state: State, now: datetime) -> None:
     async def ask() -> dict[str, list]:
         found = {}
         async with httpx.AsyncClient() as client:
-            # TODO: once a persisted GKD pause (gkd_due in api, branch gkd-ask-less) is on main, skip while it says no.
             for i, s in enumerate(water_log.STATION_LAKES):
                 if i:
                     await asyncio.sleep(STATION_LAKE_PAUSE_S)
@@ -2103,7 +2102,7 @@ STATION_LAKE_PAUSE_S = 5
 
 
 def start_uploader(out: Path) -> Uploader | None:
-    """The Uploader for PUBLISH_UPLOAD, or None when it is not set (GitHub Pages, tests)."""
+    """The Uploader for PUBLISH_UPLOAD, or None when it is not set (a local run, tests)."""
     command = os.environ.get("PUBLISH_UPLOAD")
     if not command:
         return None
@@ -2191,8 +2190,8 @@ def usage_now() -> tuple[set[str], set[str], bool]:
     """Club and lake ids in use, and whether the usage counter answered.
 
     Only clubs and lakes people actually load count as used, so entering a
-    club's launch point costs nothing until someone uses it. Until the
-    counter is set up, the confirmed clubs in data/locations.json stand in.
+    club's launch point costs nothing until someone uses it. When the
+    counter does not answer, the confirmed clubs in data/locations.json stand in.
     """
     counted = usage.used(7) if usage else None
     if counted is None:
