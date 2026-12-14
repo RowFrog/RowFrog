@@ -72,7 +72,6 @@ import httpx
 from rowfrog import (
     api,
     call_log,
-    file_names,
     file_schema,
     helper_plan,
     ice,
@@ -448,10 +447,6 @@ class State:
                 started = time.perf_counter()
                 saved = self._load(path)
                 STATE_SECONDS["load"] += time.perf_counter() - started
-                if not saved.get("rain_at_hour_start"):
-                    # Saved before decision 0043: move their rain to the hour it fell once, as parse now does.
-                    for key in ("clubs", "lakes", "outlooks", "models"):
-                        saved[key] = {k: _rain_to_hour_start(v) for k, v in saved.get(key, {}).items()}
                 self.clubs, self.lakes, self.ice_map = saved["clubs"], saved["lakes"], saved["ice_map"]
                 self.outlooks = saved.get("outlooks", {})
                 self.models = saved.get("models", {})
@@ -480,13 +475,13 @@ class State:
         return self.path.with_name(f"{self.path.stem}_weather{self.path.suffix}")
 
     def _load(self, path: Path) -> dict:
-        """The saved state as one dict: today's two files, or the single file of before."""
+        """The saved state as one dict, from its two files."""
         saved = _unpack(path.read_bytes())
-        if saved.get("format") == STATE_FORMAT:
-            weather = _unpack(self.weather_path().read_bytes())
-            self._written = {"weather": saved.get("weather_print", ""), "rest": _print(saved)}
-            saved = {**saved, **weather}
-        return saved
+        if saved.get("format") != STATE_FORMAT:
+            raise ValueError(f"state format {saved.get('format')!r}, this code reads {STATE_FORMAT}")
+        weather = _unpack(self.weather_path().read_bytes())
+        self._written = {"weather": saved.get("weather_print", ""), "rest": _print(saved)}
+        return {**saved, **weather}
 
     def save(self, weather: bool = True) -> None:
         """`weather=False`: only the small rest can have changed since the last save (as after the weather
@@ -527,7 +522,6 @@ class State:
             "file_prints": self.file_prints,
             "lake_areas": self.lake_areas,
             "helpers": helper_plan.HISTORY,  # per-item and start CPU of the last runs (decision 0101)
-            "rain_at_hour_start": True,  # decision 0043
         }
         if with_weather or "weather" not in self._written or not self.weather_path().exists():
             blob = pickle.dumps(weather, protocol=5)
@@ -598,15 +592,6 @@ def _write_whole(path: Path, data: bytes) -> None:
             os.close(fd)
     except OSError:
         pass
-
-
-def _rain_to_hour_start(value):
-    """A saved entry with its forecast hours' rain moved to the hour it fell (open_meteo.rain_to_hour_start)."""
-    if isinstance(value, list) and value and all(isinstance(h, open_meteo.ForecastHour) for h in value):
-        return open_meteo.rain_to_hour_start(value)
-    if isinstance(value, (list, tuple)):
-        return type(value)(_rain_to_hour_start(v) for v in value)
-    return value
 
 
 def _without_visibility(hourly: list[str]) -> list[str]:
@@ -1962,8 +1947,6 @@ def schema_info() -> dict:
 
 
 def write(path: Path, body) -> None:
-    if path.parent.is_file():  # the lake list used to be a file at v1/lakes
-        path.parent.unlink()
     printed = FILE_PRINTS is not None and isinstance(body, dict)
     if printed:
         # Reading a published file back (up to ~3 MB for a lake view) took most of a lake view's
@@ -2573,11 +2556,6 @@ def main() -> int:
     parser.add_argument("--state", type=Path, help="file that keeps forecasts between runs")
     args = parser.parse_args()
     now = datetime.now(UTC)
-    if args.state:
-        # The first run after the switch to the lower-case names (decision 0100) moves the old files
-        # before anything reads them, the state's weather part included.
-        for line in file_names.migrate_state(args.state.parent, source_status.status_path(args.state.parent)):
-            print(line)
     # Where the run's time goes (timing.py): files next to the state, or TIMING_DIR.
     timing.start("publish", args.state.parent / "timing" if args.state else None)
     with timing.step("start-up"):

@@ -33,7 +33,7 @@ from pathlib import Path
 
 import httpx
 
-from rowfrog import app_check, call_log, file_names, source_status, timing, usage
+from rowfrog import app_check, call_log, source_status, timing, usage
 from rowfrog import model_check as mc
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,10 +48,6 @@ def main() -> None:
     parser.add_argument("--app-dir", type=Path, default=os.environ.get("RW_APP_DIR") or None)
     parser.add_argument("--gkd", choices=["run", "skip", "only"], default="run")
     args = parser.parse_args()
-    # The first run after the switch to the lower-case names moves the store's old files (decision 0100).
-    for line in file_names.migrate_store(args.data_dir):
-        print(line)
-
     # What the requests say about each service (sources_status.json, only where SOURCES_STATUS is set: the Pi).
     source_status.start("gkd-log" if args.gkd == "only" else "model-check")
     # The same requests by category, sent once at the end (decision 0069).

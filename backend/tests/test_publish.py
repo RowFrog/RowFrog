@@ -1029,32 +1029,6 @@ def test_the_run_ends_with_one_summary_line(monkeypatch):
     api.reset_water_counts()
 
 
-def test_a_state_saved_before_0043_gets_its_rain_moved_once(tmp_path):
-    import pickle
-
-    def hour(h, mm, code):
-        return open_meteo.ForecastHour(
-            time=utc(16, h), temperature_c=5, wind_speed_ms=2, wind_gust_ms=4, wind_from_deg=0, cloud_cover_pct=90,
-            cloud_cover_low_pct=None, visibility_m=20000, precipitation_mm=mm, cape_jkg=0, is_day=True, weather_code=code,
-        )
-
-    old = [hour(12, 0.0, 3), hour(13, 0.8, 61)]
-    path = tmp_path / "state.pickle"
-    path.write_bytes(pickle.dumps({
-        "clubs": {"a": (utc(16, 11), old)}, "lakes": {"see": (utc(16, 11), 1, [old, None])}, "ice_map": (None, {}),
-        "ice_temps": {}, "outlooks": {"a": (utc(16, 11), old)},
-    }))
-    state = publish.State(path)
-    assert [h.precipitation_mm for h in state.clubs["a"][1]] == [0.8, None]
-    assert [h.weather_code for h in state.lakes["see"][2][0]] == [61, None]
-    assert state.lakes["see"][2][1] is None
-    assert state.outlooks["a"][1][0].precipitation_mm == 0.8
-    state.save()
-    # Saved again with the mark, it is not moved a second time.
-    again = publish.State(path)
-    assert [h.precipitation_mm for h in again.clubs["a"][1]] == [0.8, None]
-
-
 def test_gap_share_goes_into_the_satellite_file_and_stays(tmp_path, monkeypatch):
     monkeypatch.setattr(sentinel2, "picture", lambda client, bbox, w, h, day: (b"jpg", 0.09))
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
@@ -1272,7 +1246,6 @@ def test_club_forecasts_built_on_several_cores_match_the_api(monkeypatch):
             api.prepared.weather.pop(club.id, None)
 
 
-
 def test_club_inputs_side_by_side_give_the_same_forecasts(monkeypatch):
     # Pi speed-up, 29 Nov 2026 (decision 0080): CLUB_INPUTS_AT_ONCE clubs' inputs load side by
     # side; the forecasts must be the same as one club after another, in the order asked.
@@ -1427,20 +1400,18 @@ def test_the_state_is_two_packed_files_and_unchanged_weather_is_not_written_agai
     assert "b" in publish.State(path).clubs
 
 
-def test_a_state_of_the_single_file_before_is_read_and_then_split(tmp_path):
+def test_a_state_of_another_format_starts_afresh(tmp_path, capsys):
     import pickle
 
     path = tmp_path / "publish.pickle"
     old = _small_state(None)
     path.write_bytes(pickle.dumps({
         "clubs": old.clubs, "lakes": old.lakes, "ice_map": (None, {}), "ice_temps": {}, "outlooks": {},
-        "warn_cells": {"a": (utc(16, 11), 7)}, "rain_at_hour_start": True,
+        "warn_cells": {"a": (utc(16, 11), 7)},
     }))
     state = publish.State(path)
-    assert "a" in state.clubs and state.warn_cells["a"][1] == 7
-    state.save()
-    split = publish.State(path)
-    assert "a" in split.clubs and split.warn_cells["a"][1] == 7 and (tmp_path / "publish_weather.pickle").exists()
+    assert state.clubs == {} and state.warn_cells == {}
+    assert "state not readable, starting afresh" in capsys.readouterr().out
 
 
 def test_a_save_cut_off_halfway_leaves_the_last_whole_file(tmp_path, monkeypatch):
