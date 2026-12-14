@@ -16,7 +16,11 @@ ZURICH = "47.30,8.45 47.30,8.65 47.42,8.65 47.42,8.45 47.30,8.45"
 GENEVA = "46.15,6.05 46.15,6.25 46.30,6.25 46.30,6.05 46.15,6.05"
 
 
-def _info(lang, event, headline, polygon, level="2; yellow; Moderate", kind="1; Wind", expires="2026-10-18T22:00:00+00:00"):
+def _info(lang, event, headline, polygon, **over):
+    """One CAP info block; over may set level, kind and expires."""
+    level = over.get("level", "2; yellow; Moderate")
+    kind = over.get("kind", "1; Wind")
+    expires = over.get("expires", "2026-10-18T22:00:00+00:00")
     return {
         "language": lang,
         "event": event,

@@ -109,11 +109,26 @@ def v8_lines(source, ranges):
     return lines
 
 
-def v8_report(folders, served):
+def _script_path(url, served, root):
+    """The local file a V8 coverage entry is about, or None when it is not one of ours."""
     from urllib.parse import unquote, urlparse
 
-    served = os.path.abspath(served)
-    root = os.path.dirname(served)
+    url = urlparse(url)
+    if url.scheme == "file":
+        path = unquote(url.path)
+    elif url.scheme in ("http", "https"):
+        path = os.path.join(served, unquote(url.path).lstrip("/"))
+    else:
+        return None
+    path = os.path.abspath(path)
+    if not path.endswith((".js", ".mjs")) or not path.startswith(root + os.sep) or any(s in path for s in SKIP):
+        return None
+    return path
+
+
+def _v8_ranges(folders, served, root):
+    """Each script's ranges per run, from the V8 coverage files in the folders (comma-separated),
+    plus every served .js file with no run at all, so files no test loaded count as not run."""
     ranges = {}
     for folder in folders.split(","):
         for name in sorted(os.listdir(folder)):
@@ -122,33 +137,37 @@ def v8_report(folders, served):
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 data = json.load(f)
             for script in data.get("result", []) if isinstance(data, dict) else data:
-                url = urlparse(script["url"])
-                if url.scheme == "file":
-                    path = unquote(url.path)
-                elif url.scheme in ("http", "https"):
-                    path = os.path.join(served, unquote(url.path).lstrip("/"))
-                else:
-                    continue
-                path = os.path.abspath(path)
-                if not path.endswith((".js", ".mjs")) or not path.startswith(root + os.sep) or any(s in path for s in SKIP):
-                    continue
-                ranges.setdefault(path, []).append(
-                    [(r["startOffset"], r["endOffset"], r["count"]) for f in script["functions"] for r in f["ranges"]])
+                path = _script_path(script["url"], served, root)
+                if path:
+                    ranges.setdefault(path, []).append(
+                        [(r["startOffset"], r["endOffset"], r["count"]) for f in script["functions"] for r in f["ranges"]])
     for here, _dirs, names in os.walk(served):
         for name in names:
             path = os.path.join(here, name)
             if name.endswith(".js") and not any(s in path + "/" for s in SKIP):
                 ranges.setdefault(path, [])
+    return ranges
+
+
+def _merged_lines(path, runs):
+    """Line number -> whether any run ran it."""
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+    merged = dict.fromkeys(v8_lines(source, []), False)
+    for run in runs:
+        for number, hit in v8_lines(source, run).items():
+            merged[number] = merged.get(number, False) or hit
+    return merged
+
+
+def v8_report(folders, served):
+    served = os.path.abspath(served)
+    root = os.path.dirname(served)
     files, lines, ran = [], 0, 0
-    for path, runs in ranges.items():
+    for path, runs in _v8_ranges(folders, served, root).items():
         if not os.path.exists(path):
             continue  # made by the build (web/dist only)
-        with open(path, encoding="utf-8") as f:
-            source = f.read()
-        merged = dict.fromkeys(v8_lines(source, []), False)
-        for run in runs:
-            for number, hit in v8_lines(source, run).items():
-                merged[number] = merged.get(number, False) or hit
+        merged = _merged_lines(path, runs)
         if not merged:
             continue
         lines, ran = lines + len(merged), ran + sum(merged.values())
