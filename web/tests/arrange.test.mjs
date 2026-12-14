@@ -5,7 +5,7 @@ import { normalized, moved, visibleCards, cardsElsewhere, STANDARD } from "../pu
 test("an order keeps every card once and drops unknown ones", () => {
   const layout = normalized({ order: ["hourly", "future", "hourly", "radar"], hidden: ["future", "satellite"] });
   assert.deepEqual(layout.order, ["hourly", "radar", "conditions", "lakeView", "launchPoint", "satellite"]);
-  assert.deepEqual(layout.hidden, ["satellite", "radar"]);
+  assert.deepEqual(layout.hidden, ["satellite"]);
   assert.deepEqual(normalized(null), STANDARD);
 });
 
@@ -24,16 +24,13 @@ test("with the launch point in the club header its card leaves the page, the ord
 });
 
 test("switched-off cards are left out, the rest keep their order", () => {
-  const layout = normalized({ order: ["satellite", "hourly"], hidden: ["lakeView"], radarInTile: true });
+  const layout = normalized({ order: ["satellite", "hourly"], hidden: ["lakeView"] });
   assert.deepEqual(visibleCards(layout, []), ["satellite", "hourly", "conditions", "radar", "launchPoint"]);
 });
 
-test("orders saved before the rain tile read the radar switch its card off once", () => {
-  const old = normalized({ order: ["radar", "hourly"], hidden: [] });
-  assert.deepEqual(old.hidden, ["radar"]);
-  assert.equal(old.radarInTile, true);
-  // Switched on again, it stays on.
-  assert.deepEqual(normalized({ ...old, hidden: [] }).hidden, []);
+test("the radar card starts off and stays on once switched on", () => {
+  assert.deepEqual(normalized(STANDARD).hidden, ["radar"]);
+  assert.deepEqual(normalized({ order: ["radar", "hourly"], hidden: [] }).hidden, []);
 });
 
 test("moving a card puts it at the new place", () => {

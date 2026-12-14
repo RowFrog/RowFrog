@@ -135,12 +135,6 @@ export const boatLimits = (boat) => limitsFor(boat, store.limits[boat.id] ?? {})
 let pageClub = null;
 /** The clubs whose top tile is open in this visit (store.topTileOpen). */
 const openTopTiles = new Set();
-// Earlier versions saved one state for every club; it is no longer read.
-try {
-  localStorage.removeItem("rf.topTileOpen");
-} catch {
-  // Storage blocked: then there is nothing old to clean up either.
-}
 export function setPageClub(id) {
   pageClub = id ?? null;
 }

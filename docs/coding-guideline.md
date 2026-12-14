@@ -230,6 +230,24 @@ anything deployed the deploy shown. Before saying "done", go through the rows
 for that work and name every row without proof as open. Rows open longer than
 seven days are listed to the owner once a week.
 
+## Transition code ends
+
+Code that only bridges from an old state to the current one (converters,
+migration tools, readers of old names, fallbacks for old files or keys,
+cleanups of old saved settings, compatibility shims) is removed once nothing
+old is left.
+
+1. It carries a comment with its end condition, for example "remove once every
+   Pi ran the rename" or "remove after 8 Jan 2027".
+2. When it is added, a reminder is set for that date or condition, or a line
+   goes into the release checklist.
+3. When the condition is met (often confirmed by a short look on the devices),
+   it goes in the next release.
+4. Every review also asks whether any transition code is past its end
+   condition; that needs the facts on the devices (Pis, app installs, R2), not
+   only the code. Here the app has no installs but the owner's, so app-side
+   transition code can go once his phone runs a build without the old reader.
+
 ## In reviews
 
 A review names the guideline section a finding belongs to, the file and line,

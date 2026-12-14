@@ -49,7 +49,7 @@ def net(monkeypatch, tmp_path):
     monkeypatch.delenv("SOURCES_STATUS", raising=False)
     monkeypatch.setenv("CALL_LOG_DIR", str(tmp_path / "state" / "call_log"))
     monkeypatch.setenv("CALL_LOG_ARCHIVE", str(tmp_path / "archive"))
-    monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "services-state.json"))
+    monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "services_state.json"))
     monkeypatch.setenv("RW_USAGE_KEY", "secret")
     return answers, posts
 
@@ -159,7 +159,7 @@ def test_unsent_lines_wait_in_the_outbox_and_go_with_the_next_run(net, tmp_path)
     answers, posts = net
     answers["calls"] = 503
     answers["www.gkd.bayern.de"] = httpx.ConnectError("no network")
-    (tmp_path / "services-state.json").write_text(json.dumps({"state": "down", "time": "2026-11-28T11:58:00Z"}))
+    (tmp_path / "services_state.json").write_text(json.dumps({"state": "down", "time": "2026-11-28T11:58:00Z"}))
     call_log.start("publish")
     with httpx.Client() as client, pytest.raises(httpx.ConnectError):
         client.get("https://www.gkd.bayern.de/en/lakes/watertemperature/bayern/1/current-values/table")
@@ -323,7 +323,7 @@ def test_a_run_sends_its_info_with_failures_and_reasons(net, tmp_path):
     answers, posts = net
     answers["maps.dwd.de"] = 503
     answers["www.gkd.bayern.de"] = httpx.ReadTimeout("slow")
-    (tmp_path / "services-state.json").write_text(json.dumps({"state": "partial", "time": "2026-11-28T11:58:00Z"}))
+    (tmp_path / "services_state.json").write_text(json.dumps({"state": "partial", "time": "2026-11-28T11:58:00Z"}))
     call_log.start("publish")
     with httpx.Client() as client:
         client.get("https://maps.dwd.de/geoserver/dwd/wms")
@@ -413,14 +413,11 @@ def test_an_upload_batch_is_a_line_per_kind(monkeypatch):
     assert lines[("r2", "maps")]["failed"] == 1 and lines[("r2", "maps")]["bytes_out"] == 0
 
 
-def test_services_state_path_takes_the_new_name_first(tmp_path, monkeypatch):
-    """Decision 0100: services_state.json first, the old services-state.json until the Pi project renames it."""
+def test_services_state_path(tmp_path, monkeypatch):
+    """SERVICES_STATE when set, else services_state.json in ~/data/connection (decision 0100)."""
     monkeypatch.delenv("SERVICES_STATE", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
-    folder = tmp_path / "data" / "connection"
-    assert call_log.services_state_path() == folder / "services_state.json"
-    folder.mkdir(parents=True)
-    (folder / "services-state.json").write_text("{}")
-    assert call_log.services_state_path() == folder / "services-state.json"
-    (folder / "services_state.json").write_text("{}")
-    assert call_log.services_state_path() == folder / "services_state.json"
+    assert call_log.services_state_path() == tmp_path / "data" / "connection" / "services_state.json"
+    monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "elsewhere.json"))
+    assert call_log.services_state_path() == tmp_path / "elsewhere.json"
+

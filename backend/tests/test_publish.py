@@ -744,31 +744,12 @@ def test_file_prints_are_kept_in_the_state(tmp_path):
     assert publish.State(path).file_prints == {"/site/v1/lakes/x/view": ("abc", 10, 20)}
 
 
-def test_nothing_is_handed_on_without_the_setting(monkeypatch, capsys):
-    monkeypatch.delenv("PUBLISH_CLUBS_DONE", raising=False)
+def test_the_sources_status_is_written_once_the_clubs_are(monkeypatch, capsys):
     flushed = []
     monkeypatch.setattr(publish.source_status, "flush", lambda: flushed.append(True))
     publish.clubs_written()
     assert capsys.readouterr().out == ""
-    # The Pi no longer sets it (speed-up #4): the sources' status is still written at this point.
     assert flushed == [True]
-
-
-def test_the_club_forecasts_are_handed_on_once_written(monkeypatch, tmp_path, capsys):
-    marker = tmp_path / "done"
-    monkeypatch.setenv("PUBLISH_CLUBS_DONE", f"{sys.executable} -c 'open(\"{marker}\", \"w\").write(\"x\")'")
-    publish.clubs_written()
-    assert marker.read_text() == "x"
-    assert "handed on early (exit 0)" in capsys.readouterr().out
-
-
-def test_a_failing_hand_on_does_not_stop_the_run(monkeypatch, capsys):
-    monkeypatch.setenv("PUBLISH_CLUBS_DONE", "/nonexistent/rclone copy a b")
-    publish.clubs_written()
-    assert "not handed on early" in capsys.readouterr().out
-    monkeypatch.setenv("PUBLISH_CLUBS_DONE", f"{sys.executable} -c 'raise SystemExit(3)'")
-    publish.clubs_written()
-    assert "handed on early (exit 3)" in capsys.readouterr().out
 
 
 def test_lake_views_built_on_several_cores_match_the_api(tmp_path, monkeypatch):
