@@ -313,12 +313,13 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
 
         for step in steps:
             fields = {}
-            for var in ("u_10m", "v_10m", "vmax_10m", "vis"):
-                if var == "vis" and step > d2.VIS_HOURS:
-                    continue  # only ICON-D2-RUC has visibility, to 27 hours
+            for var in ("u_10m", "v_10m", "vmax_10m", "relhum_2m"):
                 fields[var] = regular(icon_native.values(d2._fetch(client, d2._url(run, var, step))))
             wind_grid = dataclasses.replace(fields["u_10m"], values=np.hypot(fields["u_10m"].values, fields["v_10m"].values))
-            kinds = [("wind", wind_grid), ("gust", fields["vmax_10m"])] + ([("vis", fields["vis"])] if "vis" in fields else [])
+            # DWD dropped VIS from its open data (8 Dec 2026); the map's visibility comes from humidity (decision 0106).
+            rh = np.clip(fields["relhum_2m"].values, 0, 100)
+            vis_grid = dataclasses.replace(fields["relhum_2m"], values=np.where(np.isnan(rh), np.nan, d2.visibility_from_humidity(rh)))
+            kinds = [("wind", wind_grid), ("gust", fields["vmax_10m"]), ("vis", vis_grid)]
             for _lake_id, ((grid, _sq, _pts), weights) in setups.items():
                 for kind, g in kinds:
                     truth = [at(g, lon, lat) for lon, lat in grid.points]
