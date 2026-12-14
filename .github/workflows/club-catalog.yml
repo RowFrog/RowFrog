@@ -2,11 +2,11 @@ name: Club catalog
 
 # Finds rowing clubs on lakes in southern Bavaria in OpenStreetMap and writes
 # data/catalogs/de-osm.json (what the app's search offers) plus any missing lake
-# outlines, committed back to the same branch. Runs by hand from the Actions
+# outlines, handed in as a pull request (decision 0118). Runs by hand from the Actions
 # tab or when the script changes.
 
 on:
-  # Only on main: a run commits the catalog back to its branch, and a bot
+  # Only on main: a run hands its catalog in as a pull request, and a bot
   # commit on a pull request branch holds that PR's checks for approval.
   push:
     branches: [main]
@@ -17,6 +17,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 jobs:
   catalog:
@@ -39,15 +42,11 @@ jobs:
       # catalog fails here instead of turning main red (2026-11-21, 947627c).
       - name: Check the catalog before committing
         run: python3 scripts/check_catalog_update.py
-      - name: Commit the catalog
-        run: |
-          git add data/catalogs/de-osm.json data/outlines
-          if git diff --cached --quiet; then
-            echo "No changes."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "Update club catalog from OpenStreetMap"
-            git pull --rebase
-            git push
-          fi
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/catalogs/de-osm.json data/outlines
+          name: club-catalog
+          title: "Update club catalog from OpenStreetMap"

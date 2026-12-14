@@ -1,13 +1,16 @@
 name: River gauges
 
 # By hand: finds the PEGELONLINE gauge (water level, discharge) on each river
-# club's river (scripts/river_gauge_survey.py) and commits
-# data/river-gauges.json to the branch it runs on, for the Current tile.
+# club's river (scripts/river_gauge_survey.py) and hands
+# data/river-gauges.json in as a pull request against the branch it runs on (decision 0118), for the Current tile.
 on:
   workflow_dispatch:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 jobs:
   survey:
@@ -25,15 +28,11 @@ jobs:
           set -o pipefail
           python3 -u scripts/river_gauge_survey.py --write | tee report.txt
           { echo '### River gauges'; echo '```'; tail -n 300 report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Commit the gauge list
-        run: |
-          git add data/river-gauges.json
-          if git diff --cached --quiet; then
-            echo "No changes."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "River gauges found on PEGELONLINE"
-            git pull --rebase
-            git push
-          fi
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/river-gauges.json
+          name: river-gauges
+          title: "River gauges found on PEGELONLINE"

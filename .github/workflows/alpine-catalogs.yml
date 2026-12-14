@@ -7,11 +7,11 @@ name: Austria and Switzerland club catalogs
 # Swiss Rowing's own directory (ch-swissrowing.json) is only imported when
 # started by hand with "Import Swiss Rowing" ticked, once Swiss Rowing has
 # agreed; otherwise the job only reads three club pages to check the parsing.
-# Results, lake outlines and the geocoding cache are committed back to the
-# same branch. Runs by hand from the Actions tab, or when the scripts change on main.
+# Results, lake outlines and the geocoding cache are handed in as a pull
+# request (decision 0118). Runs by hand from the Actions tab, or when the scripts change on main.
 
 on:
-  # Only on main: a run commits the catalog back to its branch, and a bot
+  # Only on main: a run hands its catalog in as a pull request, and a bot
   # commit on a pull request branch holds that PR's checks for approval.
   push:
     branches: [main]
@@ -29,6 +29,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 concurrency:
   group: alpine-catalogs-${{ github.ref }}
@@ -81,15 +84,11 @@ jobs:
       # catalog fails here instead of turning main red (2026-11-04).
       - name: Check the catalogs before committing
         run: python3 scripts/check_catalog_update.py
-      - name: Commit the catalogs
-        run: |
-          git add data/catalogs data/geocode.json data/outlines
-          if git diff --cached --quiet; then
-            echo "No changes."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "Update the Austrian and Swiss club catalogs"
-            git pull --rebase
-            git push
-          fi
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/catalogs data/geocode.json data/outlines
+          name: alpine-catalogs
+          title: "Update the Austrian and Swiss club catalogs"
