@@ -467,3 +467,86 @@ def test_mixed_reasons_keep_the_one_that_stayed():
     tally.add(True, request="GET a")
     tally.add(True, request="GET b")
     assert (tally.failed, tally.retried, tally.reason) == (1, 2, "tls")
+
+
+def test_broken_bookkeeping_never_stops_a_request(fake_net, monkeypatch, capsys):
+    """A listener, a byte counter, the outage rule and a timer that raise: the request still
+    goes through and each problem is one line on stderr."""
+
+    def bad_counter(received, sent):
+        raise RuntimeError("counter")
+
+    def listener(source, request, response, error):
+        if request.url.path == "/listener":
+            raise RuntimeError("listener")
+        return bad_counter
+
+    def timer(*args):
+        raise RuntimeError("timer")
+
+    class Guard:
+        RETRY_AFTER = 0
+
+        def before(self, source, request):
+            pass
+
+        def after(self, source, request, response, error):
+            raise RuntimeError("rule")
+
+        def retry(self, source, request, error):
+            return False
+
+    monkeypatch.setattr(source_status, "LISTENERS", [listener])
+    monkeypatch.setattr(source_status, "TIMERS", [timer])
+    monkeypatch.setattr(source_status, "GUARD", Guard())
+    source_status.hook_httpx()
+    with httpx.Client() as client:
+        assert client.get("https://maps.dwd.de/listener").status_code == 200
+        response = client.get("https://maps.dwd.de/other")
+        assert response.status_code == 200 and response.read() == b""
+    err = capsys.readouterr().err
+    for line in ("request listener: RuntimeError('listener')", "byte counter: RuntimeError('counter')",
+                 "outage rule: RuntimeError('rule')", "request timer: RuntimeError('timer')"):
+        assert line in err
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_a_failed_send_is_counted_and_sent_once_more_when_the_rule_says_so(fake_net, monkeypatch, asynchronous):
+    seen = []
+
+    class Guard:
+        RETRY_AFTER = 0
+
+        def before(self, source, request):
+            pass
+
+        def after(self, source, request, response, error):
+            seen.append(("after", type(error).__name__ if error else response.status_code))
+
+        def retry(self, source, request, error):
+            seen.append(("retry", type(error).__name__))
+            return True
+
+    monkeypatch.setattr(source_status, "LISTENERS", [])
+    monkeypatch.setattr(source_status, "TIMERS", [])
+    monkeypatch.setattr(source_status, "GUARD", Guard())
+    source_status.hook_httpx()
+    fake_net["maps.dwd.de"] = httpx.ConnectError("refused")
+
+    def get():
+        if not asynchronous:
+            with httpx.Client() as client:
+                return client.get("https://maps.dwd.de/x")
+
+        async def run():
+            async with httpx.AsyncClient() as client:
+                return await client.get("https://maps.dwd.de/x")
+
+        import asyncio
+
+        return asyncio.run(run())
+
+    with pytest.raises(httpx.ConnectError):
+        get()
+    # Sent twice: the rule is asked about the first failure only, and sees both.
+    assert seen == [("after", "ConnectError"), ("retry", "ConnectError"), ("after", "ConnectError")]

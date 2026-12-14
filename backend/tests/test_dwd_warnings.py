@@ -408,7 +408,7 @@ def test_local_warnings_for_many_cells_take_a_few_queries(monkeypatch):
 def test_warn_cell_lookup_reads_the_municipality(monkeypatch):
     def handler(request):
         assert request.url.params["typeName"] == "dwd:Warngebiete_Gemeinden"
-        assert "INTERSECTS(SHAPE,POINT(47.99 11.34))" == request.url.params["CQL_FILTER"]
+        assert request.url.params["CQL_FILTER"] == "INTERSECTS(SHAPE,POINT(47.99 11.34))"
         return httpx.Response(200, json={"features": [{"properties": {"WARNCELLID": 809188139}}]})
 
     async def run():

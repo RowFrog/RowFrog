@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import pytest
 
 from rowfrog.sources import open_meteo, sentinel2
 
@@ -1800,3 +1801,184 @@ def test_batches_wait_only_as_long_as_the_failure_needs(monkeypatch):
     assert waits == [10]
     assert out[: publish.BATCH] == [[]] * publish.BATCH and out[publish.BATCH:] == [None]
     assert len(problems) == 2
+
+
+def _lake_weather_setup(monkeypatch):
+    """lake_weather with made-up grids (2 points a lake, "broken" has no outline) and a fake
+    Open-Meteo that records each batch; returns (asked, notes)."""
+    from types import SimpleNamespace
+
+    from rowfrog import api
+
+    def grid(lake_id, outline):
+        if lake_id == "broken":
+            raise ValueError("no outline")
+        k = sum(map(ord, lake_id)) % 50 / 100
+        return SimpleNamespace(samples=[(11.3 + k, 47.9), (11.31 + k, 47.91)])
+
+    asked, notes = [], []
+
+    async def fetch(points, hourly):
+        asked.append(list(points))
+        assert hourly == open_meteo.LAKE_HOURLY
+        # The second batch (lakes nobody uses) loses its last point.
+        last_fails = len(asked) == 2
+        return [None if last_fails and n == len(points) - 1 else [("hour", p)] for n, p in enumerate(points)], (
+            ["batch 1 attempt 1: timeout"] if last_fails else [])
+
+    monkeypatch.setattr(api, "lake_grid", grid)
+    monkeypatch.setattr(publish.outlines, "load", lambda lake_id: None)
+    monkeypatch.setattr(publish, "_batched", fetch)
+    monkeypatch.setattr(publish.place_log, "note", lambda *a: notes.append(a))
+    monkeypatch.setattr(publish.this_run, "counts", publish.RunCounts())
+    monkeypatch.setattr(api.prepared, "lake_weather", {})
+    monkeypatch.setattr(api.prepared, "lake_samples", {})
+    return asked, notes
+
+
+def test_lake_weather_loads_due_lakes_used_first_and_keeps_old_weather_on_failure(monkeypatch, capsys):
+    from rowfrog import api
+
+    asked, notes = _lake_weather_setup(monkeypatch)
+    now = utc(23, 14, 0)
+    state = publish.State(None)
+    state.lakes = {
+        "quiet": (utc(23, 13), 2, ["kept quiet"]),  # nobody uses it, loaded this morning: not due (12 h)
+        "old": (utc(20, 0), 2, ["kept old"]),  # nobody uses it, days old: due, its last point fails
+        "regrid": (utc(23, 13), 3, ["kept regrid"]),  # its grid has 2 points now, not 3: due again
+    }
+    lakes = ["regrid", "old", "used", "quiet", "broken"]
+    ready = publish.lake_weather(state, lakes, {"used"}, now)
+    out = capsys.readouterr().out
+
+    # The used lake in a batch of its own, first; then the others in the order they were listed.
+    pts = {i: [(lat, lon) for lon, lat in api.lake_grid(i, None).samples] for i in ("used", "regrid", "old")}
+    assert asked == [pts["used"], pts["regrid"] + pts["old"]]
+    assert state.lakes["used"] == (now, 2, [[("hour", p)] for p in pts["used"]])
+    assert state.lakes["regrid"] == (now, 2, [[("hour", p)] for p in pts["regrid"]])
+    assert state.lakes["old"] == (utc(20, 0), 2, ["kept old"])
+    assert state.lakes["quiet"] == (utc(23, 13), 2, ["kept quiet"])
+    assert "  lake grid broken: ValueError('no outline')" in out
+    assert "  lake weather batch 1 attempt 1: timeout" in out
+    assert ("  lake weather: 3 due, 2 loaded fresh (6 points), 1 failed, 2 kept from earlier"
+            " (oldest 20 Oct 00:00 UTC), 1 with none") in out
+    assert publish.this_run.counts.lakes == {"regrid": "fresh", "old": "kept", "used": "fresh", "quiet": "kept",
+                                             "broken": "none"}
+    assert notes == [("lake", "used", True, 2), ("lake", "regrid", False, 2)]
+    # Every lake with weather is handed to the lake views; the used one gets more sample points.
+    assert ready == ["regrid", "old", "used", "quiet"]
+    assert api.prepared.lake_weather["old"] == ["kept old"]
+    assert api.prepared.lake_samples == {"used": publish.lake_view.USED_SAMPLES}
+
+
+def test_lake_weather_asks_nothing_when_no_lake_is_due(monkeypatch, capsys):
+    asked, _ = _lake_weather_setup(monkeypatch)
+    now = utc(23, 14, 0)
+    state = publish.State(None)
+    state.lakes = {"quiet": (utc(23, 13), 2, ["kept"])}
+    assert publish.lake_weather(state, ["quiet"], set(), now) == ["quiet"]
+    assert asked == []
+    assert "  lake weather: 0 due, 0 loaded fresh (0 points), 0 failed, 1 kept from earlier" in capsys.readouterr().out
+
+
+def test_pictures_do_nothing_without_a_copernicus_sign_in(tmp_path, monkeypatch):
+    monkeypatch.setattr(publish.sentinel2, "client", lambda: None)
+    monkeypatch.setattr(publish.sentinel2, "cloud_by_day", lambda *a: pytest.fail("asked without a sign-in"))
+    publish.publish_pictures(tmp_path, ["see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), places={"see": [[(11.3, 47.9)]]})
+    assert not (tmp_path / "lakes").exists()
+
+
+@pytest.mark.parametrize("renewed", [True, False])
+def test_a_401_renews_the_sign_in_once_or_stops_the_pictures(tmp_path, monkeypatch, capsys, renewed):
+    """A refused sign-in (401) gets one new sign-in; when that fails too, the remaining lakes wait for the next run."""
+    ring = [(11.3, 47.9), (11.31, 47.9), (11.31, 47.91)]
+    places = {i: [ring] for i in ("a-see", "b-see", "c-see")}
+    made, closed, asked = [], [], []
+
+    class Client:
+        def __init__(self):
+            made.append(self)
+
+        def close(self):
+            closed.append(self)
+
+    def new_client():
+        return Client() if renewed or not made else None
+
+    def cloud(client, ring_, start, end):
+        asked.append(made.index(client))
+        if client is made[0]:
+            request = httpx.Request("GET", "https://sh.dataspace.copernicus.eu/x")
+            raise httpx.HTTPStatusError("401", request=request, response=httpx.Response(401, text="expired", request=request))
+        return []
+
+    monkeypatch.setattr(publish.sentinel2, "client", new_client)
+    monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
+    monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
+    monkeypatch.setattr(publish.this_run, "deferred_pictures", None)
+    monkeypatch.setenv("PICTURES_AT_ONCE", "1")
+    publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), places)
+    assert "  picture a-see: HTTP 401 expired" in capsys.readouterr().out
+    if renewed:
+        # The first lake fails with the old sign-in; the others use the new one; both clients are closed.
+        assert asked == [0, 1, 1] and len(made) == 2 and sorted(map(id, closed)) == sorted(map(id, made))
+        assert (tmp_path / "lakes" / "c-see" / "satellite").exists()
+    else:
+        assert asked == [0] and len(made) == 1 and closed == made
+        assert not (tmp_path / "lakes" / "b-see").exists()
+
+
+def test_deferred_pictures_that_cannot_be_kept_are_reported(tmp_path, monkeypatch, capsys):
+    ring = [(11.3, 47.9), (11.31, 47.9), (11.31, 47.91)]
+
+    class Client:
+        def close(self):
+            pass
+
+    def cloud(*a):
+        raise sentinel2.Deferred("429 twice")
+
+    monkeypatch.setattr(publish.sentinel2, "client", lambda: Client())
+    monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
+    monkeypatch.setattr(publish.this_run, "deferred_pictures", tmp_path / "no-folder" / "copernicus_deferred.json")
+    publish.publish_pictures(tmp_path, ["see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), places={"see": [ring]})
+    assert "  deferred pictures not kept: FileNotFoundError" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("at_once", ["1", "4", "not a number"])
+def test_club_inputs_that_fail_give_a_problem_for_that_club_only(monkeypatch, at_once):
+    """One after another (1), side by side (4, or the default when the setting is not a number):
+    a club without weather, one whose inputs are unavailable and one whose inputs break each get
+    their reason; the others are built."""
+    from types import SimpleNamespace
+
+    from rowfrog import api
+    from rowfrog.errors import Unavailable
+
+    def club(i, lake):
+        return SimpleNamespace(id=i, lake_id=lake, launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+
+    part = [club("ok-1", "see-a"), club("dry", "see-a"), club("gone", "see-b"), club("broken", "see-b"), club("ok-2", "see-b")]
+
+    async def inputs(c):
+        if c.id == "gone":
+            raise Unavailable(404, "no such club " + "x" * 200)
+        if c.id == "broken":
+            raise RuntimeError("bad data")
+        return {"club": c.id}, None
+
+    def build(task):
+        return [(club_id, {"built": inp["club"]}, None, 0.0, 0.0) for club_id, inp, _ in task]
+
+    monkeypatch.setenv("CLUB_INPUTS_AT_ONCE", at_once)
+    monkeypatch.setattr(api, "club_inputs", inputs)
+    monkeypatch.setattr(api, "club_forecasts_json", build)
+    monkeypatch.setattr(api.prepared, "weather", {c.id: [] for c in part if c.id != "dry"})
+    got = {c.id: (body, problem) for c, body, problem in publish.club_forecasts(part, workers=1)}
+    assert got == {
+        "ok-1": ({"built": "ok-1"}, None),
+        "dry": (None, "no forecast loaded"),
+        "gone": (None, "HTTP 404 " + ("no such club " + "x" * 200)[:120]),  # the reason is cut at 120 characters
+        "broken": (None, "RuntimeError: bad data"),
+        "ok-2": ({"built": "ok-2"}, None),
+    }

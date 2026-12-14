@@ -112,6 +112,8 @@ except ImportError:
 # Offline runs only (Pi simulator, tests): RW_TRANSPORT answers every request with sample data,
 # RW_FROZEN_NOW fixes the clock (rowfrog/offline.py, decision 0086). Unset, this does nothing.
 # Here at import, so the "spawn" worker processes install them too.
+import contextlib
+
 from rowfrog import offline  # noqa: E402
 
 offline.install()
@@ -1878,10 +1880,8 @@ def _sharp(
         for row, col, box, w, h in grid:
             (new / f"{row}-{col}.jpg").write_bytes(sentinel2.jpeg(client, box, w, h, day))
     if overview:
-        if copy:
-            data = _current(folder / copy["overview"], staged).read_bytes()
-        else:
-            data = sentinel2.jpeg(client, bbox, *overview, day)
+        data = (_current(folder / copy["overview"], staged).read_bytes() if copy
+                else sentinel2.jpeg(client, bbox, *overview, day))
         _staged(folder / fields["overview"], staged).write_bytes(data)
     if own:
         _commit_staged(staged)
@@ -1976,10 +1976,8 @@ def write(path: Path, body) -> None:
         # modification time); otherwise, or with no print yet, the file is read back as before.
         key, now_print, stamp = _print_key(path), content_print(body), _file_stamp(path)
         kept = this_run.file_prints.get(key)
-        if kept is not None and stamp is not None and tuple(kept[1:]) == stamp:
-            same = kept[0] == now_print
-        else:
-            same = unchanged(path, body)
+        printed_same = kept is not None and stamp is not None and tuple(kept[1:]) == stamp
+        same = kept[0] == now_print if printed_same else unchanged(path, body)
         if same:
             if stamp is not None:
                 this_run.file_prints[key] = (now_print, *stamp)
@@ -2074,10 +2072,8 @@ class Uploader:
         """The bytes of each file in one upload (bytes_out in the status file and the call lines)."""
         sizes = {}
         for name in names:
-            try:
+            with contextlib.suppress(OSError):
                 sizes[name] = (self.out / name).stat().st_size
-            except OSError:
-                pass
         return sizes
 
     def _counted(self) -> bool:

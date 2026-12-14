@@ -195,9 +195,9 @@ def test_a_download_is_tried_three_times():
     with httpx.Client(transport=httpx.MockTransport(flaky)) as client:
         assert maps._fetch(client, "https://example.org/x") == b"ok"
     calls.clear()
-    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as client:
-        with pytest.raises(httpx.HTTPError):
-            maps._fetch(client, "https://example.org/x")
+    with (httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as client,
+          pytest.raises(httpx.HTTPError)):
+        maps._fetch(client, "https://example.org/x")
 
 
 def test_steps_decoded_on_several_processes_write_the_same_files(tmp_path, dwd, monkeypatch):
