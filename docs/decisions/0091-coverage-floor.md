@@ -20,4 +20,4 @@ The numbers were information only, so coverage could drop unnoticed. A floor kee
 - One floor for everything: the parts differ too much (scripts 35 %, backend 92 %).
 - A floor on the iOS unit tests alone: the app is judged by unit and tap tests together.
 - The website's Node table: it counts blank and comment lines and leaves out the browser tests.
-- Still to come (row 17's second half): a new logic file comes with its test file, and changed lines at least 80 % covered.
+- Still to come (row 17's second half): a new logic file comes with its test file (0092), and changed lines at least 80 % covered (0117).
