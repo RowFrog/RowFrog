@@ -206,6 +206,31 @@ export function hourHalves(forecast, hour, stale = false) {
   return daylightHalves(t, days, weatherLight(hour), weatherLight(near(-3600e3)), weatherLight(near(3600e3)));
 }
 
+/**
+ * The first moment (ms) from `now` on at which the 48-hour table's dot is no longer red, read as its
+ * dots are (half and half, pick B): the sunrise when the weather lets you row then, else the later
+ * hour; null when the table stays red to its end. The night's sun line says "Rowing again from" this
+ * time (owner, 1 Dec 2026). ClubForecast.firstNotRed.
+ */
+export function firstNotRed(forecast, now = new Date()) {
+  const t0 = now.getTime();
+  const days = sunDaysOf(forecast);
+  const hours = [...(forecast.hours ?? [])].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  for (const hour of hours) {
+    const start = Date.parse(hour.time);
+    if (start + 3600e3 <= t0) continue;
+    const halves = hourHalves(forecast, hour);
+    if (halves) {
+      if (halves.start !== "red") return Math.max(start, t0);
+      if (halves.end !== "red") {
+        const parts = daylightParts(start, days);
+        return Math.max(parts[parts.length - 1].from, t0);
+      }
+    } else if (hour.light !== "red") return Math.max(start, t0);
+  }
+  return null;
+}
+
 /** The hours from the current one on: all of them, or the next `count`. The table shows all,
  * as the app does: past hour 48 the server only sends the rest of the last night (night tail). */
 export function nextHours(hours, now = new Date(), count = Infinity) {
