@@ -140,3 +140,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 117 | 2026-12-14 | [Changed lines of a pull request are at least 80 % covered](0117-changed-lines-covered.md) |
 | 119 | 2026-12-14 | [GitHub as a working backup for the Pi's forecast run](0119-github-as-backup-for-the-pi.md) |
 | 120 | 2026-12-14 | [A cold start reads the first page's kept files ahead](0120-cold-start-reads-ahead.md) |
+| 121 | 2026-12-14 | [The sunrise sentence and the "Jetzt" row follow the 48-hour table](0121-sunrise-sentence-and-now-row-follow-the-table.md) |

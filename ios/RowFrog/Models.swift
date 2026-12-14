@@ -952,7 +952,7 @@ struct ClubForecast: Codable, Hashable {
         if parts.count > 1 {
             // The light from the change on is the one the 48-hour table shows: never better than
             // the hour's own weather, and at the hour's end held to the next hour's (pick B), so
-            // the line never says "good to row" above a red table (owner, 1 Dec 2026).
+            // the line never says "good to row" above a red table (decision 0121).
             let floor = DaylightRule.weather(hour)
             let next = DaylightRule.weather(hours.first { $0.time == hour.time.addingTimeInterval(3600) })
             return parts.dropFirst().map { part -> String in

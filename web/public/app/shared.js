@@ -772,7 +772,7 @@ export function hourExplanation(forecast, reason, hour, _now = new Date()) {
     if (parts.length > 1) {
       // The light from the change on is the one the 48-hour table shows: never better than the
       // hour's own weather, and at the hour's end held to the next hour's (pick B), so the line
-      // never says "good to row" above a red table (owner, 1 Dec 2026). ClubForecast.explanation.
+      // never says "good to row" above a red table (decision 0121). ClubForecast.explanation.
       const floor = weatherLight(hour);
       const next = weatherLight((forecast.hours ?? []).find((x) => Date.parse(x.time) === start + 3600e3));
       const rank = { green: 0, amber: 1, red: 2 };

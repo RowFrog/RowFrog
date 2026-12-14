@@ -1453,7 +1453,6 @@ enum German {
         "Rowing again from": "Rudern wieder ab",
         "Rowing until sunset at %@, %@ left": "Rudern bis Sonnenuntergang um %@, noch %@",
         "Rowing again from sunrise at %@": "Rudern wieder ab Sonnenaufgang um %@",
-        "Rowing again from %@, sunrise at %@": "Rudern wieder ab %@, Sonnenaufgang um %@",
         "Switched-off cards are left out of the page. The forecast source and credits stay at the end.":
             "Ausgeschaltete Karten fehlen auf der Seite. Vorhersagequelle und Quellenangaben bleiben am Ende.",
         "The rain radar card starts switched off: the rain tile in Current conditions shows the radar.":
