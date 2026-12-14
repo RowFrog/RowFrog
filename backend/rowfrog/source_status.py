@@ -444,119 +444,148 @@ def hook_httpx() -> None:
 def _hook_httpx() -> None:
     """Wraps httpx's real transports once, so every request any client makes is counted.
     Mock transports (tests) are other classes and stay untouched."""
-    global _HOOKED
+    global _HOOKED, _COUNTED_STREAM
     if _HOOKED:
         return
     import httpx
 
-    counted_stream = _counted_stream_class(httpx)
+    _COUNTED_STREAM = _counted_stream_class(httpx)
     sync_send = httpx.HTTPTransport.handle_request
     async_send = httpx.AsyncHTTPTransport.handle_async_request
 
-    def counted(request, response=None, error=None):
-        source = source_for(request.url.host)
-        if source is None:
-            return
-        counters = []  # each takes (received, sent) bytes of this request
-        for listener in list(LISTENERS):  # call_log.py: the same request by category
-            try:
-                counter = listener(source, request, response, error)
-            except Exception as e:  # bookkeeping must never stop a job
-                print(f"  request listener: {e!r}", file=sys.stderr)
-                continue
-            if callable(counter):
-                counters.append(counter)
-        recorder = RECORDER
-        if recorder is not None:
-            name = f"{request.method} {request.url}"  # kept in memory only, never written
-            if error is not None:
-                recorder.note(source, False, reason_for_error(error), name)
-            elif status_failed(response.status_code):
-                recorder.note(source, False, reason_for_status(response.status_code), name)
-            else:
-                recorder.note(source, True, request=name)
-            counters.append(lambda received=None, sent=None: recorder.add_bytes(source, received, sent))
-        if not counters:
-            return
-
-        def count(received=None, sent=None):
-            for counter in counters:
-                try:
-                    counter(received, sent)
-                except Exception as e:  # bookkeeping must never stop a job
-                    print(f"  byte counter: {e!r}", file=sys.stderr)
-
-        count(None if response is None else _head_bytes(response), _request_bytes(request))
-        if response is not None:
-            try:
-                count(len(response.content))  # already read (mock answers)
-            except httpx.ResponseNotRead:
-                response.stream = counted_stream(response.stream, count)
-
-    def timed(request, response, error, start):
-        end = time.monotonic()
-        source = source_for(request.url.host)
-        if source is None:
-            return
-        guard = GUARD
-        if guard is not None:
-            try:
-                guard.after(source, request, response, error)
-            except Exception as e:  # bookkeeping must never stop a job
-                print(f"  outage rule: {e!r}", file=sys.stderr)
-        for timer in list(TIMERS):
-            try:
-                timer(source, request, response, error, start, end)
-            except Exception as e:
-                print(f"  request timer: {e!r}", file=sys.stderr)
-
-    def guarded(request):
-        """The outage rule's say before a request; raises when it must not go out."""
-        guard = GUARD
-        source = source_for(request.url.host)
-        if guard is not None and source is not None:
-            guard.before(source, request)
-        return guard, source
-
     def handle_request(self, request):
-        guard, source = guarded(request)
+        guard, source = _guarded(request)
         for attempt in range(2):
             start = time.monotonic()
             try:
                 response = sync_send(self, request)
             except Exception as e:
-                counted(request, error=e)
-                timed(request, None, e, start)
-                if attempt == 0 and guard is not None and source is not None and guard.retry(source, request, e):
+                _counted(request, error=e)
+                _timed(request, None, e, start)
+                if _send_again(guard, source, request, attempt, e):
                     time.sleep(guard.RETRY_AFTER)
                     continue
                 raise
-            counted(request, response)
-            timed(request, response, None, start)
+            _counted(request, response)
+            _timed(request, response, None, start)
             return response
 
     async def handle_async_request(self, request):
         import asyncio
 
-        guard, source = guarded(request)
+        guard, source = _guarded(request)
         for attempt in range(2):
             start = time.monotonic()
             try:
                 response = await async_send(self, request)
             except Exception as e:
-                counted(request, error=e)
-                timed(request, None, e, start)
-                if attempt == 0 and guard is not None and source is not None and guard.retry(source, request, e):
+                _counted(request, error=e)
+                _timed(request, None, e, start)
+                if _send_again(guard, source, request, attempt, e):
                     await asyncio.sleep(guard.RETRY_AFTER)
                     continue
                 raise
-            counted(request, response)
-            timed(request, response, None, start)
+            _counted(request, response)
+            _timed(request, response, None, start)
             return response
 
     httpx.HTTPTransport.handle_request = handle_request
     httpx.AsyncHTTPTransport.handle_async_request = handle_async_request
     _HOOKED = True
+
+
+# The stream class that counts a streamed answer's bytes as they are read (set when hooked).
+_COUNTED_STREAM = None
+
+
+def _counted(request, response=None, error=None) -> None:
+    """Hands one request's outcome to the listeners and the status recorder, and counts its bytes."""
+    source = source_for(request.url.host)
+    if source is None:
+        return
+    counters = _listener_counters(source, request, response, error)  # each takes (received, sent) bytes
+    recorder = RECORDER
+    if recorder is not None:
+        _note_outcome(recorder, source, request, response, error)
+        counters.append(lambda received=None, sent=None: recorder.add_bytes(source, received, sent))
+    if counters:
+        _count_bytes(counters, request, response)
+
+
+def _listener_counters(source: str, request, response, error) -> list:
+    """Tells every listener (call_log.py: the same request by category) and returns their byte counters."""
+    counters = []
+    for listener in list(LISTENERS):
+        try:
+            counter = listener(source, request, response, error)
+        except Exception as e:  # bookkeeping must never stop a job
+            print(f"  request listener: {e!r}", file=sys.stderr)
+            continue
+        if callable(counter):
+            counters.append(counter)
+    return counters
+
+
+def _note_outcome(recorder, source: str, request, response, error) -> None:
+    name = f"{request.method} {request.url}"  # kept in memory only, never written
+    if error is not None:
+        recorder.note(source, False, reason_for_error(error), name)
+    elif status_failed(response.status_code):
+        recorder.note(source, False, reason_for_status(response.status_code), name)
+    else:
+        recorder.note(source, True, request=name)
+
+
+def _count_bytes(counters: list, request, response) -> None:
+    """Counts the request's and the answer's head bytes now, the body when it has been read."""
+    import httpx
+
+    def count(received=None, sent=None):
+        for counter in counters:
+            try:
+                counter(received, sent)
+            except Exception as e:  # bookkeeping must never stop a job
+                print(f"  byte counter: {e!r}", file=sys.stderr)
+
+    count(None if response is None else _head_bytes(response), _request_bytes(request))
+    if response is not None:
+        try:
+            count(len(response.content))  # already read (mock answers)
+        except httpx.ResponseNotRead:
+            response.stream = _COUNTED_STREAM(response.stream, count)
+
+
+def _timed(request, response, error, start: float) -> None:
+    """Hands one request's outcome and times to the outage rule and the TIMERS."""
+    end = time.monotonic()
+    source = source_for(request.url.host)
+    if source is None:
+        return
+    guard = GUARD
+    if guard is not None:
+        try:
+            guard.after(source, request, response, error)
+        except Exception as e:  # bookkeeping must never stop a job
+            print(f"  outage rule: {e!r}", file=sys.stderr)
+    for timer in list(TIMERS):
+        try:
+            timer(source, request, response, error, start, end)
+        except Exception as e:
+            print(f"  request timer: {e!r}", file=sys.stderr)
+
+
+def _guarded(request):
+    """The outage rule's say before a request; raises when it must not go out."""
+    guard = GUARD
+    source = source_for(request.url.host)
+    if guard is not None and source is not None:
+        guard.before(source, request)
+    return guard, source
+
+
+def _send_again(guard, source, request, attempt: int, error) -> bool:
+    """Whether the outage rule wants a failed first attempt sent once more."""
+    return attempt == 0 and guard is not None and source is not None and guard.retry(source, request, error)
 
 
 def _head_bytes(response) -> int:
