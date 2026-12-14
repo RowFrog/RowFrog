@@ -31,6 +31,9 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+        with:
+          # On a PR: the merge into main and main itself (HEAD^1), for the changed lines below.
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
@@ -70,6 +73,17 @@ jobs:
           python ../scripts/coverage_summary.py pytest coverage.json "Backend" rowfrog/ --floor backend | tee -a "$GITHUB_STEP_SUMMARY" || status=1
           python ../scripts/coverage_summary.py pytest coverage.json "Scripts" ../scripts/ --floor scripts | tee -a "$GITHUB_STEP_SUMMARY" || status=1
           exit $status
+      # Changed lines at least 80 % run by the tests (decision 0117); a "Refactor:" PR only reports.
+      - name: Changed lines covered (pull requests)
+        if: always() && github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -o pipefail
+          only=""
+          case "$TITLE" in Refactor:*) only="--report-only" ;; esac
+          git diff -U0 --no-color HEAD^1 HEAD -- rowfrog ../scripts \
+            | python ../scripts/check_changed_lines.py coverage.json $only | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The Cloudflare Workers (usage counter, place suggestions, forecast timer)
   # against a fake Cloudflare: D1 on Node's SQLite with the real schema, a

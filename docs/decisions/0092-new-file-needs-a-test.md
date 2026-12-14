@@ -17,5 +17,5 @@ The floors (0091) catch a drop in the total, but a small new file without tests 
 
 ## Turned down
 
-- Changed lines at least 80 % covered (diff coverage): needs per-line coverage from every part (pytest, Node, V8 browser, xccov) mapped to the diff. Planned as a later step, backend and scripts first.
+- Changed lines at least 80 % covered (diff coverage): needs per-line coverage from every part (pytest, Node, V8 browser, xccov) mapped to the diff. Planned as a later step, backend and scripts first. Built for backend and scripts in 0117.
 - A fixed test file name per source file: the tests are grouped by topic (TipPacingTests covers two files), so a name rule would force splits.
