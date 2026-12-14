@@ -31,14 +31,14 @@ UPLOADS_ITS_FILES = {
     "_commit_staged": "_upload for each staged file and tile",
 }
 # Functions that write site files only under _staged() names; _commit_staged puts them in place and uploads them.
-WRITES_STAGED = {"_picture_meta", "_sharp"}
+WRITES_STAGED = {"_picture_entry", "_sharp"}
 # Functions that write only outside the site folder: nothing of theirs is published.
 NOT_PUBLISHED = {
     "State._save": "run state next to --state",
     "_write_whole": "helper for the state files",
     "save_ice_kept": "kept satellite ice in the state folder",
     "dwd_ladder_shadow": "comparison log in the state folder",
-    "publish_pictures": "this_run.deferred_pictures list in the state folder",
+    "_keep_deferred": "this_run.deferred_pictures list in the state folder",
     "Uploader.send": "temporary list of files for PUBLISH_UPLOAD",
     "record_deleted_files": "site_files and deleted_files lists in the state folder",
 }
@@ -151,7 +151,7 @@ def test_the_writers_that_upload_call_the_uploader():
 
 
 def test_staged_writers_write_only_under_staged_names():
-    # _picture_meta and _sharp write new pictures under "<name>.new" (stale copies audit #14); only
+    # _picture_entry and _sharp write new pictures under "<name>.new" (stale copies audit #14); only
     # _commit_staged moves them in place, and it uploads each one. A direct write would skip the upload.
     source = SCRIPT.read_text(encoding="utf-8")
     functions = dict(_functions(ast.parse(source)))
@@ -205,7 +205,7 @@ def test_the_order_check_finds_a_missing_send():
                             "            this_run.uploader.add(out / \"maps\" / \"index\")")
     assert broken.count("_upload_waiting()") == source.count("_upload_waiting()") - 1
     problems = naming_before_send(broken)
-    assert [p.split(":")[0] for p in problems] == ["publish_pictures", "weather_maps"], problems
+    assert [p.split(":")[0] for p in problems] == ["PictureLooks.look", "weather_maps"], problems
 
 
 def test_the_writer_check_finds_a_new_writer():
