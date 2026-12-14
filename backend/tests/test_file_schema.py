@@ -101,12 +101,12 @@ def test_no_schema_folder_says_so(tmp_path):
 
 
 def test_the_run_still_writes_a_bad_file_and_its_info_says_so(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(publish, "SCHEMA_CHECK", file_schema.Checker(file_schema.load()))
-    monkeypatch.setattr(publish, "SCHEMA_SECONDS", 0.0)
-    monkeypatch.setattr(publish, "SCHEMA_SKIPPED", 0)
-    monkeypatch.setattr(publish, "FILE_PRINTS", None)
-    monkeypatch.setattr(publish, "FILE_PRINTS_ROOT", tmp_path)
-    monkeypatch.setattr(publish, "UPLOADER", None)
+    monkeypatch.setattr(publish.this_run, "schema_check", file_schema.Checker(file_schema.load()))
+    monkeypatch.setattr(publish.this_run, "schema_seconds", 0.0)
+    monkeypatch.setattr(publish.this_run, "schema_skipped", 0)
+    monkeypatch.setattr(publish.this_run, "file_prints", None)
+    monkeypatch.setattr(publish.this_run, "file_prints_root", tmp_path)
+    monkeypatch.setattr(publish.this_run, "uploader", None)
     for i in range(5):
         publish.write(tmp_path / "clubs" / f"c{i}" / "forecast", {"generatedAt": f"2026-12-04T1{i}:00:00Z"})
     publish.write(tmp_path / "clubs" / "good" / "forecast", SAMPLE)
@@ -126,12 +126,12 @@ def test_the_run_still_writes_a_bad_file_and_its_info_says_so(tmp_path, monkeypa
 
 
 def test_past_the_time_budget_files_are_skipped_not_checked(tmp_path, monkeypatch):
-    monkeypatch.setattr(publish, "SCHEMA_CHECK", file_schema.Checker(file_schema.load()))
-    monkeypatch.setattr(publish, "FILE_PRINTS", None)
-    monkeypatch.setattr(publish, "FILE_PRINTS_ROOT", tmp_path)
-    monkeypatch.setattr(publish, "UPLOADER", None)
-    monkeypatch.setattr(publish, "SCHEMA_SECONDS", publish.SCHEMA_BUDGET_S)
-    monkeypatch.setattr(publish, "SCHEMA_SKIPPED", 0)
+    monkeypatch.setattr(publish.this_run, "schema_check", file_schema.Checker(file_schema.load()))
+    monkeypatch.setattr(publish.this_run, "file_prints", None)
+    monkeypatch.setattr(publish.this_run, "file_prints_root", tmp_path)
+    monkeypatch.setattr(publish.this_run, "uploader", None)
+    monkeypatch.setattr(publish.this_run, "schema_seconds", publish.SCHEMA_BUDGET_S)
+    monkeypatch.setattr(publish.this_run, "schema_skipped", 0)
     publish.write(tmp_path / "clubs" / "late" / "forecast", {"generatedAt": "x"})
     info = publish.schema_info()
     assert (info["schema"], info["schema_checked"], info["schema_skipped"]) == ("ok", 0, 1)
@@ -139,5 +139,5 @@ def test_past_the_time_budget_files_are_skipped_not_checked(tmp_path, monkeypatc
 
 
 def test_no_checker_no_info(monkeypatch):
-    monkeypatch.setattr(publish, "SCHEMA_CHECK", None)
+    monkeypatch.setattr(publish.this_run, "schema_check", None)
     assert publish.schema_info() == {}
