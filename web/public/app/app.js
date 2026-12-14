@@ -1962,7 +1962,7 @@ function laterWarningLine(headline) {
 }
 
 /** When the warnings were checked: earlier than the forecast file when the last check failed and the
- * one before stands in (up to 3 h, Warnings.checkedTime in the app). Older files lack `checkedAt`. */
+ * one before stands in (up to 3 h, Warnings.checkedTime in the app). The "unavailable" answer has no `checkedAt`. */
 function warningsCheckedAt(warnings, forecast) {
   return warnings?.checkedAt ?? forecast.generatedAt;
 }
@@ -2005,14 +2005,14 @@ function warningsCard(warnings, club, checkedAt, earlier = false) {
   return cardHtml(title, "triangle-alert", warningsBody(warnings, club, checkedAt, false, earlier), { cls: "warnings" });
 }
 
-/** False outside Germany, where DWD does not warn: then "no warning" must not be said. Older files lack `local`. */
+/** False outside Germany, where DWD does not warn: then "no warning" must not be said. */
 function localChecked(warnings) {
-  return warnings?.local?.checked !== false;
+  return !warnings || warnings.local.checked !== false;
 }
 
-/** True while the place's warnings are DWD's (Germany, and older files); else labels say "official". */
+/** True while the place's warnings are DWD's (Germany); else labels say "official". */
 function warningsIsDWD(warnings) {
-  return (warnings?.local?.source ?? "dwd") === "dwd";
+  return !warnings || warnings.local.source === "dwd";
 }
 
 function isDWD(w) {

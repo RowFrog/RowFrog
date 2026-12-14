@@ -12,7 +12,6 @@ struct RowFrogApp: App {
         if UserDefaults.standard.bool(forKey: DefaultsKey.freshStart), let id = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: id)
         }
-        PowerState.dropSavedSwitch()
         DiagnosisLog.start()
         // The widgets now keep their forecasts as files (WidgetForecasts).
         WidgetForecasts.dropOldCopies()

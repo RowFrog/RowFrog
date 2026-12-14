@@ -1,15 +1,11 @@
 name: Weather maps data check
 
 # Looks for free map layers and model grids for wind, temperature, feels like,
-# humidity, pressure, UV, lightning and fog (scripts/weather_maps_probe.py):
-# DWD GeoServer, EUMETSAT View and DWD's ICON-D2 open data. Runs when the
-# script changes, or by hand from the Actions tab. Nothing is stored.
+# humidity, pressure, UV, lightning and fog (scripts/probes/weather_maps_probe.py):
+# DWD GeoServer, EUMETSAT View and DWD's ICON-D2 open data. Runs by hand
+# from the Actions tab. Nothing is stored.
 
 on:
-  push:
-    paths:
-      - scripts/weather_maps_probe.py
-      - .github/workflows/weather-maps-probe.yml
   workflow_dispatch:
 
 permissions:
@@ -26,4 +22,4 @@ jobs:
           python-version-file: .python-version
       - uses: ./.github/actions/backend-pins
       - run: pip install -c backend/requirements-publish.txt httpx eccodes
-      - run: python3 scripts/weather_maps_probe.py
+      - run: python3 scripts/probes/weather_maps_probe.py

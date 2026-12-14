@@ -35,38 +35,21 @@ from . import (
     water_stations,
     weather_models,
 )
-from .club_forecast import (  # noqa: F401
+from .club_forecast import (
     ATTRIBUTION,
     FORECAST_HOURS,
-    ICE_CREDIT,
     NIGHT_TAIL_HOURS,
-    SATELLITE_WATER_CREDIT,
-    SERVICE_NOTICE,
-    STATION_CREDIT,
-    WARNING_CREDIT,
     ClubForecasts,
     ClubInputs,
     _from_now,
-    _hour_json,
-    _ice_json,
     _reasons_json,
-    _section_width_m,
     _utc,
-    _water_estimate_credit,
-    _water_estimate_json,
-    _water_station_json,
-    _with_nearby,
-    finish_night,
-    ice_credit,
     offers_choices,
 )
 from .errors import Unavailable
 from .forecast import LOCAL, _thunderstorm
 from .prepared import Prepared
-
-# Transition code: the names below are re-exported only so callers and tests that still say api.<name>
-# keep working. Remove once they import from club_forecast / run_state directly (next refactor PR).
-from .run_state import WATER_NETWORK_NAMES, RunState, WaterCounts  # noqa: F401
+from .run_state import RunState, WaterCounts
 from .score import HAIL_CODES, Light
 from .sources import bafu, dwd_warnings, geosphere_warnings, gkd, lake_temperature_satellite, meteoalarm, open_meteo, pegelonline
 
@@ -160,11 +143,6 @@ def __getattr__(name: str):
 _locations = locations.load()
 # Everything kept between calls in this process (one publish run, or the server's life).
 run = RunState()
-
-
-def reset_water_counts() -> None:
-    """Transition code: remove with the re-exports above (callers use run.reset_water_counts())."""
-    run.reset_water_counts()
 
 
 # Long enough to cover one publish run, so each station is asked once per run,

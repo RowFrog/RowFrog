@@ -1,15 +1,11 @@
 name: JPEG quality probe
 
 # Compares JPEG qualities for the satellite pictures against lossless
-# originals from Copernicus (scripts/jpeg_quality_probe.py) and keeps the
+# originals from Copernicus (scripts/probes/jpeg_quality_probe.py) and keeps the
 # originals on the ref refs/probe/jpeg-quality for side-by-side views. Runs
-# when the script changes, or by hand from the Actions tab.
+# by hand from the Actions tab.
 
 on:
-  push:
-    paths:
-      - scripts/jpeg_quality_probe.py
-      - .github/workflows/jpeg-quality.yml
   workflow_dispatch:
 
 permissions:
@@ -25,7 +21,7 @@ jobs:
           python-version-file: .python-version
       - uses: ./.github/actions/backend-pins
       - run: pip install -c backend/requirements-publish.txt -e "backend[satellite]"
-      - run: python3 scripts/jpeg_quality_probe.py "$RUNNER_TEMP/originals"
+      - run: python3 scripts/probes/jpeg_quality_probe.py "$RUNNER_TEMP/originals"
         env:
           CDSE_CLIENT_ID: ${{ secrets.CDSE_CLIENT_ID }}
           CDSE_CLIENT_SECRET: ${{ secrets.CDSE_CLIENT_SECRET }}

@@ -299,7 +299,7 @@ def test_switched_on_the_clubs_take_the_ladder_and_ask_open_meteo_nothing(monkey
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
     monkeypatch.setattr(publish, "_batched", lambda *a, **k: pytest.fail("asked Open-Meteo"))
     state = publish.State(None)
     publish.club_weather(state, [club], {"mrc"}, True, NOW)
@@ -314,7 +314,7 @@ def test_a_gap_in_the_ladder_sends_the_club_to_open_meteo(monkeypatch):
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3), gap_at=5))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3), gap_at=5))
     asked = []
 
     async def batched(points, hourly):
@@ -334,7 +334,7 @@ def test_switched_on_the_outlook_is_the_ladder_with_uv_and_yesterday_kept(monkey
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
     start = NOW.replace(minute=0)
 
     async def uv(client, lat, lon):

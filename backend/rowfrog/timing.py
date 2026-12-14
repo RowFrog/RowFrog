@@ -45,8 +45,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from rowfrog import file_names
-
 LEVELS = {"summary": 1, "detail": 2, "trace": 3}
 ITEMS_DAYS = 14
 TRACE_DAYS = 7
@@ -380,9 +378,6 @@ def _matching(path: Path, head: list[str]) -> Path:
         except OSError:
             first = []
         if first == head:
-            return candidate
-        if first[:2] == file_names.OLD_FIRST and first[2:] == head[2:]:
-            file_names.rename_first_columns(candidate, head)
             return candidate
         n += 1
         candidate = path.with_name(f"{path.stem}.{n}{path.suffix}")

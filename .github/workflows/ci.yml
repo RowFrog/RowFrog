@@ -225,27 +225,38 @@ jobs:
           # and above the longest green run (40 runs to 4 Dec 2026: newest Xcode
           # 8.3 min on average, longest 11.7; iOS 18 10.4 and 18.5; Xcode 26
           # 12.9 and 24.5).
+          # job_minutes / ui_minutes: the whole job's and the UI test step's
+          # limits (owner, 14 Dec 2026, after the CI time review). Xcode 26 hit
+          # the 60-min job limit on main on 11 Dec (green runs up to 49 min), so
+          # it gets 75; the UI tests on newest Xcode and iOS 18 average 9-12 min
+          # (longest 19), so 30 instead of 40.
           - name: newest Xcode
             runner: ${{ needs.newest-xcode.outputs.runner }}
             ios: ""
             decides: true
             unit_minutes: 20
+            job_minutes: 60
+            ui_minutes: 30
           - name: Xcode 26
             runner: ${{ inputs.info_runners == 'arm' && 'macos-26' || 'macos-26-intel' }}
             ios: "26"
             decides: false
             unit_minutes: 30
+            job_minutes: 75
+            ui_minutes: 40
           - name: iOS 18
             runner: ${{ inputs.info_runners == 'arm' && 'macos-15' || 'macos-15-intel' }}
             ios: "18"
             decides: false
             unit_minutes: 25
+            job_minutes: 60
+            ui_minutes: 30
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ !matrix.decides }}
     # A job normally takes 12 to 20 minutes. The unit test step once hung for
     # over 2 hours on the Xcode 26 runner (2026-11-03), so every step and the
     # job as a whole have a limit.
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.job_minutes }}
     defaults:
       run:
         working-directory: ios
@@ -311,7 +322,7 @@ jobs:
         # A hung UI test step once held the newest-Xcode job for 35 minutes
         # (#255). Four tap tests take up to about 18 minutes on the Intel runners,
         # the swipe tests (SwipeTests, up to 8 minutes of quick swipes) a few more.
-        timeout-minutes: 40
+        timeout-minutes: ${{ matrix.ui_minutes }}
         # The UI test runner on the Intel runners sometimes dies before any
         # test starts ("never finished bootstrapping", main after #238). Only
         # that case is tried once more, on a freshly booted simulator; a test

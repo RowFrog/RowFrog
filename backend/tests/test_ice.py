@@ -1,7 +1,7 @@
 import asyncio
 from datetime import UTC, date, datetime, timedelta
 
-from rowfrog import api, ice
+from rowfrog import api, club_forecast, ice
 from rowfrog.forecast import rowing_forecast
 from rowfrog.locations import Club, Lake, Point
 from rowfrog.score import Light
@@ -113,10 +113,10 @@ def test_api_ice_json(monkeypatch):
 
     monkeypatch.setattr(api.open_meteo, "fetch_daily_mean", daily)
     e = asyncio.run(api._ice(None, LAKE, None, datetime(2027, 1, 20, 10, tzinfo=UTC)))
-    body = api._ice_json(e)
+    body = club_forecast._ice_json(e)
     assert body["status"] == "frozen" and body["light"] == "red"
     assert body["days"][0]["date"] == "2027-01-20"
-    assert api._ice_json(None) == {"status": "unavailable", "light": None, "days": []}
+    assert club_forecast._ice_json(None) == {"status": "unavailable", "light": None, "days": []}
 
 
 def _pass(day, ice_px, water_px, pixels=1000):
