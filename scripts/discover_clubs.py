@@ -197,9 +197,9 @@ def main() -> int:
                 )
 
         club_id = re.sub(r"-e-v$", "", slug(tags["name"]))
-        if club_id in clubs:  # boathouse and clubhouse both tagged: keep the one nearer the water
-            if clubs[club_id]["_shoreM"] <= d:
-                continue
+        # Boathouse and clubhouse both tagged: keep the one nearer the water.
+        if club_id in clubs and clubs[club_id]["_shoreM"] <= d:
+            continue
         clubs[club_id] = {
             "id": club_id,
             "name": tags["name"],

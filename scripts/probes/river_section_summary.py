@@ -6,12 +6,13 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from pathlib import Path
 
 EACH, TOTAL = 10.0, 20.0
 
 
 def main() -> None:
-    rows = [r for f in sys.argv[1:] for r in json.load(open(f))]
+    rows = [r for f in sys.argv[1:] for r in json.loads(Path(f).read_text())]
     ok = [r for r in rows if "error" not in r]
     clubs = lambda rs: sum(len(r["clubs"]) for r in rs)  # noqa: E731
     print(f"stretches {len(rows)} (clubs {clubs(rows)}); surveyed {len(ok)} (clubs {clubs(ok)}); errors {len(rows) - len(ok)}")

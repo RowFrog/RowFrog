@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 LOWEST = 8
 FLOORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "testdata", "coverage-floor.json")
@@ -39,7 +40,7 @@ def table(rows):
 
 
 def pytest_report(path, only=None):
-    data = json.load(open(path))
+    data = json.loads(Path(path).read_text())
     inside = os.path.join(os.path.abspath(only), "") if only else ""
     picked = {name: f["summary"] for name, f in data["files"].items()
               if os.path.abspath(name).startswith(inside)}
@@ -54,7 +55,7 @@ def pytest_report(path, only=None):
 
 
 def node_report(path):
-    text = open(path, encoding="utf-8").read()
+    text = Path(path).read_text(encoding="utf-8")
     rows, total, folders = [], None, []
     for line in text.splitlines():
         # "ℹ   index.js   | 85.12 | 70.00 | 90.00 | uncovered lines", folders on
@@ -77,7 +78,7 @@ def node_report(path):
 
 
 def xccov_report(path):
-    targets = json.load(open(path))
+    targets = json.loads(Path(path).read_text())
     targets = targets.get("targets", targets) if isinstance(targets, dict) else targets
     targets = [t for t in targets if "Tests" not in t["name"]]
     rows = [(t["name"], 100 * t["lineCoverage"]) for t in targets]
@@ -158,7 +159,7 @@ def v8_report(folders, served):
 
 def floor_check(total, part, path=FLOORS):
     """(passed, Markdown line) for the total against the part's floor."""
-    data = json.load(open(path))
+    data = json.loads(Path(path).read_text())
     floor, tolerance = data["parts"][part], data["tolerance"]
     if total is None:
         return True, f"Floor {floor} %: no total to check.\n"

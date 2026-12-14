@@ -109,7 +109,7 @@ def pick(name: str, points: list[tuple[float, float]], elements: list[dict]) -> 
     named, others = [], []
     for e in elements:
         tags = e.get("tags", {})
-        if tags.get("water") in ("river", "canal", "stream") and not tags.get("natural") == "bay":
+        if tags.get("water") in ("river", "canal", "stream") and tags.get("natural") != "bay":
             continue
         try:
             rings = water_rings(e)

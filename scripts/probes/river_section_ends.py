@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter, defaultdict
+from pathlib import Path
 
 REACH_KM, MIN_KM = 25.0, 3.0
 BIG_KM, BIG_HARBOUR_KM2 = 40, 0.1
@@ -45,7 +46,7 @@ def side(r, key, cap):
 
 
 def main() -> None:
-    rows = [r for r in json.load(open(sys.argv[1])) if "error" not in r]
+    rows = [r for r in json.loads(Path(sys.argv[1]).read_text()) if "error" not in r]
     print(f"{len(rows)} stretches, {sum(len(r['clubs']) for r in rows)} clubs")
     kinds, lengths, per_river = Counter(), defaultdict(list), defaultdict(Counter)
     for r in rows:

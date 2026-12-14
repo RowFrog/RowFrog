@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import contextlib
 import fcntl
 import json
 import os
@@ -315,10 +316,8 @@ def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None 
             for tally in tallies.values():
                 tally.mark_added()  # a later write in the same run adds only what came since
         except BaseException:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp)
-            except OSError:
-                pass
             raise
     return body
 

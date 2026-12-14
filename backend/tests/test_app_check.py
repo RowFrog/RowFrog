@@ -83,7 +83,7 @@ def test_gkd_table_is_german_time_and_the_log_only_grows(tmp_path):
 
 
 def test_buoy_wind_is_lifted_to_10_m_and_only_full_hours_count(tmp_path):
-    assert ac.BUOY_TO_10M == pytest.approx(1.19, abs=0.01)
+    assert abs(ac.BUOY_TO_10M - 1.19) <= 0.01
     ac.merge_log(ac.log_path(tmp_path, "wind", "boje"), ac.parse_table(GKD_PAGE))
     ac.merge_log(ac.log_path(tmp_path, "water", "boje"), ac.parse_table(GKD_PAGE))
     p = mc.Point("buoy", "Buoy", 48.0, 11.125, 1, gkd={"wind": "boje", "water": "boje"})
