@@ -426,7 +426,7 @@ Every outside request of the forecast run, the model check, the GKD log and the 
 
 ## Moved aside
 
-Finished one-off probes (river section survey, river gauge check, weather maps, Austrian and Swiss warnings, JPEG quality) are in `scripts/probes/`, their workflows in `scripts/probes/workflows/`. `scripts/probes/README.md` says what each answered and how to run one again.
+Finished one-off probes (weather maps, Austrian and Swiss warnings, JPEG quality) are in `scripts/probes/`, their workflows in `scripts/probes/workflows/`. The river section survey and river gauge probes were deleted on 14 Dec 2026 (#992); their results come from the River sections and River gauges workflows. `scripts/probes/README.md` says what each answered and how to run one again or bring a deleted one back from git history.
 
 ## Screenshot matrix (owner, 12 Nov 2026)
 
