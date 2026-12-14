@@ -23,6 +23,8 @@ Rules for every session (Claude or person) that changes this repository.
 - Tests use the offline test kit. Live services stay off unless the owner approves each case.
 - A new logic file comes with its tests (decision 0092); coverage may not drop below
   `testdata/coverage-floor.json` (decision 0091).
+- Changed backend and script lines of a PR are at least 80 % covered; `Refactor:` PRs only
+  get the report (decision 0117).
 - Readability counts in `testdata/lint-counts.json` may shrink, never grow (decision 0113).
 
 ## Facts
