@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Answers the river and water questions from downloaded OpenStreetMap
-extracts instead of the busy public Overpass servers (the river section
-survey, and build_river_sections.py for the river sections the app uses).
+extracts instead of the busy public Overpass servers (build_river_sections.py,
+for the river sections the app uses).
 
-The workflow (river-section-survey.yml) downloads the Geofabrik extracts for
+The workflow "River sections" (river-sections.yml) downloads the Geofabrik extracts for
 Germany, Austria and Switzerland and filters them with osmium into
   lines.osm.pbf        river and canal lines, weirs, dams, locks, waterfalls, river km signs
   water.geojsonseq     water areas (natural=water, landuse=reservoir, riverbank)
-This module loads them and hands river_section_survey.survey() the same kind
+This module loads them and hands build_river_sections.py the same kind
 of elements an Overpass query would. With `lakes=True` it also keeps the
 lakes and reservoirs big enough to lie on a river (a weir's backwater such as
 the Harkortsee), for the section outlines. Data © OpenStreetMap contributors, ODbL.
@@ -94,7 +94,7 @@ class Extract:
         print(f"extract: {len(self.ways)} lines, {len(self.nodes)} barrier/km nodes, {len(self.water)} river areas", flush=True)
 
     def query(self, lat: float, lon: float, max_km: float, prefer: str = "") -> dict:
-        """Like river_section_survey.query(): the waters near the point, the
+        """Like an Overpass query: the waters near the point, the
         named river and the lines touching it, and weirs/locks in a box."""
         k = math.cos(math.radians(lat))
         near_d = 1.5 / 110.574

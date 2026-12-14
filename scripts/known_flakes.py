@@ -68,8 +68,10 @@ def report(job: str, found: list[tuple[str, str]], flakes: list[dict]) -> list[s
     for where, message, flake in labelled:
         if message.startswith(COMPILE):
             known = "**compile error**"
+        elif flake:
+            known = f"{flake['id']}: {flake['note']}"
         else:
-            known = f"{flake['id']}: {flake['note']}" if flake else "**NEW**"
+            known = "**NEW**"
         lines.append(f"| {where} | {known} | {message[:200].replace('|', '/')} |")
     return lines
 

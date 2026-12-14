@@ -965,7 +965,7 @@ def nearby_water(
         values = {"wind_ms": w, "gust_ms": g, "wave_m": wave, "vis_m": vis, "rain_mm": r}
         cause = full.reasons[0][0] if full.reasons else None
         out[rows[0][h].time] = Nearby(
-            full.light, cause, values.get(_NEARBY_VALUE.get(cause or "", ""), None),
+            full.light, cause, values.get(_NEARBY_VALUE.get(cause or "", "")),
             w, g, wave, vis, r, other.light, other.reasons[0][0] if other.reasons else None,
         )
     return out
@@ -1038,7 +1038,7 @@ def _nearby_water_loop(
         values = {"wind_ms": wind, "gust_ms": gust, "wave_m": wave, "vis_m": vis, "rain_mm": rain}
         cause = full.reasons[0][0] if full.reasons else None
         out[at_points[0].time] = Nearby(
-            full.light, cause, values.get(_NEARBY_VALUE.get(cause or "", ""), None),
+            full.light, cause, values.get(_NEARBY_VALUE.get(cause or "", "")),
             wind, gust, wave, vis, rain, other.light, other.reasons[0][0] if other.reasons else None,
         )
     return out
