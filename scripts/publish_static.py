@@ -71,6 +71,7 @@ import httpx
 
 from rowfrog import (
     api,
+    club_forecast,
     call_log,
     file_schema,
     helper_plan,
@@ -80,6 +81,7 @@ from rowfrog import (
     outage,
     outlines,
     place_log,
+    run_state,
     sleet,
     source_status,
     timing,
@@ -262,7 +264,7 @@ def count_club_water(club: locations.Club, body: dict, now: datetime, lakes: dic
 
 def water_lines() -> list[str]:
     """One line per water network (GKD, PEGELONLINE, BAFU): what its stations did this run."""
-    return [api.run.water_counts[n].line(n) for n in api.WATER_NETWORK_NAMES]
+    return [api.run.water_counts[n].line(n) for n in run_state.WATER_NETWORK_NAMES]
 
 
 def run_summary(started: datetime, finished: datetime) -> str:
@@ -274,7 +276,7 @@ def run_summary(started: datetime, finished: datetime) -> str:
 
     water = ", ".join(
         f"{name} {len(api.run.water_counts[n].readings)}/{len(api.run.water_counts[n].asked)}"
-        for n, name in api.WATER_NETWORK_NAMES.items()
+        for n, name in run_state.WATER_NETWORK_NAMES.items()
     )
     minutes = (finished - started).total_seconds() / 60
     return (
@@ -303,7 +305,7 @@ def run_counts() -> dict:
         "old_views": len(RUN.old_views),
         "model_run": RUN.model_run,
         "water": {name: [len(api.run.water_counts[n].readings), len(api.run.water_counts[n].asked)]
-                  for n, name in api.WATER_NETWORK_NAMES.items()},
+                  for n, name in run_state.WATER_NETWORK_NAMES.items()},
     }
 
 
@@ -1031,7 +1033,7 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
     """The other weather models the confirmed clubs offer (the app's hidden model
     picker), loaded every 3 hours with one request per model. Returns the
     (club, model) pairs that have a forecast."""
-    confirmed = [c for c in clubs if api.offers_choices(c)]
+    confirmed = [c for c in clubs if club_forecast.offers_choices(c)]
     by_model: dict[str, list[locations.Club]] = {}
     for club in confirmed:
         for choice in weather_models.choices_for(club.launch_point.lat, club.launch_point.lon):
@@ -1339,7 +1341,7 @@ def publish_ice_map(out: Path, lake_ids: list[str], today: date) -> None:
             "iceShare": round(newest.ice_share, 2),
             "bbox": [round(v, 5) for v in newest.bbox],
             "image": "ice.png",
-            "attribution": api.ice_credit(newest.day.year),
+            "attribution": club_forecast.ice_credit(newest.day.year),
             "v": _picture_version(png_path),  # always ice.png: the apps add the mark to its address
         }
         write(meta_path, meta)
@@ -2634,7 +2636,7 @@ def main() -> int:
 def publish(args, now: datetime, state: State) -> int:
     global RUN, LADDER
     RUN = RunCounts()
-    api.reset_water_counts()
+    api.run.reset_water_counts()
     with timing.step("start-up"):
         used_clubs, used_lakes, with_usage = usage_now()
     print(f"Used: {len(used_clubs)} clubs, {len(used_lakes)} lakes{'' if with_usage else ' (no usage counter)'}")

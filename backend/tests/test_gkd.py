@@ -197,7 +197,7 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
 
     from rowfrog import api
 
-    api.reset_water_counts()
+    api.run.reset_water_counts()
     now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
     kept = gkd.WaterTemperature(datetime(2026, 10, 18, 4, 0, tzinfo=UTC), 12.1)
@@ -234,7 +234,7 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
     )
     assert p.line("pegelonline").startswith("PEGELONLINE: 1 stations asked, 2 requests (at most 2 per station), 0 with a value,")
     assert b.line("bafu").startswith("BAFU: 0 stations asked, 0 requests")
-    api.reset_water_counts()
+    api.run.reset_water_counts()
 
 
 def test_gkd_pages_go_two_at_a_time_unless_gkd_at_once_says_otherwise(monkeypatch):

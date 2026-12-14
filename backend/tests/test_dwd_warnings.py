@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import httpx
 from fastapi.testclient import TestClient
 
-from rowfrog import api, locations
+from rowfrog import api, club_forecast, locations
 from rowfrog.forecast import rowing_forecast, warning_topic
 from rowfrog.score import Light
 from rowfrog.sources import dwd_warnings, open_meteo
@@ -130,7 +130,7 @@ def test_worst_weather_warning_names_the_topic():
     (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
     assert ("weather_warning", Light.RED) in hour.assessment.reasons
     assert hour.warning_topic == "wind"
-    assert {"condition": "weather_warning", "light": "red", "topic": "wind"} in api._hour_json(hour)["reasons"]
+    assert {"condition": "weather_warning", "light": "red", "topic": "wind"} in club_forecast._hour_json(hour)["reasons"]
 
 
 def test_sample_frost_warning_shows_but_leaves_the_light_alone(monkeypatch):

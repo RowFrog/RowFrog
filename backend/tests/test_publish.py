@@ -370,11 +370,12 @@ def test_dew_point_and_feels_like_are_worked_out():
 
 
 def test_old_forecast_hours_are_left_out():
-    from rowfrog import api
+    from rowfrog import club_forecast
+
 
     payload = {"hourly": {"time": [f"2026-10-18T{h:02d}:00" for h in range(3, 9)]}}
     weather = open_meteo.parse(payload)
-    kept = api._from_now(weather, utc(18, 5, 40))
+    kept = club_forecast._from_now(weather, utc(18, 5, 40))
     assert [h.time.hour for h in kept] == [5, 6, 7, 8]
 
 
@@ -1017,7 +1018,7 @@ def test_the_run_ends_with_one_summary_line(monkeypatch):
     run.views, run.empty_views, run.old_views = ["x"], [], ["x"]
     run.forecasts, run.no_water = 2, {"no station": 1, "station without reading": 0}
     monkeypatch.setattr(publish, "RUN", run)
-    api.reset_water_counts()
+    api.run.reset_water_counts()
     api.run.water_counts["gkd"].asked = {"gkd:1", "gkd:2"}
     api.run.water_counts["gkd"].readings = {"gkd:1": utc(23, 13)}
     line = publish.run_summary(utc(23, 14, 0), utc(23, 14, 16))
@@ -1026,7 +1027,7 @@ def test_the_run_ends_with_one_summary_line(monkeypatch):
         " · water with a value/asked GKD 1/2, PEGELONLINE 0/0, BAFU 0/0 · forecasts 2, 1 without water"
         " · lake views 1, 0 empty, 1 older than 13 h"
     )
-    api.reset_water_counts()
+    api.run.reset_water_counts()
 
 
 def test_gap_share_goes_into_the_satellite_file_and_stays(tmp_path, monkeypatch):
