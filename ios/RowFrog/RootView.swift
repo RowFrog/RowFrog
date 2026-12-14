@@ -48,9 +48,11 @@ struct RootView: View {
         _gate = State(initialValue: gate)
         // What the last visit showed, read before the first frame (decision 0046), once.
         if isNew {
+            StartTimes.reach(.rootView)
             let primeStart = Date.now
-            ColdStart.prime(locations: store, forecasts: forecasts, api: api)
-            StartTimes.reach(.keptPageRead, extra: "\(StartTimes.ms(Date.now.timeIntervalSince(primeStart))) ms")
+            let parts = ColdStart.prime(locations: store, forecasts: forecasts, api: api)
+            let total = "\(StartTimes.ms(Date.now.timeIntervalSince(primeStart))) ms"
+            StartTimes.reach(.keptPageRead, extra: parts.isEmpty ? total : "\(total): \(parts)")
         }
     }
 

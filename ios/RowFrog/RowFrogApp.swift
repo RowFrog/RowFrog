@@ -12,10 +12,17 @@ struct RowFrogApp: App {
         if UserDefaults.standard.bool(forKey: DefaultsKey.freshStart), let id = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: id)
         }
+        // The kept files of the first page are read on a side thread while the app sets up (decision 0120).
+        startReadingAhead()
         DiagnosisLog.start()
         // The widgets now keep their forecasts as files (WidgetForecasts).
         WidgetForecasts.dropOldCopies()
         Tutorial.configureTips()
+        StartTimes.reach(.appSetUp)
+    }
+
+    private func startReadingAhead() {
+        KeptPrefetch.shared.startColdStart(api: APIClient.fromBundle()) { AppSettings.shared.pickedModel(for: $0) }
     }
 
     var body: some Scene {
