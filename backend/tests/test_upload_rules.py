@@ -26,7 +26,7 @@ WRITE_METHODS = {"write_bytes", "write_text", "rename", "symlink_to", "copytree"
 
 # Functions that write a site file and hand it to the uploader themselves.
 UPLOADS_ITS_FILES = {
-    "write": "UPLOADER.add after each changed file",
+    "write": "this_run.uploader.add after each changed file",
     "publish_ice_map": "_upload(ice.png)",
     "_commit_staged": "_upload for each staged file and tile",
 }
@@ -38,7 +38,7 @@ NOT_PUBLISHED = {
     "_write_whole": "helper for the state files",
     "save_ice_kept": "kept satellite ice in the state folder",
     "dwd_ladder_shadow": "comparison log in the state folder",
-    "publish_pictures": "DEFERRED_PICTURES list in the state folder",
+    "publish_pictures": "this_run.deferred_pictures list in the state folder",
     "Uploader.send": "temporary list of files for PUBLISH_UPLOAD",
     "record_deleted_files": "site_files and deleted_files lists in the state folder",
 }
@@ -84,24 +84,25 @@ def _call_name(node: ast.Call) -> str:
     f = node.func
     if isinstance(f, ast.Name):
         return f.id
-    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
-        return f"{f.value.id}.{f.attr}"
+    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name | ast.Attribute):
+        inner = _call_name(ast.Call(func=f.value, args=[], keywords=[]))
+        return f"{inner}.{f.attr}" if inner else ""
     return ""
 
 
 def _step(node: ast.Call) -> str | None:
     """What a call does for rule 3: hands a file to the uploader, sends what waits, or writes a naming file.
 
-    UPLOADER.add of an index counts as a naming file, UPLOADER.add of anything else as an upload.
+    this_run.uploader.add of an index counts as a naming file, this_run.uploader.add of anything else as an upload.
     """
     call = _call_name(node)
     if call in UPLOAD_CALLS:
         return "upload"
-    if call in SEND_CALLS or call == "UPLOADER.send":
+    if call in SEND_CALLS or call == "this_run.uploader.send":
         return "send"
     if call in NAMING_CALLS:
         return "names"
-    if call == "UPLOADER.add":
+    if call == "this_run.uploader.add":
         return "names" if "index" in ast.unparse(node.args[0]) else "upload"
     return None
 
@@ -146,7 +147,7 @@ def test_the_writers_that_upload_call_the_uploader():
     functions = dict(_functions(ast.parse(source)))
     for name in UPLOADS_ITS_FILES:
         calls = {_call_name(n) for n in ast.walk(functions[name]) if isinstance(n, ast.Call)}
-        assert calls & {"_upload", "UPLOADER.add"}, f"{name} writes site files but never hands them to the uploader"
+        assert calls & {"_upload", "this_run.uploader.add"}, f"{name} writes site files but never hands them to the uploader"
 
 
 def test_staged_writers_write_only_under_staged_names():
@@ -200,8 +201,8 @@ def test_the_order_check_finds_a_missing_send():
     # satellite file and before the maps index, and it names both places.
     source = SCRIPT.read_text(encoding="utf-8")
     broken = source.replace("_upload_waiting()  # the pictures first", "pass  # the pictures first")
-    broken = broken.replace("            UPLOADER.send()\n            UPLOADER.add(out / \"maps\" / \"index\")",
-                            "            UPLOADER.add(out / \"maps\" / \"index\")")
+    broken = broken.replace("            this_run.uploader.send()\n            this_run.uploader.add(out / \"maps\" / \"index\")",
+                            "            this_run.uploader.add(out / \"maps\" / \"index\")")
     assert broken.count("_upload_waiting()") == source.count("_upload_waiting()") - 1
     problems = naming_before_send(broken)
     assert [p.split(":")[0] for p in problems] == ["publish_pictures", "weather_maps"], problems
@@ -219,7 +220,7 @@ def test_commit_puts_every_staged_file_and_tile_in_place_and_uploads_it(tmp_path
     (folder / "satellite-latest-tiles").mkdir()
     (folder / "satellite-latest-tiles" / "0-0.jpg").write_bytes(b"old tile")
     added = []
-    monkeypatch.setattr(publish, "UPLOADER", type("Recorder", (), {"add": lambda self, p: added.append(p)})())
+    monkeypatch.setattr(publish.this_run, "uploader", type("Recorder", (), {"add": lambda self, p: added.append(p)})())
     staged: list = []
     publish._staged(folder / "satellite-latest.jpg", staged).write_bytes(b"new")
     tiles = publish._staged(folder / "satellite-latest-tiles", staged)

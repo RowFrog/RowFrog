@@ -3,7 +3,7 @@ network (api.py, code review finding 4): the same JSON the API serves."""
 
 from datetime import UTC, datetime, timedelta
 
-from rowfrog import api
+from rowfrog import api, club_forecast
 from rowfrog.sources import open_meteo
 from rowfrog.sun import sun_days
 
@@ -26,7 +26,7 @@ def test_a_forecast_is_built_from_given_inputs_alone(monkeypatch):
     monkeypatch.setattr(api.httpx, "AsyncClient", no_network)
     club = api._locations.clubs["mrc-1880"]
     lake = api._locations.lakes[club.lake_id]
-    inputs = api.ClubInputs(
+    inputs = club_forecast.ClubInputs(
         weather=[_hour(NOW + timedelta(hours=i)) for i in range(48)], outlook=None, station=None, water=None,
         water_history=[], warnings_block={"active": []}, warnings=[], estimate=None, water_model_c=13.5,
         ice_estimate=None, air_days=None, gauge=None, readings=None, level_lake=None, levels=None,
@@ -47,7 +47,7 @@ def test_the_water_near_the_launch_point_sets_the_light(monkeypatch):
     grid = api.lake_grid(club.lake_id, api.outlines.load(club.lake_id))
     hours = [_hour(NOW + timedelta(hours=i)) for i in range(48)]
     foggy = [[replace(h, visibility_m=300.0) for h in hours] for _ in grid.samples]
-    inputs = api.ClubInputs(
+    inputs = club_forecast.ClubInputs(
         weather=hours, outlook=None, station=None, water=None, water_history=[], warnings_block={"active": []},
         warnings=[], estimate=None, water_model_c=16.0, ice_estimate=None, air_days=None, gauge=None, readings=None,
         level_lake=None, levels=None, lake_weather=foggy,
@@ -64,7 +64,7 @@ def test_the_water_near_the_launch_point_sets_the_light(monkeypatch):
 
 
 def _inputs(hours):
-    return api.ClubInputs(
+    return club_forecast.ClubInputs(
         weather=hours, outlook=None, station=None, water=None, water_history=[], warnings_block={"active": []},
         warnings=[], estimate=None, water_model_c=13.5, ice_estimate=None, air_days=None, gauge=None, readings=None,
         level_lake=None, levels=None,
@@ -115,7 +115,7 @@ def test_plain_json_is_jsonable_encoder(monkeypatch):
     monkeypatch.setattr(api.httpx, "AsyncClient", None)
     club = api._locations.clubs["mrc-1880"]
     lake = api._locations.lakes[club.lake_id]
-    inputs = api.ClubInputs(
+    inputs = club_forecast.ClubInputs(
         weather=[_hour(NOW + timedelta(hours=i)) for i in range(48)], outlook=None, station=None, water=None,
         water_history=[], warnings_block={"active": []}, warnings=[], estimate=None, water_model_c=13.5,
         ice_estimate=None, air_days=None, gauge=None, readings=None, level_lake=None, levels=None,

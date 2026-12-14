@@ -1,7 +1,7 @@
 import asyncio
 from datetime import UTC, datetime
 
-from rowfrog import api, water_stations
+from rowfrog import api, club_forecast, water_stations
 from rowfrog.sources import bafu, pegelonline
 
 
@@ -61,10 +61,10 @@ def test_pegelonline_station_credit_and_place(monkeypatch):
     club = next(c for c, s in water_stations._load().items() if s.network == "pegelonline")
     station = water_stations._load()[club]
     assert asyncio.run(api._water(None, station, datetime(2026, 10, 18, 6, tzinfo=UTC)))[0] == reading
-    block = api._water_station_json(station)
+    block = club_forecast._water_station_json(station)
     assert block["network"] == "pegelonline" and block["name"] == station.name and block["distanceKm"] == station.distance_km
     assert block["url"] is None and block["lat"] == station.lat
-    assert api._water_station_json(water_stations.Station("gkd", "starnberg-16663002")) is None
+    assert club_forecast._water_station_json(water_stations.Station("gkd", "starnberg-16663002")) is None
 
 
 def test_bafu_values_newest_first_and_credited(monkeypatch):
@@ -78,4 +78,4 @@ def test_bafu_values_newest_first_and_credited(monkeypatch):
     bern = api._locations.clubs["rowing-club-bern"]
     station = water_stations.for_club(bern, api._locations.lakes[bern.lake_id])
     assert (station.network, station.id) == ("bafu", "2135")
-    assert api.STATION_CREDIT["bafu"].startswith("Water temperature: Bundesamt für Umwelt BAFU")
+    assert club_forecast.STATION_CREDIT["bafu"].startswith("Water temperature: Bundesamt für Umwelt BAFU")
