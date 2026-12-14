@@ -28,3 +28,4 @@ One naming style for all of the Pi's data (shared plan, pick N2 B) keeps files r
 - The Pi's script folder: `runs.csv` → `runs_YYYY-MM.csv`, `SOURCES_STATUS` → `sources_status.json`, `summary_history.jsonl` and `lake_grids` in its scripts (own PR there).
 - Report files: RowFrog writes `REPORTS/budget_<date>.md/.json`, `budget_latest.md` and `call_costs_latest.json`, and `model_check_latest.md` (`scripts/local/pi/run.sh`); the Pi's script folder copies the rest. The Pi project's pages read the new names first and the old ones as fallback (agreed 6 Dec 2026), so the old files are left to age out.
 - `services-state.json` belongs to the Pi project's connection monitor, which renames it to `services_state.json`; RowFrog reads the new name first and the old one until then.
+- 14 Dec 2026: the one-time move (`file_names.py`) was removed once the Pi's readers no longer used the old names (transition code T1, decision 0115).
