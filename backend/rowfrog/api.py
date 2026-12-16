@@ -724,34 +724,30 @@ async def _water(
         water, history = cached[1]
         if water is not None and now - water.time <= gkd.MAX_AGE:
             return water, history
+    got = await _ask_station(client, station, now, counts)
+    if got is not None:
+        return got
+    saved = prepared.last_water.get(station.key)
+    if saved and now - saved[0].time <= gkd.MAX_AGE:
+        counts.readings[station.key] = saved[0].time
+        counts.kept.add(station.key)
+        return saved
+    return None, []
+
+
+async def _ask_station(
+    client: httpx.AsyncClient, station: water_stations.Station, now: datetime, counts: WaterCounts
+) -> tuple[gkd.WaterTemperature, list[gkd.WaterTemperature]] | None:
+    """Asks the station, twice when the first try fails and the outage rule allows it; None without a reading."""
     for attempt in (1, 2):
-        if run.gkd_rejected_until.get(station.key, 0.0) > time.monotonic():
-            if attempt == 1:
-                counts.paused.add(station.key)
-            break
-        if _failed_recently(station.key):
-            if attempt == 1:
-                counts.after_failure.add(station.key)
-            break
+        if _held_back(station, counts, attempt):
+            return None
         counts.requests[station.key] = counts.requests.get(station.key, 0) + 1
         try:
-            if station.network == "pegelonline":
-                water, history = await pegelonline.fetch_recent(client, station.id, now)
-            elif station.network == "bafu":
-                water, history = await bafu.fetch_recent(client, station.id, now)
-            else:
-                water, history = await gkd.fetch_recent(client, station.id, now, station.kind)
+            water, history = await _fetch_station(client, station, now)
         except (httpx.HTTPError, ValueError) as e:
-            logging.getLogger(__name__).warning("%s failed for %s (try %d): %r", station.network, station.id, attempt, e)
-            if isinstance(e, gkd.Rejected):
-                run.gkd_rejected_until[station.key] = time.monotonic() + GKD_REJECTED_PAUSE
-                counts.failed.add(station.key)
-                break
-            status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
-            if not outage.own_retry(e, status):  # the outage rule takes over: no second try
-                run.failed_at[station.key] = time.monotonic()
-                counts.failed.add(station.key)
-                break
+            if _give_up(station, counts, attempt, e):
+                return None
             if attempt == 1:
                 await timing.asleep("gkd retry", 2)
             continue
@@ -763,16 +759,46 @@ async def _water(
             return water, history
         run.failed_at[station.key] = time.monotonic()
         counts.failed.add(station.key)
-        break  # the station has gone quiet; an older reading would be older still
-    else:
-        run.failed_at[station.key] = time.monotonic()  # both tries failed
+        return None  # the station has gone quiet; an older reading would be older still
+    run.failed_at[station.key] = time.monotonic()  # both tries failed
+    counts.failed.add(station.key)
+    return None
+
+
+def _held_back(station: water_stations.Station, counts: WaterCounts, attempt: int) -> bool:
+    """Whether the station is not asked now: its page was rejected by GKD's firewall lately, or it failed lately."""
+    if run.gkd_rejected_until.get(station.key, 0.0) > time.monotonic():
+        if attempt == 1:
+            counts.paused.add(station.key)
+        return True
+    if _failed_recently(station.key):
+        if attempt == 1:
+            counts.after_failure.add(station.key)
+        return True
+    return False
+
+
+async def _fetch_station(client: httpx.AsyncClient, station: water_stations.Station, now: datetime):
+    if station.network == "pegelonline":
+        return await pegelonline.fetch_recent(client, station.id, now)
+    if station.network == "bafu":
+        return await bafu.fetch_recent(client, station.id, now)
+    return await gkd.fetch_recent(client, station.id, now, station.kind)
+
+
+def _give_up(station: water_stations.Station, counts: WaterCounts, attempt: int, e: Exception) -> bool:
+    """After a failed try: whether to stop asking (a firewall rejection, or the outage rule takes over)."""
+    logging.getLogger(__name__).warning("%s failed for %s (try %d): %r", station.network, station.id, attempt, e)
+    if isinstance(e, gkd.Rejected):
+        run.gkd_rejected_until[station.key] = time.monotonic() + GKD_REJECTED_PAUSE
         counts.failed.add(station.key)
-    saved = prepared.last_water.get(station.key)
-    if saved and now - saved[0].time <= gkd.MAX_AGE:
-        counts.readings[station.key] = saved[0].time
-        counts.kept.add(station.key)
-        return saved
-    return None, []
+        return True
+    status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else None
+    if not outage.own_retry(e, status):  # the outage rule takes over: no second try
+        run.failed_at[station.key] = time.monotonic()
+        counts.failed.add(station.key)
+        return True
+    return False
 
 
 @_get("/clubs/{club_id}/forecast")
@@ -801,63 +827,14 @@ async def _club_forecast(club_id: str, picked: weather_models.Choice | None) -> 
 
 async def _club_inputs(club: locations.Club, picked: weather_models.Choice | None, now: datetime) -> ClubInputs:
     """Loads a club's inputs: from api.prepared or the short cache where there, else from the sources."""
-    club_id = club.id
     lake = _locations.lakes[club.lake_id]
     station = water_stations.for_club(club, lake)
     async with httpx.AsyncClient() as client:
-        cached = run.forecasts.get(club_id)
-        if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
-            weather, water, water_history, outlook = cached[1]
-        else:
-            weather = prepared.weather.pop(club_id, None)
-            if weather is None:
-                try:
-                    weather = await open_meteo.fetch(client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS)
-                except httpx.HTTPError as e:
-                    logging.getLogger(__name__).warning("Open-Meteo unavailable for %s: %r", club_id, e)
-                    raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
-            water, water_history = None, []
-            if station:
-                water, water_history = await _water(client, station, now)
-            # Yesterday and the next 7 days for the charts; the forecast works without it.
-            if club_id in prepared.outlook:
-                outlook = prepared.outlook.pop(club_id)
-            else:
-                try:
-                    outlook = await open_meteo.fetch_outlook(client, club.launch_point.lat, club.launch_point.lon)
-                except httpx.HTTPError:
-                    outlook = None
-            run.forecasts[club_id] = (time.monotonic(), (weather, water, water_history, outlook))
+        weather, water, water_history, outlook = await _club_weather_and_water(client, club, station, now)
         if picked is not None:
-            key = f"{club_id}@{picked.id}"
-            cached = run.forecasts.get(key)
-            if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
-                weather = cached[1]
-            else:
-                other = prepared.weather.pop(key, None)
-                if other is None:
-                    try:
-                        other = await open_meteo.fetch(
-                            client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS, models=picked.id
-                        )
-                    except httpx.HTTPError as e:
-                        raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
-                weather = _filled(other, weather)
-                run.forecasts[key] = (time.monotonic(), weather)
+            weather = await _picked_weather(client, club, picked, weather)
         warnings_block, warnings = await _warnings(client, club, now)
-        estimate = None
-        if water is None and prepared.satellite_water.get(lake.id):
-            today = now.astimezone(LOCAL).date()
-            temps = await _air_days(client, lake, today)
-            estimate = water_estimate.estimate(prepared.satellite_water[lake.id], temps or [], today)
-        # Neither a station nor a recent satellite reading: worked out from the air alone, all year.
-        water_model_c = None
-        if water is None and estimate is None and lake.kind == "lake":
-            today = now.astimezone(LOCAL).date()
-            water_model_c = water_estimate.from_air(await _air_days(client, lake, today) or [], today)
-        ice_estimate = await _ice(client, lake, water.celsius if water else None, now, estimate.celsius if estimate else None)
-        # For the water forecast; lakes only, since a river's water comes from upstream.
-        air_days = await _air_days(client, lake, now.astimezone(LOCAL).date()) if lake.kind == "lake" else None
+        estimate, water_model_c, ice_estimate, air_days = await _water_estimates(client, lake, water, now)
         gauge = river.gauge_for(club.id) if lake.kind == "river" else None
         readings = await _gauge_readings(client, gauge) if gauge else None
         # Lakes lowered on purpose (Forggensee in winter): the level from the lake's gauge.
@@ -865,6 +842,68 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
         levels = await _lake_levels(client, level_lake) if level_lake else None
     return ClubInputs(weather, outlook, station, water, water_history, warnings_block, warnings, estimate, water_model_c,
                       ice_estimate, air_days, gauge, readings, level_lake, levels, _loaded_lake_weather(lake.id))
+
+
+async def _club_weather_and_water(client: httpx.AsyncClient, club: locations.Club, station, now: datetime) -> tuple:
+    """The club's weather, water reading and history, and outlook: from the short cache, api.prepared or the sources."""
+    club_id = club.id
+    cached = run.forecasts.get(club_id)
+    if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
+        return cached[1]
+    weather = prepared.weather.pop(club_id, None)
+    if weather is None:
+        try:
+            weather = await open_meteo.fetch(client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS)
+        except httpx.HTTPError as e:
+            logging.getLogger(__name__).warning("Open-Meteo unavailable for %s: %r", club_id, e)
+            raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
+    water, water_history = None, []
+    if station:
+        water, water_history = await _water(client, station, now)
+    # Yesterday and the next 7 days for the charts; the forecast works without it.
+    if club_id in prepared.outlook:
+        outlook = prepared.outlook.pop(club_id)
+    else:
+        try:
+            outlook = await open_meteo.fetch_outlook(client, club.launch_point.lat, club.launch_point.lon)
+        except httpx.HTTPError:
+            outlook = None
+    run.forecasts[club_id] = (time.monotonic(), (weather, water, water_history, outlook))
+    return weather, water, water_history, outlook
+
+
+async def _picked_weather(client: httpx.AsyncClient, club: locations.Club, picked: weather_models.Choice, weather: list) -> list:
+    """The weather from the model the user picked, its gaps filled from the usual `weather`."""
+    key = f"{club.id}@{picked.id}"
+    cached = run.forecasts.get(key)
+    if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
+        return cached[1]
+    other = prepared.weather.pop(key, None)
+    if other is None:
+        try:
+            other = await open_meteo.fetch(client, club.launch_point.lat, club.launch_point.lon, hours=FETCH_HOURS, models=picked.id)
+        except httpx.HTTPError as e:
+            raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
+    weather = _filled(other, weather)
+    run.forecasts[key] = (time.monotonic(), weather)
+    return weather
+
+
+async def _water_estimates(client: httpx.AsyncClient, lake: locations.Lake, water, now: datetime) -> tuple:
+    """Without a station reading: the satellite estimate, else (lakes) the estimate from the air alone, all year;
+    then the ice estimate, and the air days for the water forecast (lakes only, a river's water comes from upstream)."""
+    estimate = None
+    if water is None and prepared.satellite_water.get(lake.id):
+        today = now.astimezone(LOCAL).date()
+        temps = await _air_days(client, lake, today)
+        estimate = water_estimate.estimate(prepared.satellite_water[lake.id], temps or [], today)
+    water_model_c = None
+    if water is None and estimate is None and lake.kind == "lake":
+        today = now.astimezone(LOCAL).date()
+        water_model_c = water_estimate.from_air(await _air_days(client, lake, today) or [], today)
+    ice_estimate = await _ice(client, lake, water.celsius if water else None, now, estimate.celsius if estimate else None)
+    air_days = await _air_days(client, lake, now.astimezone(LOCAL).date()) if lake.kind == "lake" else None
+    return estimate, water_model_c, ice_estimate, air_days
 
 
 def _loaded_lake_weather(lake_id: str) -> list | None:
