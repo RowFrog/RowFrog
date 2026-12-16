@@ -66,6 +66,7 @@ import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import httpx
 
@@ -1449,50 +1450,96 @@ def publish_pictures(
     client = sentinel2.client()
     if client is None:
         return
-    clients = [client]  # a 401 renews the sign-in; the old client is closed at the end
-    renew = threading.Lock()
-    signed_out = threading.Event()
-    today = now.date()
-    looked = 0
+    run = PictureLooks(out, used, now, places or {}, areas or {})
+    run.clients.append(client)
     deferred_before = set(_read_json(this_run.deferred_pictures).get("lakes", [])) if this_run.deferred_pictures else set()
     queue = sorted(lake_ids, key=lambda i: (i not in deferred_before, i not in used, i))
-    deferred: list[str] = []
-    again: set[str] = set()
-    at_once = pictures_at_once()
+    try:
+        run.look_at(queue, pictures_at_once())
+    finally:
+        call_log.set_part(None)
+        for c in run.clients:
+            c.close()
+        _keep_deferred(run.deferred, deferred_before)
 
-    def look(lake_id: str, rings, old: dict, first: bool, sharp_ok: bool) -> str:
+
+class PictureJob(NamedTuple):
+    """One lake's look in this run."""
+
+    lake_id: str
+    rings: list
+    old: dict  # the lake's satellite file so far
+    first: bool  # searched over a whole year
+    sharp_ok: bool  # may fetch sharp tiles (used lakes)
+
+
+class PictureLooks:
+    """One run's picture looks: which lakes are due, each lake's look, and the lakes Copernicus refused."""
+
+    def __init__(self, out: Path, used: set[str], now: datetime, places: dict, areas: dict) -> None:
+        self.out, self.used, self.now, self.places, self.areas = out, used, now, places, areas
+        self.today = now.date()
+        self.clients: list = []  # the sign-in's clients; a 401 renews it, the old ones are closed at the end
+        self.renew = threading.Lock()
+        self.signed_out = threading.Event()
+        self.looked = 0
+        self.deferred: list[str] = []  # refused twice again: first in the next run
+        self.again: set[str] = set()  # refused twice: asked again at the end of this run
+
+    def look_at(self, queue: list[str], at_once: int) -> None:
+        if at_once <= 1:
+            for lake_id in _queue(queue, self.deferred, self.again):
+                job = self.due(lake_id)
+                if job is not None:
+                    self.outcome(lake_id, self.look(job))
+            return
+        # PICTURES_AT_ONCE lakes side by side (trial, owner 10 Dec 2026); the pacer keeps the
+        # requests and units of all of them below Copernicus' limits. Lakes refused twice are
+        # asked again at the end, one after another, as with one at a time.
+        jobs = [job for job in (self.due(lake_id) for lake_id in queue) if job is not None]
+        with ThreadPoolExecutor(at_once, thread_name_prefix="pictures") as pool:
+            for job, result in zip(jobs, pool.map(self.look, jobs), strict=True):
+                self.outcome(job.lake_id, result)
+        for lake_id in sorted(self.again):
+            job = self.due(lake_id)
+            if job is not None:
+                self.outcome(lake_id, self.look(job))
+
+    def due(self, lake_id: str) -> PictureJob | None:
+        """The lake's look when it is to be looked at in this run, else None."""
+        if self.signed_out.is_set():
+            return None
+        rings = self.places.get(lake_id) or outlines.load(lake_id)
+        old = _read_json(self.out / "lakes" / lake_id / "satellite")
+        version = old.get("searchVersion", 0)
+        first = version < PICTURE_FIRST_SEARCH_BEFORE
+        checked = None if version != PICTURE_SEARCH_VERSION or "checkedAt" not in old else datetime.fromisoformat(old["checkedAt"])
+        refresh = PICTURE_REFRESH["used" if lake_id in self.used else "other"]
+        sharp_ok = lake_id in self.used
+        if sharp_ok and rings and checked and self.now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
+            checked = None  # look again until every picture has its tiles
+        if lake_id not in self.again and (not rings or (checked and self.now - checked < refresh) or self.looked >= PICTURES_PER_RUN):
+            return None
+        if lake_id not in self.again:
+            self.looked += 1
+        return PictureJob(lake_id, rings, old, first, sharp_ok)
+
+    def look(self, job: PictureJob) -> str:
         """One lake's look: "done", "deferred" (refused twice) or "failed"."""
-        if signed_out.is_set():
+        lake_id = job.lake_id
+        if self.signed_out.is_set():
             return "failed"
-        call_log.set_part(lake_id in used)
-        days = sentinel2.FIRST_SEARCH_DAYS if first else sentinel2.SEARCH_DAYS
+        call_log.set_part(lake_id in self.used)
         started, units = time.monotonic(), sentinel2.units_here()
-        meta_path = out / "lakes" / lake_id / "satellite"
-        c = clients[-1]
-        staged: list = []
+        c = self.clients[-1]
         try:
-            try:
-                latest, mostly_clear, clearest = sentinel2.choose(
-                    sentinel2.cloud_by_day(c, rings[0], today - timedelta(days=days), today)
-                )
-                body = _picture_meta(c, out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, sharp_ok, staged)
-                if body.get("latest"):
-                    _club_cloud(c, body["latest"], (areas or {}).get(lake_id, {}), old.get("latest"))
-            except BaseException:
-                _discard_staged(staged)  # the old pictures stay with the old satellite file
-                raise
+            body, staged = self.search(c, job)
         except sentinel2.Deferred:
             timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
             return "deferred"
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 401:  # the sign-in lasts minutes; renew it once
-                with renew:
-                    if clients[-1] is c:
-                        fresh = sentinel2.client()
-                        if fresh is None:
-                            signed_out.set()  # no new sign-in: no more pictures in this run
-                        else:
-                            clients.append(fresh)
+                self.sign_in_again(c)
             print(f"  picture {lake_id}: HTTP {e.response.status_code} {e.response.text[:200]}")
             return "failed"
         except (httpx.HTTPError, KeyError, ValueError) as e:
@@ -1501,74 +1548,64 @@ def publish_pictures(
         finally:
             call_log.set_part(None)
         timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
-        body.update(checkedAt=now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
+        body.update(checkedAt=self.now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
         _commit_staged(staged)  # the new pictures take their places with the file that names them
         _upload_waiting()  # the pictures first, then the file that names them
-        write(meta_path, body)
+        write(self.out / "lakes" / lake_id / "satellite", body)
         shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
         print(f"  picture {lake_id}: latest {shown['latest']}, clearest {shown['clearest']}")
         return "done"
 
-    def due(lake_id: str):
-        """(lake_id, rings, old, first, sharp_ok) when the lake is to be looked at in this run, else None."""
-        nonlocal looked
-        if signed_out.is_set():
-            return None
-        rings = (places or {}).get(lake_id) or outlines.load(lake_id)
-        old = _read_json(out / "lakes" / lake_id / "satellite")
-        version = old.get("searchVersion", 0)
-        first = version < PICTURE_FIRST_SEARCH_BEFORE
-        checked = None if version != PICTURE_SEARCH_VERSION or "checkedAt" not in old else datetime.fromisoformat(old["checkedAt"])
-        refresh = PICTURE_REFRESH["used" if lake_id in used else "other"]
-        sharp_ok = lake_id in used
-        if sharp_ok and rings and checked and now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
-            checked = None  # look again until every picture has its tiles
-        if lake_id not in again and (not rings or (checked and now - checked < refresh) or looked >= PICTURES_PER_RUN):
-            return None
-        if lake_id not in again:
-            looked += 1
-        return lake_id, rings, old, first, sharp_ok
+    def search(self, c, job: PictureJob) -> tuple[dict, list]:
+        """Searches the lake's passes and stages its pictures; returns the new satellite file and the staged pictures.
+        On any error the staged pictures are dropped and the old ones stay with the old file."""
+        lake_id, rings, old = job.lake_id, job.rings, job.old
+        days = sentinel2.FIRST_SEARCH_DAYS if job.first else sentinel2.SEARCH_DAYS
+        staged: list = []
+        try:
+            latest, mostly_clear, clearest = sentinel2.choose(
+                sentinel2.cloud_by_day(c, rings[0], self.today - timedelta(days=days), self.today)
+            )
+            body = _picture_meta(c, self.out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, job.sharp_ok, staged)
+            if body.get("latest"):
+                _club_cloud(c, body["latest"], self.areas.get(lake_id, {}), old.get("latest"))
+        except BaseException:
+            _discard_staged(staged)
+            raise
+        return body, staged
 
-    def outcome(lake_id: str, result: str) -> None:
+    def sign_in_again(self, c) -> None:
+        """After a 401 with client `c`: one new sign-in for all threads; none means no more pictures in this run."""
+        with self.renew:
+            if self.clients[-1] is c:
+                fresh = sentinel2.client()
+                if fresh is None:
+                    self.signed_out.set()
+                else:
+                    self.clients.append(fresh)
+
+    def outcome(self, lake_id: str, result: str) -> None:
         if result != "deferred":
             return
-        if lake_id in again:
+        if lake_id in self.again:
             print(f"  picture {lake_id}: Copernicus refused it twice again (429); first in the next run")
-            deferred.append(lake_id)
+            self.deferred.append(lake_id)
         else:
             print(f"  picture {lake_id}: Copernicus refused it twice (429); asked again at the end")
-            again.add(lake_id)
+            self.again.add(lake_id)
 
+
+def _keep_deferred(deferred: list[str], deferred_before: set[str]) -> None:
+    """Keeps the lakes refused twice again for the next run (or drops the file when there are none)."""
+    if this_run.deferred_pictures is None or not (deferred or deferred_before):
+        return
     try:
-        if at_once <= 1:
-            for lake_id in _queue(queue, deferred, again):
-                job = due(lake_id)
-                if job is not None:
-                    outcome(lake_id, look(*job))
+        if deferred:
+            this_run.deferred_pictures.write_text(json.dumps({"lakes": sorted(deferred)}), encoding="utf-8")
         else:
-            # PICTURES_AT_ONCE lakes side by side (trial, owner 10 Dec 2026); the pacer keeps the
-            # requests and units of all of them below Copernicus' limits. Lakes refused twice are
-            # asked again at the end, one after another, as with one at a time.
-            jobs = [job for job in (due(lake_id) for lake_id in queue) if job is not None]
-            with ThreadPoolExecutor(at_once, thread_name_prefix="pictures") as pool:
-                for job, result in zip(jobs, pool.map(lambda j: look(*j), jobs), strict=True):
-                    outcome(job[0], result)
-            for lake_id in sorted(again):
-                job = due(lake_id)
-                if job is not None:
-                    outcome(lake_id, look(*job))
-    finally:
-        call_log.set_part(None)
-        for c in clients:
-            c.close()
-        if this_run.deferred_pictures is not None and (deferred or deferred_before):
-            try:
-                if deferred:
-                    this_run.deferred_pictures.write_text(json.dumps({"lakes": sorted(deferred)}), encoding="utf-8")
-                else:
-                    this_run.deferred_pictures.unlink(missing_ok=True)
-            except OSError as e:
-                print(f"  deferred pictures not kept: {e!r}")
+            this_run.deferred_pictures.unlink(missing_ok=True)
+    except OSError as e:
+        print(f"  deferred pictures not kept: {e!r}")
 
 
 def _queue(lakes: list[str], deferred: list[str], again: set[str]):
@@ -1790,75 +1827,28 @@ def _picture_meta(
         }
     own = staged is None
     staged = [] if own else staged
-    if folder.is_dir():  # left by a run that stopped in the middle of a look
-        for left in folder.glob(f"*{STAGED}"):
-            shutil.rmtree(left) if left.is_dir() else left.unlink()
+    _drop_left_staged(folder)
+    frame = PictureFrame(client, folder, bbox, width, height, sharp, staged)
     # The tiles follow from the frame, so gaining or losing them keeps the pictures.
     old_frame = old.get("bbox") == body["bbox"] and old.get("width") == width
+    if latest is not None or clearest is not None:
+        folder.mkdir(parents=True, exist_ok=True)
     for kind, found in (("latest", latest), ("clearest", clearest)):
         before = old.get(kind) if old_frame else None
         if found is None:  # nothing new: keep showing the last one
             if before:
                 body[kind] = before if sharp else {k: v for k, v in before.items() if k not in ("tiles", "overview")}
             continue
-        entry = {"date": found.day.isoformat(), "lakeCloud": round(found.lake_cloud, 2), "image": f"satellite-{kind}.jpg"}
-        path = folder / entry["image"]
-        folder.mkdir(parents=True, exist_ok=True)
-        if before and before.get("date") == entry["date"] and path.exists() and not _tiles_now(before, sharp, bbox):
-            if before.get("gap"):
-                entry["gap"] = before["gap"]  # already there
-        elif kind == "clearest" and latest is not None and found.day == latest.day:
-            # The same pass
-            _staged(path, staged).write_bytes(_current(folder / "satellite-latest.jpg", staged).read_bytes())
-            if body["latest"].get("gap"):
-                entry["gap"] = body["latest"]["gap"]
-        else:
-            data, gap = sentinel2.picture(client, bbox, width, height, found.day)
-            _staged(path, staged).write_bytes(data)
-            if gap:
-                entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
-        entry["v"] = _picture_version(_current(path, staged))
-        if sharp:
-            same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
-            entry.update(_sharp(client, folder, kind, bbox, sharp, found.day, _same_drawing(before, entry), same, staged))
-        body[kind] = entry
+        same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
+        body[kind] = _picture_entry(frame, kind, found, before, same)
     clear_day = (body.get("clearest") or {}).get("date", "")
     if mostly_clear and latest and mostly_clear.day != latest.day and mostly_clear.day.isoformat() > clear_day:
-        before = old.get("mostlyClear") if old_frame else None
-        entry = {
-            "date": mostly_clear.day.isoformat(),
-            "lakeCloud": round(mostly_clear.lake_cloud, 2),
-            "image": "satellite-mostly-clear.jpg",
-        }
-        path = folder / entry["image"]
-        if before and before.get("date") == entry["date"] and path.exists() and not _tiles_now(before, sharp, bbox):
-            if before.get("gap"):
-                entry["gap"] = before["gap"]
-        else:
-            data, gap = sentinel2.picture(client, bbox, width, height, mostly_clear.day)
-            _staged(path, staged).write_bytes(data)
-            if gap:
-                entry["gap"] = gap
-        entry["v"] = _picture_version(_current(path, staged))
-        if sharp:
-            entry.update(_sharp(client, folder, "mostly-clear", bbox, sharp, mostly_clear.day, _same_drawing(before, entry), None, staged))
-        body["mostlyClear"] = entry
+        body["mostlyClear"] = _picture_entry(frame, "mostly-clear", mostly_clear, old.get("mostlyClear") if old_frame else None, None)
     shown = (body.get("latest"), body.get("mostlyClear"), body.get("clearest"))
     years = sorted({e["date"][:4] for e in shown if e})
     if years:
         body["attribution"] = f"Contains modified Copernicus Sentinel data {', '.join(years)}"
-    kept = {e.get(k) for e in shown if e for k in ("tiles", "overview")}
-
-    def clean_up() -> None:
-        (folder / "satellite.jpg").unlink(missing_ok=True)  # the single picture of the first version
-        # Sharp files of pictures no longer shown, or of a lake that no longer needs them.
-        for kind in ("latest", "clearest", "mostly-clear"):
-            if f"satellite-{kind}-tiles" not in kept and (folder / f"satellite-{kind}-tiles").exists():
-                shutil.rmtree(folder / f"satellite-{kind}-tiles")
-            if f"satellite-{kind}-overview.jpg" not in kept:
-                (folder / f"satellite-{kind}-overview.jpg").unlink(missing_ok=True)
-
-    staged.append(clean_up)
+    staged.append(functools.partial(_clean_up_pictures, folder, {e.get(k) for e in shown if e for k in ("tiles", "overview")}))
     if own:
         try:
             _commit_staged(staged)
@@ -1866,6 +1856,59 @@ def _picture_meta(
             _discard_staged(staged)
             raise
     return body
+
+
+class PictureFrame(NamedTuple):
+    """What every picture of one lake's look shares."""
+
+    client: object
+    folder: Path
+    bbox: tuple
+    width: int
+    height: int
+    sharp: tuple | None  # the 10 m size when the lake gets tiles
+    staged: list  # the look's new files (_staged)
+
+
+def _drop_left_staged(folder: Path) -> None:
+    """Removes staged files left by a run that stopped in the middle of a look."""
+    if folder.is_dir():
+        for left in folder.glob(f"*{STAGED}"):
+            shutil.rmtree(left) if left.is_dir() else left.unlink()
+
+
+def _picture_entry(frame: PictureFrame, kind: str, found, before: dict | None, same: dict | None) -> dict:
+    """One picture's entry, rendering it when it is new. `before`: its entry from the last look (same frame);
+    `same`: the latest picture's entry when this one is the same pass (its file is copied)."""
+    entry = {"date": found.day.isoformat(), "lakeCloud": round(found.lake_cloud, 2), "image": f"satellite-{kind}.jpg"}
+    path = frame.folder / entry["image"]
+    if before and before.get("date") == entry["date"] and path.exists() and not _tiles_now(before, frame.sharp, frame.bbox):
+        if before.get("gap"):
+            entry["gap"] = before["gap"]  # already there
+    elif same is not None:
+        _staged(path, frame.staged).write_bytes(_current(frame.folder / "satellite-latest.jpg", frame.staged).read_bytes())
+        if same.get("gap"):
+            entry["gap"] = same["gap"]
+    else:
+        data, gap = sentinel2.picture(frame.client, frame.bbox, frame.width, frame.height, found.day)
+        _staged(path, frame.staged).write_bytes(data)
+        if gap:
+            entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
+    entry["v"] = _picture_version(_current(path, frame.staged))
+    if frame.sharp:
+        entry.update(_sharp(frame.client, frame.folder, kind, frame.bbox, frame.sharp, found.day, _same_drawing(before, entry), same, frame.staged))
+    return entry
+
+
+def _clean_up_pictures(folder: Path, kept: set) -> None:
+    """Removes the single picture of the first version, and the sharp files of pictures no longer
+    shown, or of a lake that no longer needs them (`kept`: the tiles and overviews still named)."""
+    (folder / "satellite.jpg").unlink(missing_ok=True)
+    for kind in ("latest", "clearest", "mostly-clear"):
+        if f"satellite-{kind}-tiles" not in kept and (folder / f"satellite-{kind}-tiles").exists():
+            shutil.rmtree(folder / f"satellite-{kind}-tiles")
+        if f"satellite-{kind}-overview.jpg" not in kept:
+            (folder / f"satellite-{kind}-overview.jpg").unlink(missing_ok=True)
 
 
 _SHARP_LOCK = threading.Lock()
