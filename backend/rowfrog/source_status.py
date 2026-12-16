@@ -251,44 +251,59 @@ def merge(old: dict | None, job: str, tallies: dict[str, Tally], now: datetime,
             continue
         entry = dict(sources.get(key) or {})
         old_min, old_try = entry.get("expect_min"), _parse(entry.get("last_try"))
-        if before is not None and key not in before:
-            before[key] = entry.get("last_ok")
         when = utc_text(tally.last or now)
+        _note_result(entry, key, tally, when, before)
         entry["job"] = job
         entry["last_try"] = when
-        entry.setdefault("last_ok", None)
-        entry.setdefault("last_fail", None)
-        entry.setdefault("reason", "")
-        if tally.failed == 0:
-            entry["last_ok"] = when
-            if before is not None:
-                before[key + " (ours)"] = when
-        else:
-            # Only our own part-way last_ok goes back; one another job wrote since stays.
-            if before is not None and key + " (ours)" in before and entry.get("last_ok") == before[key + " (ours)"]:
-                entry["last_ok"] = before[key]
-            entry["last_fail"] = when
-            entry["reason"] = tally.reason
         entry["tries"] = tally.tries
         entry["failed"] = tally.failed
         entry["retried"] = tally.retried
-        minutes = (expect or {}).get(key, EXPECT.get(job, {}).get(key))
-        if isinstance(old_min, int) and (minutes is None or old_min < minutes) and old_try is not None \
-                and (now - old_try).total_seconds() < 1.5 * 60 * old_min:
-            minutes = old_min  # a job that fetches it more often is still at it
-        entry["expect_min"] = minutes
-        entry["bytes_in"] = tally.bytes_in
-        entry["bytes_out"] = tally.bytes_out
-        for name, run, added in (("in", tally.bytes_in, tally.added_in), ("out", tally.bytes_out, tally.added_out)):
-            total = entry.get(f"bytes_{name}_total")
-            total = total if isinstance(total, int) and total >= 0 else None
-            if run is not None:
-                total = (total or 0) + max(run - added, 0)
-            entry[f"bytes_{name}_total"] = total
+        entry["expect_min"] = _expect_minutes((expect or {}).get(key, EXPECT.get(job, {}).get(key)), old_min, old_try, now)
+        _add_bytes(entry, tally)
         if not entry.get("bytes_since"):
             entry["bytes_since"] = when
         sources[key] = {k: entry.get(k) for k in FIELDS}
     return {"version": VERSION, "updated": utc_text(now), "sources": dict(sorted(sources.items()))}
+
+
+def _note_result(entry: dict, key: str, tally: Tally, when: str, before: dict[str, str | None] | None) -> None:
+    """Sets last_ok, last_fail and reason of one source's entry from this run's tally."""
+    if before is not None and key not in before:
+        before[key] = entry.get("last_ok")
+    entry.setdefault("last_ok", None)
+    entry.setdefault("last_fail", None)
+    entry.setdefault("reason", "")
+    if tally.failed == 0:
+        entry["last_ok"] = when
+        if before is not None:
+            before[key + " (ours)"] = when
+        return
+    # Only our own part-way last_ok goes back; one another job wrote since stays.
+    if before is not None and key + " (ours)" in before and entry.get("last_ok") == before[key + " (ours)"]:
+        entry["last_ok"] = before[key]
+    entry["last_fail"] = when
+    entry["reason"] = tally.reason
+
+
+def _expect_minutes(minutes: int | None, old_min, old_try: datetime | None, now: datetime) -> int | None:
+    """How often the source is expected to be fetched: this job's minutes, or the old entry's
+    shorter ones while the job that fetches it more often is still at it."""
+    if isinstance(old_min, int) and (minutes is None or old_min < minutes) and old_try is not None \
+            and (now - old_try).total_seconds() < 1.5 * 60 * old_min:
+        return old_min
+    return minutes
+
+
+def _add_bytes(entry: dict, tally: Tally) -> None:
+    """This run's bytes in and out, and the totals with only what came since the last write added."""
+    entry["bytes_in"] = tally.bytes_in
+    entry["bytes_out"] = tally.bytes_out
+    for name, run, added in (("in", tally.bytes_in, tally.added_in), ("out", tally.bytes_out, tally.added_out)):
+        total = entry.get(f"bytes_{name}_total")
+        total = total if isinstance(total, int) and total >= 0 else None
+        if run is not None:
+            total = (total or 0) + max(run - added, 0)
+        entry[f"bytes_{name}_total"] = total
 
 
 def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None = None,

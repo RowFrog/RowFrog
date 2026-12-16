@@ -175,45 +175,60 @@ class Guard:
             return
         if kind == "timeout" and response is not None and request.extensions.get(BUSY_IS_NOT_DOWN):
             kind = "busy"  # a 5xx answer to a request that asked for it: neither counted nor a reset
-        check = False
         with self.lock:
-            s = self._source(source)
-            was_test, s.testing = s.testing, False
-            if kind == "busy":
-                if s.down_since is not None:
-                    s.next_test = time.monotonic() + _test_delay(s.tests)
-                return
-            if kind in ("ok", "other") or (kind == "dropped" and not was_test):
-                if kind == "ok" and s.down_since is not None:
-                    s.go_up()
-                elif kind == "ok":
-                    s.connects = s.timeouts = 0
-                    s.on_trial = False
-                return
-            now = time.monotonic()
-            if kind == "connect":
-                s.connects += 1
-                check = self.network_down_since is None and now - self.last_check >= TEST_AFTER[0]
-            else:
-                s.timeouts += 1
-            if s.down_since is not None:
-                s.next_test = now + _test_delay(s.tests)
-            elif s.on_trial or s.connects >= DOWN_AFTER_CONNECT or s.timeouts >= DOWN_AFTER_TIMEOUT:
-                what = (f"{s.connects} failed connect{'s' if s.connects != 1 else ''}" if kind == "connect"
-                        else f"{s.timeouts} timeout{'s' if s.timeouts != 1 else ''} or 5xx")
-                s.go_down(now, what + (", failed in the last run" if s.on_trial else ""))
+            check = self._note_answer(self._source(source), kind)
         if check:
-            self.last_check = time.monotonic()
-            self.checks += 1
-            up, reason = self.checker()
-            if not up:
-                with self.lock:
-                    if self.network_down_since is None:
-                        self.network_down_since = time.monotonic()
-                        self.network_tests = 0
-                        self.network_next_test = self.network_down_since + TEST_AFTER[0]
-                        self.network_reason = reason
-                        self.network_spells.append([_clock(), None, reason])
+            self._check_network()
+
+    def _note_answer(self, s: Source, kind: str) -> bool:
+        """Notes one answer of source `s` (under the lock); True when the network should be checked."""
+        was_test, s.testing = s.testing, False
+        if kind == "busy":
+            if s.down_since is not None:
+                s.next_test = time.monotonic() + _test_delay(s.tests)
+            return False
+        if kind == "ok" and s.down_since is not None:
+            s.go_up()
+            return False
+        if kind == "ok":
+            s.connects = s.timeouts = 0
+            s.on_trial = False
+            return False
+        if kind == "other" or (kind == "dropped" and not was_test):
+            return False
+        return self._note_failure(s, kind)
+
+    def _note_failure(self, s: Source, kind: str) -> bool:
+        """Counts a failed call (under the lock) and takes the source down when it is time."""
+        now = time.monotonic()
+        check = False
+        if kind == "connect":
+            s.connects += 1
+            check = self.network_down_since is None and now - self.last_check >= TEST_AFTER[0]
+        else:
+            s.timeouts += 1
+        if s.down_since is not None:
+            s.next_test = now + _test_delay(s.tests)
+        elif s.on_trial or s.connects >= DOWN_AFTER_CONNECT or s.timeouts >= DOWN_AFTER_TIMEOUT:
+            what = (f"{s.connects} failed connect{'s' if s.connects != 1 else ''}" if kind == "connect"
+                    else f"{s.timeouts} timeout{'s' if s.timeouts != 1 else ''} or 5xx")
+            s.go_down(now, what + (", failed in the last run" if s.on_trial else ""))
+        return check
+
+    def _check_network(self) -> None:
+        """After a failed connect: asks the checker whether the network itself is down."""
+        self.last_check = time.monotonic()
+        self.checks += 1
+        up, reason = self.checker()
+        if up:
+            return
+        with self.lock:
+            if self.network_down_since is None:
+                self.network_down_since = time.monotonic()
+                self.network_tests = 0
+                self.network_next_test = self.network_down_since + TEST_AFTER[0]
+                self.network_reason = reason
+                self.network_spells.append([_clock(), None, reason])
 
     def retry(self, source: str, request, error) -> bool:
         """Once more after RETRY_AFTER for a dropped connection of a GET; never for a timeout."""
