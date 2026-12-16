@@ -141,3 +141,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 118 | 2026-12-14 | [Data bots hand in a pull request instead of pushing to main](0118-data-bots-hand-in-a-pull-request.md) |
 | 119 | 2026-12-14 | [GitHub as a working backup for the Pi's forecast run](0119-github-as-backup-for-the-pi.md) |
 | 120 | 2026-12-14 | [A cold start reads the first page's kept files ahead](0120-cold-start-reads-ahead.md) |
+| 121 | 2026-12-14 | [The sunrise sentence and the "Jetzt" row follow the 48-hour table](0121-sunrise-sentence-and-now-row-follow-the-table.md) |

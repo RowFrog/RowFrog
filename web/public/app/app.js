@@ -2348,11 +2348,13 @@ function hourlyCard(forecast, now, stale) {
       lastDay = day;
     }
     const fog = lightFor(x, ["fog"]);
-    const halves = hourHalves(forecast, x, stale);
+    // The hour running now says "Now" (HourRow.isNow, decision 0039) and shows the light of this
+    // minute, as the top tile does, not the strictest minute of its hour (decision 0121).
+    const running = isRunning(x, now);
+    if (running) x = nowHour(forecast, now);
+    const halves = running ? null : hourHalves(forecast, x, stale);
     const coarser = coarserModel(forecast, x) ? "≈" : "";
     const sentence = hourSentence(x, stale, halves) + (coarser ? `, ${t("coarser model")}` : "");
-    // The hour running now says "Now" (HourRow.isNow, decision 0039).
-    const running = isRunning(x, now);
     const label = running ? t("Now, %@ to %@", time(x.time), time(new Date(new Date(x.time).getTime() + 3600e3))) + sentence.slice(time(x.time).length) : sentence;
     return `${header}<button class="hrow ${x.sunUp === false ? "night" : ""} ${later(x)}" data-hour="${h(x.time)}" aria-label="${h(label)}">
       <span>${h(running ? t("Now") : coarser + time(x.time))}</span><span>${dot(x.light, 12, stale, halves)}</span><span>${skySymbol(x)}</span>

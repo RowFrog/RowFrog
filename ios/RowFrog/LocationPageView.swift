@@ -1467,9 +1467,13 @@ private struct HourlyCard: View {
                         Button {
                             openHour = hour
                         } label: {
+                            // The "Now" row shows the light of this minute, as the top tile does, not
+                            // the strictest minute of its hour (decision 0121).
+                            let running = isRunning(hour)
                             HourRow(
-                                hour: hour, stale: stale, halves: forecast.dotHalves(for: hour, stale: stale),
-                                coarser: forecast.coarserModel(for: hour) != nil, isNow: isRunning(hour)
+                                hour: running ? forecast.current(at: .now) ?? hour : hour, stale: stale,
+                                halves: running ? nil : forecast.dotHalves(for: hour, stale: stale),
+                                coarser: forecast.coarserModel(for: hour) != nil, isNow: running
                             ).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
