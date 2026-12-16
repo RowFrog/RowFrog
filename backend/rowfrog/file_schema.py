@@ -100,6 +100,8 @@ def _all_fit(items: dict, values) -> bool:
     if any(t in ("object", "array") for t in types):
         return False
     tests = [TYPES[t] for t in types]
+    if len(tests) == 1:  # the usual case, without a generator per value
+        return all(map(tests[0], values))
     return all(any(test(v) for test in tests) for v in values)
 
 
