@@ -834,46 +834,7 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
 
     # DWD's warn cells cover Germany only; the API skips local warnings elsewhere.
     clubs = [c for c in clubs if c.country == "de"]
-
-    def due(club: locations.Club) -> str | None:
-        kept = state.warn_cells.get(club.id)
-        if kept is None:
-            return "new"
-        if now - kept[0] > timedelta(days=WARN_CELL_DAYS):
-            return "old"
-        if len(kept) < 3:
-            return "unplaced"
-        return None if kept[2] == warn_point(club) else "moved"
-
-    async def load() -> tuple[int, dict[int, list] | None]:
-        why = {c.id: due(c) for c in clubs}
-        unplaced = [c for c in clubs if why[c.id] == "unplaced"][:WARN_CELL_RENEW_OLD]
-        due_ = [c for c in clubs if why[c.id] in ("new", "old", "moved")] + unplaced
-        moved = sum(why[c.id] == "moved" for c in clubs)
-        if moved:
-            print(f"  warn cells: {moved} clubs moved their launch point, looked up again")
-        gate = asyncio.Semaphore(WARN_CELL_LOOKUPS)
-        async with httpx.AsyncClient() as client:
-
-            async def look_up(club: locations.Club) -> None:
-                async with gate:
-                    try:
-                        cell = await dwd_warnings.fetch_warn_cell(client, club.launch_point.lon, club.launch_point.lat)
-                    except (httpx.HTTPError, ValueError, KeyError):
-                        if why[club.id] == "moved":  # the kept cell is another town's: the club asks DWD itself
-                            state.warn_cells.pop(club.id, None)
-                        return
-                    state.warn_cells[club.id] = (now, cell, warn_point(club))
-
-            await asyncio.gather(*(look_up(c) for c in due_))
-            cells = {state.warn_cells[c.id][1] for c in clubs if c.id in state.warn_cells} - {None}
-            try:
-                return len(due_), await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
-            except (httpx.HTTPError, ValueError, KeyError) as e:
-                print(f"  local warnings for all clubs failed, each club asks DWD itself: {e!r}")
-                return len(due_), None
-
-    looked, by_cell = asyncio.run(load())
+    looked, by_cell = asyncio.run(_load_local_warnings(state, clubs, now))
     if by_cell is None:
         return
     primed = 0
@@ -884,6 +845,49 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
             primed += 1
     queries = -(-len(by_cell) // dwd_warnings.CELLS_PER_QUERY)
     print(f"  local warnings for {primed} of {len(clubs)} clubs in {queries} DWD queries ({looked} warn cells looked up)")
+
+
+def _warn_cell_reason(state: State, club: locations.Club, now: datetime) -> str | None:
+    """Why the club's warn cell is looked up again ("new", "old", "unplaced", "moved"), or None."""
+    kept = state.warn_cells.get(club.id)
+    if kept is None:
+        return "new"
+    if now - kept[0] > timedelta(days=WARN_CELL_DAYS):
+        return "old"
+    if len(kept) < 3:
+        return "unplaced"
+    return None if kept[2] == warn_point(club) else "moved"
+
+
+async def _load_local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> tuple[int, dict[int, list] | None]:
+    """Looks up the warn cells that are due, then the warnings of all cells; (cells looked up, warnings by cell),
+    the warnings None when that query failed."""
+    why = {c.id: _warn_cell_reason(state, c, now) for c in clubs}
+    unplaced = [c for c in clubs if why[c.id] == "unplaced"][:WARN_CELL_RENEW_OLD]
+    due_ = [c for c in clubs if why[c.id] in ("new", "old", "moved")] + unplaced
+    moved = sum(why[c.id] == "moved" for c in clubs)
+    if moved:
+        print(f"  warn cells: {moved} clubs moved their launch point, looked up again")
+    gate = asyncio.Semaphore(WARN_CELL_LOOKUPS)
+    async with httpx.AsyncClient() as client:
+
+        async def look_up(club: locations.Club) -> None:
+            async with gate:
+                try:
+                    cell = await dwd_warnings.fetch_warn_cell(client, club.launch_point.lon, club.launch_point.lat)
+                except (httpx.HTTPError, ValueError, KeyError):
+                    if why[club.id] == "moved":  # the kept cell is another town's: the club asks DWD itself
+                        state.warn_cells.pop(club.id, None)
+                    return
+                state.warn_cells[club.id] = (now, cell, warn_point(club))
+
+        await asyncio.gather(*(look_up(c) for c in due_))
+        cells = {state.warn_cells[c.id][1] for c in clubs if c.id in state.warn_cells} - {None}
+        try:
+            return len(due_), await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            print(f"  local warnings for all clubs failed, each club asks DWD itself: {e!r}")
+            return len(due_), None
 
 
 def refresh_block(used: bool) -> dict:
@@ -2383,45 +2387,53 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
     inputs = lake_view_inputs(lake_ids)
     # Pure calculation (about 4 s each on the Raspberry Pi 4, Nov 2026); LAKE_VIEW_WORKERS=1 builds them here.
     workers = workers or helper_plan.count("lake views", len(inputs), 2, "LAKE_VIEW_WORKERS")
-    views = done = 0
-    pool_cpus: list[float] = []
+    views = LakeViewWrites(out, weather_at or {})
+    if workers > 1 and len(inputs) > 1:
+        views.in_helpers(inputs, workers)
+    for lake_id, *rest in inputs[views.done:]:
+        views.keep(lake_id, timing.timed(api.lake_view_json, (lake_id, *rest)))
+    return views.written
 
-    def keep(lake_id: str, result) -> None:
-        nonlocal views, done
+
+class LakeViewWrites:
+    """Writes each built lake view as it comes, counting them (written, done) and the helpers' CPU."""
+
+    def __init__(self, out: Path, weather_at: dict[str, datetime]) -> None:
+        self.out, self.weather_at = out, weather_at
+        self.written = self.done = 0
+        self.pool_cpus: list[float] = []
+
+    def keep(self, lake_id: str, result, pooled: bool = False) -> None:
         (body, problem), seconds, cpu = result
         timing.item("lake views", lake_id, seconds, cpu)
         if pooled:
-            pool_cpus.append(cpu)
-        done += 1
+            self.pool_cpus.append(cpu)
+        self.done += 1
         if problem:
             print(f"  lake view {lake_id}: {problem}")
             return
-        if weather_at and lake_id in weather_at:
-            body["weatherAt"] = weather_at[lake_id].replace(microsecond=0).isoformat()
-        write(out / "lakes" / lake_id / "view", body)  # one at a time: a view is about 3 MB in memory
-        views += 1
+        if lake_id in self.weather_at:
+            body["weatherAt"] = self.weather_at[lake_id].replace(microsecond=0).isoformat()
+        write(self.out / "lakes" / lake_id / "view", body)  # one at a time: a view is about 3 MB in memory
+        self.written += 1
         this_run.counts.views.append(lake_id)
         if view_is_empty(body):
             this_run.counts.empty_views.append(lake_id)
 
-    pooled = workers > 1 and len(inputs) > 1
-    if pooled:
+    def in_helpers(self, inputs: list, workers: int) -> None:
+        """Builds the views in `workers` processes; after a failure the caller builds the rest from `done` on."""
         try:
             starts: list[float] = []
             build = functools.partial(helper_plan.in_helper, functools.partial(timing.timed, api.lake_view_json))
             # "spawn": fresh processes that import rowfrog themselves, not copies of this one.
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
                 for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs), strict=True):
-                    keep(lake_id, result)
+                    self.keep(lake_id, result, pooled=True)
                     if start is not None:
                         starts.append(start)
-            helper_plan.measured("lake views", pool_cpus, starts)
+            helper_plan.measured("lake views", self.pool_cpus, starts)
         except Exception as e:  # a worker died (memory?) or could not start: the rest one after another
-            print(f"  lake views on {workers} cores stopped after {done} of {len(inputs)}: {type(e).__name__}: {e}")
-    pooled = False
-    for lake_id, *rest in inputs[done:]:
-        keep(lake_id, timing.timed(api.lake_view_json, (lake_id, *rest)))
-    return views
+            print(f"  lake views on {workers} cores stopped after {self.done} of {len(inputs)}: {type(e).__name__}: {e}")
 
 
 # The fewest clubs for which club_forecasts starts worker processes. Below it the main thread is
@@ -2440,47 +2452,66 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, used:
     each lake's clubs are then built in one of `workers` processes while the next lake's inputs
     load. CLUB_WORKERS=1 builds them in this process, as before."""
     workers = workers or helper_plan.count("club builds", len(part), CLUB_POOL_FROM, "CLUB_WORKERS")
-    results: dict[str, tuple[dict | None, str | None]] = {}
+    builds = ClubBuilds(used)
     lakes: dict[str, list[locations.Club]] = {}
     for club in part:
         lakes.setdefault(club.lake_id, []).append(club)
+    load = builds.load
+    at_once = club_inputs_at_once()
+    if at_once > 1:
+        load = _inputs_side_by_side(lakes, builds.results, used, at_once)
+    # Starting the workers costs a few seconds of CPU; a handful of clubs is quicker here.
+    if workers > 1 and len(lakes) > 1 and len(part) >= CLUB_POOL_FROM:
+        builds.in_helpers(lakes, load, workers)
+    else:
+        for clubs in lakes.values():
+            builds.keep(api.club_forecasts_json(load(clubs)))
+    return [(c, *builds.results[c.id]) for c in part]
 
-    def load(clubs: list[locations.Club]) -> list[tuple]:
+
+def club_inputs_at_once() -> int:
+    try:
+        return max(1, int(os.environ.get("CLUB_INPUTS_AT_ONCE", CLUB_INPUTS_AT_ONCE)))
+    except ValueError:
+        return CLUB_INPUTS_AT_ONCE
+
+
+class ClubBuilds:
+    """One part's club forecasts: the clubs' inputs loaded one after another (load), the built
+    forecasts and problems by club id (results), and the helpers' CPU for the helper plan."""
+
+    def __init__(self, used: set[str] | None) -> None:
+        self.used = used
+        self.results: dict[str, tuple[dict | None, str | None]] = {}
+        self.pool_cpus: list[float] = []
+
+    def load(self, clubs: list[locations.Club]) -> list[tuple]:
         task = []
         for club in clubs:
             if club.id not in api.prepared.weather:
-                results[club.id] = (None, "no forecast loaded")
+                self.results[club.id] = (None, "no forecast loaded")
                 continue
             try:
-                with call_log.part(None if used is None else club.id in used), timing.timed_item("club inputs", club.id):
+                with call_log.part(None if self.used is None else club.id in self.used), timing.timed_item("club inputs", club.id):
                     inputs, at = asyncio.run(api.club_inputs(club))
                 task.append((club.id, inputs, at))
             except Unavailable as e:
-                results[club.id] = (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
+                self.results[club.id] = (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
             except Exception as e:
-                results[club.id] = (None, f"{type(e).__name__}: {e}")
+                self.results[club.id] = (None, f"{type(e).__name__}: {e}")
         return task
 
-    try:
-        at_once = max(1, int(os.environ.get("CLUB_INPUTS_AT_ONCE", CLUB_INPUTS_AT_ONCE)))
-    except ValueError:
-        at_once = CLUB_INPUTS_AT_ONCE
-    if at_once > 1:
-        load = _inputs_side_by_side(lakes, results, used, at_once)
-
-    pool_cpus: list[float] = []
-
-    def keep(rows, pooled: bool = False) -> None:
+    def keep(self, rows, pooled: bool = False) -> None:
         for club_id, body, problem, seconds, cpu in rows:
-            results[club_id] = (body, problem)
+            self.results[club_id] = (body, problem)
             timing.item("club builds", club_id, seconds, cpu)
             if pooled:
-                pool_cpus.append(cpu)
+                self.pool_cpus.append(cpu)
 
-    tasks = []
-    # Starting the workers costs a few seconds of CPU; a handful of clubs is quicker here.
-    if workers > 1 and len(lakes) > 1 and len(part) >= CLUB_POOL_FROM:
-        futures = []
+    def in_helpers(self, lakes: dict[str, list[locations.Club]], load, workers: int) -> None:
+        """Each lake's clubs built in one of `workers` processes while the next lake's inputs load;
+        whatever no helper finished is built here."""
+        tasks, futures = [], []
         try:
             ctx = multiprocessing.get_context("spawn")
             starts: list[float] = []
@@ -2492,21 +2523,17 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, used:
                     futures.append(pool.submit(helper_plan.in_helper, api.club_forecasts_json, task))
                 for f in futures:
                     rows, start = f.result()
-                    keep(rows, pooled=True)
+                    self.keep(rows, pooled=True)
                     if start is not None:
                         starts.append(start)
-            helper_plan.measured("club builds", pool_cpus, starts)
+            helper_plan.measured("club builds", self.pool_cpus, starts)
         except Exception as e:  # a worker died (memory?) or could not start: the rest in this process
             print(f"  club forecasts on {workers} cores stopped: {type(e).__name__}: {e}")
         for n, task in enumerate(tasks):  # whatever no worker finished
             if n >= len(futures) or not futures[n].done() or futures[n].exception():
-                keep(api.club_forecasts_json(task))
+                self.keep(api.club_forecasts_json(task))
         for clubs in list(lakes.values())[len(tasks):]:  # lakes not loaded before the stop
-            keep(api.club_forecasts_json(load(clubs)))
-    else:
-        for clubs in lakes.values():
-            keep(api.club_forecasts_json(load(clubs)))
-    return [(c, *results[c.id]) for c in part]
+            self.keep(api.club_forecasts_json(load(clubs)))
 
 
 def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
@@ -2514,13 +2541,48 @@ def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
     in a thread of its own goes through the clubs in order, at most `at_once` at a time; load(clubs)
     waits for that lake's clubs only, so building a lake still overlaps loading the next ones.
     Shared stations, gauges and lakes still send one request (see the shared loaders in api.py)."""
-    done: dict[str, Future] = {lake_id: Future() for lake_id in lakes}
+    loading = SideBySideInputs(lakes, results, used, at_once)
+    threading.Thread(target=loading.run, name="club-inputs", daemon=True).start()
+    return lambda clubs: loading.done[clubs[0].lake_id].result()
 
-    async def one(club, gate):
+
+class SideBySideInputs:
+    """The event loop of _inputs_side_by_side: each lake's loaded inputs land in done[lake_id]."""
+
+    def __init__(self, lakes: dict, results: dict, used, at_once: int) -> None:
+        self.lakes, self.results, self.used, self.at_once = lakes, results, used, at_once
+        self.done: dict[str, Future] = {lake_id: Future() for lake_id in lakes}
+
+    def run(self) -> None:
+        try:
+            asyncio.run(self.all_lakes())
+        except BaseException as e:
+            for f in self.done.values():
+                if not f.done():
+                    f.set_exception(e)
+
+    async def all_lakes(self) -> None:
+        gate = asyncio.Semaphore(self.at_once)
+        jobs = {lake_id: [asyncio.ensure_future(self.one(c, gate)) for c in clubs] for lake_id, clubs in self.lakes.items()}
+        for lake_id, clubs in self.lakes.items():
+            try:
+                outs = await asyncio.gather(*jobs[lake_id])
+            except BaseException as e:
+                self.done[lake_id].set_exception(e)
+                continue
+            task = []
+            for club, (row, problem) in zip(clubs, outs, strict=True):
+                if problem is not None:
+                    self.results[club.id] = problem
+                else:
+                    task.append(row)
+            self.done[lake_id].set_result(task)
+
+    async def one(self, club, gate):
         async with gate:
             if club.id not in api.prepared.weather:
                 return None, (None, "no forecast loaded")
-            call_log.set_part(None if used is None else club.id in used)
+            call_log.set_part(None if self.used is None else club.id in self.used)
             started = time.monotonic()
             try:
                 inputs, at = await api.club_inputs(club)
@@ -2531,34 +2593,6 @@ def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
             finally:
                 timing.item("club inputs", club.id, time.monotonic() - started)
             return (club.id, inputs, at), None
-
-    async def all_lakes():
-        gate = asyncio.Semaphore(at_once)
-        jobs = {lake_id: [asyncio.ensure_future(one(c, gate)) for c in clubs] for lake_id, clubs in lakes.items()}
-        for lake_id, clubs in lakes.items():
-            try:
-                outs = await asyncio.gather(*jobs[lake_id])
-            except BaseException as e:
-                done[lake_id].set_exception(e)
-                continue
-            task = []
-            for club, (row, problem) in zip(clubs, outs, strict=True):
-                if problem is not None:
-                    results[club.id] = problem
-                else:
-                    task.append(row)
-            done[lake_id].set_result(task)
-
-    def run():
-        try:
-            asyncio.run(all_lakes())
-        except BaseException as e:
-            for f in done.values():
-                if not f.done():
-                    f.set_exception(e)
-
-    threading.Thread(target=run, name="club-inputs", daemon=True).start()
-    return lambda clubs: done[clubs[0].lake_id].result()
 
 
 def built(forecast) -> tuple[dict | None, str | None]:
