@@ -83,7 +83,9 @@ GitHub issue, so no GitHub account is needed.
    in that colour, and cold water shows in blue while the life jacket badge
    is on; while daylight is the reason, the sunrise or sunset time takes the
    light's colour, and in the last hour before sunset so do the minutes left
-   (the reason then reads "Be back ashore by sunset."; after sunset it reads "Row in daylight only.", `docs/decisions/0066`). Reasons list red
+   (the reason then reads "Be back ashore by sunset."; after sunset it reads "Row in daylight only.", `docs/decisions/0066`). Before sunrise the sentence says what the 48-hour table shows after it: "good to
+   row from then" only when that is green, otherwise "row with care" or "stay ashore after it too"
+   (`docs/decisions/0121`). Reasons list red
    first, then by one fixed list of dangers, with daylight last
    (`docs/decisions/0053`). Tapping "All values" under the sun line opens Current
    conditions inside the tile; tapping "Fewer values" closes it. Each club
@@ -95,7 +97,8 @@ the ice line shows only when ice is reported or the water is 3 °C or colder
    failed).
 3. Lake view (River or Canal view for river and canal clubs).
 4. Next 48 hours, with a feels-like column and a day header that stays in
-   place while scrolling; tapping an hour opens that hour's view. Each night's
+   place while scrolling; tapping an hour opens that hour's view. The first row, "Now", shows the light of
+   this minute, as the top tile does. Each night's
    dark hours fold into one tinted line (lowest temperature, strongest wind,
    highest waves, all its rain), which opens on a tap. When the 48 hours end
    in the night, the table runs on to the sunrise hour with the coarser
