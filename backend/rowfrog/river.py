@@ -180,9 +180,10 @@ def hourly(readings: list[Reading]) -> list[Reading]:
     return [by_hour[k] for k in sorted(by_hour)]
 
 
-def now_at(gauge: Gauge, levels: list[Reading], discharge: list[Reading], speeds: list[Reading], width_m: float | None,
+def now_at(gauge: Gauge, readings: tuple[list[Reading], list[Reading], list[Reading]], width_m: float | None,
            river: str, now: datetime) -> RiverNow | None:
-    """The river now, from the gauge's readings (any order)."""
+    """The river now, from the gauge's readings (any order): water levels, discharges and flow speeds."""
+    levels, discharge, speeds = readings
     levels = hourly(levels)
     if not levels or now - levels[-1].time > MAX_AGE:
         return None

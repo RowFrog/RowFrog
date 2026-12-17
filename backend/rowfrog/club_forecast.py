@@ -310,7 +310,7 @@ class ClubForecasts:
         rings = outlines.load(club.lake_id)
         river_now = None
         if gauge and readings:
-            river_now = river.now_at(gauge, *readings, _section_width_m(lake, rings), lake.name, now)
+            river_now = river.now_at(gauge, readings, _section_width_m(lake, rings), lake.name, now)
         river_reason = river_now.light if river_now else None
         river_until = now + timedelta(hours=river.GAUGE_HOURS)
         level_now = lake_level.now_at(level_lake, levels, now) if level_lake and levels else None
