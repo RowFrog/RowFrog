@@ -1463,6 +1463,9 @@ def test_pictures_copernicus_refused_twice_go_to_the_end_then_first_in_the_next_
     # Which lake is being looked at: the loop sets the call log's part just before.
     monkeypatch.setattr(publish, "_read_json", lambda path: (lake.__setitem__(0, path.parent.name) or {}) if path.name == "satellite" else publish_read(path))
     publish_read = _real_read
+    # One at a time: `lake` above tracks the one lake being looked at (the side-by-side case is
+    # test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones).
+    monkeypatch.setenv("PICTURES_AT_ONCE", "1")
     now = datetime(2026, 11, 29, 12, tzinfo=UTC)
     publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), now, places)
     assert order == ["a-see", "b-see", "c-see", "a-see", "b-see"]
@@ -1587,7 +1590,7 @@ def test_lake_view_inputs_load_side_by_side_in_order(monkeypatch):
 
 
 def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tmp_path, monkeypatch):
-    # Trial, 10 Dec 2026: PICTURES_AT_ONCE lakes are looked for side by side; every lake due is
+    # Since 17 Dec 2026 two by default (0105): PICTURES_AT_ONCE lakes are looked for side by side; every lake due is
     # looked at once, at most that many at a time, lakes refused twice once more at the end, one
     # after another; the per-run limit still holds.
     import threading
@@ -1645,7 +1648,11 @@ def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tm
     assert not (tmp_path / "copernicus_deferred.json").exists()
     assert publish.pictures_at_once() == 2
     monkeypatch.setenv("PICTURES_AT_ONCE", "x")
+    assert publish.pictures_at_once() == 2
+    monkeypatch.setenv("PICTURES_AT_ONCE", "1")
     assert publish.pictures_at_once() == 1
+    monkeypatch.delenv("PICTURES_AT_ONCE")
+    assert publish.pictures_at_once() == publish.PICTURES_AT_ONCE == 2  # default since 17 Dec 2026 (0105)
 
 
 def test_a_look_that_fails_after_a_new_picture_keeps_the_old_one(tmp_path, monkeypatch):
