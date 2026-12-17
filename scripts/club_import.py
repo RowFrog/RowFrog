@@ -109,6 +109,58 @@ def query_waters(points: list[tuple[float, float]]) -> list[dict]:
     )
 
 
+def _batch_waters(elements: list[dict], report: list[str]) -> list[tuple]:
+    """(kind, name, OSM id, rings or segments) of the rivers and lakes Overpass found for a batch."""
+    waters = []
+    for e in elements:
+        tags = e.get("tags", {})
+        if "waterway" in tags:
+            rings = [[(p["lon"], p["lat"]) for p in e.get("geometry", [])]]
+            segments = [[a, b] for r in rings for a, b in zip(r, r[1:], strict=False)]
+            if segments:
+                waters.append(("river", tags["name"], f"way/{e['id']}", segments))
+            continue
+        try:
+            waters.append(("lake", tags["name"], f"{e['type']}/{e['id']}", water_rings(e)))
+        except (ValueError, KeyError) as err:
+            report.append(f"skip water {tags.get('name')} {e['type']}/{e['id']}: {err}")
+    return waters
+
+
+def _near_waters(lat: float, lon: float, waters: list[tuple]) -> tuple[list[tuple], tuple | None]:
+    """The lakes within LAKE_M as (metres, name, OSM id, rings, shore lat, shore lon), and the
+    nearest river within RIVER_M as (metres, name) or None."""
+    river = None
+    near_lakes = []
+    for kind, name, osm_id, rings in waters:
+        d, slon, slat = nearest_shore(lon, lat, rings)
+        if kind == "lake" and d <= LAKE_M:
+            near_lakes.append((d, name, osm_id, rings, slat, slon))
+        if kind == "river" and d <= RIVER_M and (river is None or d < river[0]):
+            river = (d, name)
+    return near_lakes, river
+
+
+def _new_lake(water_id: str, name: str, osm_id: str, rings: list, country: str) -> dict:
+    """The catalog entry of a lake new to this import; its outline file is written if there is none yet."""
+    lons = [p[0] for p in rings[0]]
+    lats = [p[1] for p in rings[0]]
+    outline = OUTLINES / f"{water_id}.geojson"
+    if not outline.exists():
+        outline.write_text(json.dumps({
+            "type": "Feature",
+            "properties": {"id": water_id, "name": name, "source": "© OpenStreetMap contributors, ODbL"},
+            "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in r] for r in rings]},
+        }), encoding="utf-8")
+    return {
+        "id": water_id,
+        "name": name,
+        "country": country,
+        "center": {"lat": round((min(lats) + max(lats)) / 2, 4), "lon": round((min(lons) + max(lons)) / 2, 4)},
+        "osm": osm_id,
+    }
+
+
 def place(clubs: list[dict], country: str, report: list[str], id_prefix: str = "") -> tuple[list[dict], list[dict]]:
     """Finds the water of each club and returns (waters, catalog clubs).
 
@@ -128,31 +180,11 @@ def place(clubs: list[dict], country: str, report: list[str], id_prefix: str = "
         exact = [c for c in batch if c["_pos"]["precision"] in ("street", "osm")]
         elements = query_waters([(c["_pos"]["lat"], c["_pos"]["lon"]) for c in exact]) if exact else []
         time.sleep(2)
-        waters = []
-        for e in elements:
-            tags = e.get("tags", {})
-            if "waterway" in tags:
-                rings = [[(p["lon"], p["lat"]) for p in e.get("geometry", [])]]
-                segments = [[a, b] for r in rings for a, b in zip(r, r[1:], strict=False)]
-                if segments:
-                    waters.append(("river", tags["name"], f"way/{e['id']}", segments))
-                continue
-            try:
-                waters.append(("lake", tags["name"], f"{e['type']}/{e['id']}", water_rings(e)))
-            except (ValueError, KeyError) as err:
-                report.append(f"skip water {tags.get('name')} {e['type']}/{e['id']}: {err}")
+        waters = _batch_waters(elements, report)
 
         for c in batch:
             lat, lon = c["_pos"]["lat"], c["_pos"]["lon"]
-            river = None
-            near_lakes = []
-            if c in exact:
-                for kind, name, osm_id, rings in waters:
-                    d, slon, slat = nearest_shore(lon, lat, rings)
-                    if kind == "lake" and d <= LAKE_M:
-                        near_lakes.append((d, name, osm_id, rings, slat, slon))
-                    if kind == "river" and d <= RIVER_M and (river is None or d < river[0]):
-                        river = (d, name)
+            near_lakes, river = _near_waters(lat, lon, waters) if c in exact else ([], None)
             lake = pick_lake(near_lakes)
             where = c["_where"]
             if lake:
@@ -161,22 +193,7 @@ def place(clubs: list[dict], country: str, report: list[str], id_prefix: str = "
                 if water_id in lakes and lakes[water_id]["osm"] != osm_id:
                     water_id = f"{water_id}-{osm_id.split('/')[1]}"
                 if water_id not in lakes:
-                    lons = [p[0] for p in rings[0]]
-                    lats = [p[1] for p in rings[0]]
-                    lakes[water_id] = {
-                        "id": water_id,
-                        "name": name,
-                        "country": country,
-                        "center": {"lat": round((min(lats) + max(lats)) / 2, 4), "lon": round((min(lons) + max(lons)) / 2, 4)},
-                        "osm": osm_id,
-                    }
-                    outline = OUTLINES / f"{water_id}.geojson"
-                    if not outline.exists():
-                        outline.write_text(json.dumps({
-                            "type": "Feature",
-                            "properties": {"id": water_id, "name": name, "source": "© OpenStreetMap contributors, ODbL"},
-                            "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in r] for r in rings]},
-                        }), encoding="utf-8")
+                    lakes[water_id] = _new_lake(water_id, name, osm_id, rings, country)
                 precision = f"shore point of {name} nearest the {where}, {d:.0f} m away"
                 report.append(f"lake: {c['name']} -> {name}, {d:.0f} m")
             elif river:
@@ -207,6 +224,16 @@ def place(clubs: list[dict], country: str, report: list[str], id_prefix: str = "
 WATER_FIXES = ROOT / "data" / "catalogs" / "water-fixes.json"
 
 
+def _fixed_water(fix: dict, point: dict, country: str, by_id: dict[str, dict]) -> dict:
+    """A new water for a hand fix that names one the catalog does not have, centred on the club's
+    launch point, with an id no other water has."""
+    water_id = ("river-" if fix["kind"] == "river" else "") + slug(fix["water"])
+    while water_id in by_id:
+        water_id += "-x"
+    return {"id": water_id, "name": fix["water"], "country": country,
+            "center": {"lat": point["lat"], "lon": point["lon"]}, "kind": fix["kind"]}
+
+
 def apply_water_fixes(country: str, waters: list[dict], clubs: list[dict]) -> int:
     """Moves clubs the import left under "Water near <town>" to the water named
     for them in water-fixes.json (checked by hand), reusing a water of that
@@ -235,14 +262,9 @@ def apply_water_fixes(country: str, waters: list[dict], clubs: list[dict]) -> in
         if water is not None and water["id"] == club["lakeId"]:
             continue
         if water is None:
-            water_id = ("river-" if fix["kind"] == "river" else "") + slug(fix["water"])
-            while water_id in by_id:
-                water_id += "-x"
-            point = club["launchPoint"]
-            water = {"id": water_id, "name": fix["water"], "country": country,
-                     "center": {"lat": point["lat"], "lon": point["lon"]}, "kind": fix["kind"]}
+            water = _fixed_water(fix, club["launchPoint"], country, by_id)
             waters.append(water)
-            by_id[water_id] = by_name[fix["water"]] = water
+            by_id[water["id"]] = by_name[fix["water"]] = water
         club["lakeId"] = water["id"]
         precision = club["launchPoint"]["precision"]
         if "water not identified" in precision:

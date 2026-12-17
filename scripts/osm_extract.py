@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
+from collections.abc import Callable
+from typing import NamedTuple
 
 import osmium
 from shapely.geometry import shape
@@ -57,6 +59,16 @@ class _Lines(osmium.SimpleHandler):
         self.ways[w.id] = {"type": "way", "id": w.id, "tags": t, "nodes": [nd.ref for nd in w.nodes], "geometry": geom}
 
 
+class _Around(NamedTuple):
+    """A query's point (lat, lon), cos(lat), the grid cells of its box and the distance in km from the point."""
+
+    lat: float
+    lon: float
+    k: float
+    box: list
+    dist_km: Callable
+
+
 class Extract:
     def __init__(self, lines_pbf: str, water_seq: str | None = None, lakes: bool = False):
         h = _Lines()
@@ -78,20 +90,25 @@ class Extract:
         self.water = []  # (tags, geometry) of river/canal areas (widths) and harbours
         self.water_grid = defaultdict(list)
         if water_seq:
-            for f in read_water(water_seq):
-                t = f["properties"]
-                river = t.get("waterway") == "riverbank" or t.get("water") in RIVER_AREAS or t.get("landuse") == "harbour"
-                lake = lakes and (t.get("natural") == "water" or t.get("landuse") == "reservoir") and t.get("water") in LAKE_AREAS
-                if river or lake:
-                    g = shape(f["geometry"])
-                    if not river and g.area < MIN_LAKE_DEG2:
-                        continue
-                    k = len(self.water)
-                    self.water.append((t, g))
-                    w, s, e, n = g.bounds
-                    for c in _cells(s, w, n, e):
-                        self.water_grid[c].append(k)
+            self._read_water(water_seq, lakes)
         print(f"extract: {len(self.ways)} lines, {len(self.nodes)} barrier/km nodes, {len(self.water)} river areas", flush=True)
+
+    def _read_water(self, water_seq: str, lakes: bool) -> None:
+        """Keeps the river and canal areas and harbours of the water file, and with `lakes` its lakes and
+        reservoirs big enough to count, with a grid of the cells each touches."""
+        for f in read_water(water_seq):
+            t = f["properties"]
+            river = t.get("waterway") == "riverbank" or t.get("water") in RIVER_AREAS or t.get("landuse") == "harbour"
+            lake = lakes and (t.get("natural") == "water" or t.get("landuse") == "reservoir") and t.get("water") in LAKE_AREAS
+            if river or lake:
+                g = shape(f["geometry"])
+                if not river and g.area < MIN_LAKE_DEG2:
+                    continue
+                k = len(self.water)
+                self.water.append((t, g))
+                w, s, e, n = g.bounds
+                for c in _cells(s, w, n, e):
+                    self.water_grid[c].append(k)
 
     def query(self, lat: float, lon: float, max_km: float, prefer: str = "") -> dict:
         """Like an Overpass query: the waters near the point, the
@@ -106,41 +123,55 @@ class Extract:
         lines = [self.ways[w] for w in near if self.ways[w]["tags"].get("waterway") in ("river", "canal")]
         lines = [w for w in lines if min(dist_km(p) for p in w["geometry"]) <= 1.5]
         els = {("way", w["id"]): w for w in lines}
-        continues = set()
         dlat, dlon = (max_km + 2) / 110.574, (max_km + 2) / (111.32 * k)
-        box = list(_cells(lat - dlat, lon - dlon, lat + dlat, lon + dlon))
-        if lines:
-            # The club's own water when its line is near, else the nearest named line.
-            own = [w for w in lines if prefer and w["tags"].get("name") == prefer]
-            named = [w for w in lines if w["tags"].get("name")]
-            nearest = min(own or named or lines, key=lambda w: min(dist_km(p) for p in w["geometry"]))
-            name = nearest["tags"].get("name", "")
-            if name:
-                for c in box:
-                    for wid in self.way_grid[c]:
-                        w = self.ways[wid]
-                        if w["tags"].get("name") == name and w["tags"].get("waterway") in ("river", "canal"):
-                            els[("way", wid)] = w
-                named = [w for w in els.values() if w["tags"].get("name") == name]
-                continues = self._unnamed_fairway(named, dist_km, max_km + 2)
-                for wid in continues:
-                    els[("way", wid)] = self.ways[wid]
-                for w in named:
-                    for nid in w["nodes"]:
-                        for other in self.ways_of_node.get(nid, ()):
-                            els.setdefault(("way", other), self.ways[other])
-        for c in box:
+        at = _Around(lat, lon, k, list(_cells(lat - dlat, lon - dlon, lat + dlat, lon + dlon)), dist_km)
+        continues = self._add_named_river(els, lines, prefer, at, max_km) if lines else set()
+        self._add_barriers_and_marks(els, at, max_km)
+        self._add_river_areas(els, at)
+        self._add_harbours(els, at)
+        return {"elements": [e for e in els.values() if e["type"] != "marker"], "lengths": self._river_lengths(els, at),
+                "continues": continues}
+
+    def _add_named_river(self, els: dict, lines: list[dict], prefer: str, at: _Around, max_km: float) -> set[int]:
+        """The club's own water when its line is near, else the nearest named line: all lines of that
+        name in the box, its unnamed fairway pieces (returned) and the lines touching it."""
+        own = [w for w in lines if prefer and w["tags"].get("name") == prefer]
+        named = [w for w in lines if w["tags"].get("name")]
+        nearest = min(own or named or lines, key=lambda w: min(at.dist_km(p) for p in w["geometry"]))
+        name = nearest["tags"].get("name", "")
+        if not name:
+            return set()
+        for c in at.box:
+            for wid in self.way_grid[c]:
+                w = self.ways[wid]
+                if w["tags"].get("name") == name and w["tags"].get("waterway") in ("river", "canal"):
+                    els[("way", wid)] = w
+        named = [w for w in els.values() if w["tags"].get("name") == name]
+        continues = self._unnamed_fairway(named, at.dist_km, max_km + 2)
+        for wid in continues:
+            els[("way", wid)] = self.ways[wid]
+        for w in named:
+            for nid in w["nodes"]:
+                for other in self.ways_of_node.get(nid, ()):
+                    els.setdefault(("way", other), self.ways[other])
+        return continues
+
+    def _add_barriers_and_marks(self, els: dict, at: _Around, max_km: float) -> None:
+        """Weirs, locks and other barriers in the box, and the river km signs near the point."""
+        for c in at.box:
             for wid in self.way_grid[c]:
                 w = self.ways[wid]
                 if w["tags"].get("waterway") in BARRIERS or w["tags"].get("lock") == "yes":
                     els[("way", wid)] = w
             for nid in self.node_grid[c]:
                 n = self.nodes[nid]
-                if n["tags"].get("waterway") in BARRIERS or dist_km(n) <= 2 or (self.all_milestones and dist_km(n) <= max_km):
+                if n["tags"].get("waterway") in BARRIERS or at.dist_km(n) <= 2 or (self.all_milestones and at.dist_km(n) <= max_km):
                     els[("node", nid)] = n
-        # River areas near the point, as closed ways for the width.
+
+    def _add_river_areas(self, els: dict, at: _Around) -> None:
+        """River areas near the point, as closed ways for the width."""
         nd = 1.5 / 110.574
-        for c in _cells(lat - nd, lon - nd / k, lat + nd, lon + nd / k):
+        for c in _cells(at.lat - nd, at.lon - nd / at.k, at.lat + nd, at.lon + nd / at.k):
             for i in self.water_grid[c]:
                 t, g = self.water[i]
                 if t.get("water") not in ("river", "canal") and t.get("waterway") != "riverbank":
@@ -148,9 +179,10 @@ class Extract:
                 for j, poly in enumerate(getattr(g, "geoms", [g])):
                     ring = [{"lat": y, "lon": x} for x, y in poly.exterior.coords]
                     els[("area", i, j)] = {"type": "way", "id": -i, "tags": t, "nodes": [], "geometry": ring}
-        # Harbours along the whole reach, and how long each touching river is
-        # (km of its named lines in the box), to tell big tributaries from brooks.
-        for c in box:
+
+    def _add_harbours(self, els: dict, at: _Around) -> None:
+        """Harbours along the whole reach."""
+        for c in at.box:
             for i in self.water_grid[c]:
                 t, g = self.water[i]
                 if (t.get("water") in ("harbour", "basin") or t.get("landuse") == "harbour") and ("harbour", i) not in els:
@@ -158,19 +190,21 @@ class Extract:
                         ring = [{"lat": y, "lon": x} for x, y in poly.exterior.coords]
                         els[("harbour", i, j)] = {"type": "area", "id": -i, "tags": t, "harbour": True, "geometry": ring}
                     els[("harbour", i)] = {"type": "marker", "tags": {}}
+
+    def _river_lengths(self, els: dict, at: _Around) -> dict[str, int]:
+        """How long each touching river is (km of its named lines in the box), to tell big tributaries from brooks."""
         names = {w["tags"].get("name") for w in els.values() if w["type"] == "way" and w["tags"].get("waterway") in ("river", "canal")}
         lengths = defaultdict(float)
         counted = set()
-        for c in box:
+        for c in at.box:
             for wid in self.way_grid[c]:
                 w = self.ways[wid]
                 n = w["tags"].get("name")
                 if n in names and wid not in counted and w["tags"].get("waterway") in ("river", "canal"):
                     counted.add(wid)
                     g = w["geometry"]
-                    lengths[n] += sum(math.hypot((a["lat"] - b["lat"]) * 110.574, (a["lon"] - b["lon"]) * 111.32 * k) for a, b in zip(g, g[1:], strict=False))
-        return {"elements": [e for e in els.values() if e["type"] != "marker"], "lengths": {n: round(v) for n, v in lengths.items()},
-                "continues": continues}
+                    lengths[n] += sum(math.hypot((a["lat"] - b["lat"]) * 110.574, (a["lon"] - b["lon"]) * 111.32 * at.k) for a, b in zip(g, g[1:], strict=False))
+        return {n: round(v) for n, v in lengths.items()}
 
     def _unnamed_fairway(self, named: list[dict], dist_km, max_km: float) -> set[int]:
         """Pieces of a river's fairway the map left without the name (an unnamed
