@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from statistics import mean
+from typing import NamedTuple
 
 import httpx
 
@@ -587,10 +588,21 @@ def _lake_land_lines(points: list[Point], obs: dict, land: dict) -> list[str]:
     ]
 
 
-def summary(points: list[Point], rows: list[dict], obs: dict, used: dict, now: datetime, gkd: dict | None = None) -> dict:
+class CheckData(NamedTuple):
+    """What a check scores: the points, the stored forecast rows, the measurements per point
+    and the stations used per point."""
+
+    points: list[Point]
+    rows: list[dict]
+    obs: dict
+    used: dict
+
+
+def summary(data: CheckData, now: datetime, gkd: dict | None = None) -> dict:
     """The headline numbers as data (summary.json; the Pi's RowFrog tile): the errors of what
     the app showed, day 1, over all its points together. Without app rows (GitHub) the
     model the app uses today (CURRENT) over "All points" stands in."""
+    points, rows, obs, used = data
     scores = score(rows, obs, {p.id for p in points if p.on_lake})
     pooled = Score()
     for (_pid, model, buck), s in scores.items():
@@ -636,8 +648,9 @@ def summary(points: list[Point], rows: list[dict], obs: dict, used: dict, now: d
     }
 
 
-def report(points: list[Point], rows: list[dict], obs: dict, used: dict, now: datetime, land: dict | None = None) -> str:
+def report(data: CheckData, now: datetime, land: dict | None = None) -> str:
     """`land`: the DWD measurements for the points whose own ones come from GKD (for the lake vs land section)."""
+    points, rows, obs, used = data
     apart = {p.id for p in points if p.on_lake}
     scores = score(rows, obs, apart)
     runs = sorted({r["issued"] for r in rows if r["issued"] != "archive"})

@@ -117,7 +117,7 @@ def test_report_scores_the_app_and_keeps_lake_points_out_of_all_points():
     assert ("all", "app", "day 1") not in scores  # the app's rows stay out of the model ranking
     assert scores[("all", "icon_d2", "day 1")].wind_err == [2.0]  # the buoy is not in "all"
 
-    text = mc.report(points, rows, obs, {}, t, land)
+    text = mc.report(mc.CheckData(points, rows, obs, {}), t, land)
     assert "## App vs measured" in text and "| MRC | day 1 | 1 | 1.0 | 2.0 | +1.0 |" in text
     assert "## On the lake vs on land" in text and "| Buoy | 1 | 6.0 | 3.0 | 2.00 | 1 | 2.00 |" in text
     assert "**app** (what Row Frog showed)" in text

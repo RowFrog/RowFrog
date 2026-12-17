@@ -113,9 +113,9 @@ def main() -> None:
             obs.get(p.id, {}).pop("gust", None)
             used.get(p.id, {}).pop("gust", None)
     (args.data_dir / "stations.json").write_text(json.dumps(used, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    text = mc.report(points, stored, obs, used, now, land)
+    text = mc.report(mc.CheckData(points, stored, obs, used), now, land)
     (args.data_dir / "report.md").write_text(text + "\n", encoding="utf-8")
-    write_summary(args.data_dir, mc.summary(points, stored, obs, used, now, gkd), now)
+    write_summary(args.data_dir, mc.summary(mc.CheckData(points, stored, obs, used), now, gkd), now)
     call_log.run_info("ok", points=len(points), models=len(models), stored_hours=len(stored))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
