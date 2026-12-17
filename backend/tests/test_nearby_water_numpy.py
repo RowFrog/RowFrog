@@ -55,8 +55,9 @@ def test_numpy_gives_exactly_what_the_loop_gives(club):
     weather = _weather(grid, sum(map(ord, club.id)))
     lat, lon = club.launch_point.lat, club.launch_point.lon
     for water_temp in (None, 8.0):
-        assert lake_view.nearby_water(grid, weather, lat, lon, water_temp) == lake_view._nearby_water_loop(
-            grid, weather, lat, lon, water_temp
+        water = lake_view.Water(water_temp)
+        assert lake_view.nearby_water(grid, weather, (lat, lon), water) == lake_view._nearby_water_loop(
+            grid, weather, (lat, lon), water
         )
 
 
@@ -65,6 +66,6 @@ def test_without_numpy_the_loop_is_used(monkeypatch):
     grid = api.lake_grid(club.lake_id, api.outlines.load(club.lake_id))
     weather = _weather(grid, 3)
     lat, lon = club.launch_point.lat, club.launch_point.lon
-    expected = lake_view._nearby_water_loop(grid, weather, lat, lon)
+    expected = lake_view._nearby_water_loop(grid, weather, (lat, lon))
     monkeypatch.setattr(lake_view, "np", None)
-    assert lake_view.nearby_water(grid, weather, lat, lon) == expected
+    assert lake_view.nearby_water(grid, weather, (lat, lon)) == expected

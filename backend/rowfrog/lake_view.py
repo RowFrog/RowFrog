@@ -594,6 +594,16 @@ class _HourColumns:
         )
 
 
+class Water(NamedTuple):
+    """The water's temperature (None when unknown) and the limits that cold water tightens."""
+
+    temp_c: float | None = None
+    thresholds: Thresholds = Thresholds()
+
+
+UNKNOWN_WATER = Water()  # temperature unknown, the default limits
+
+
 def lake_hours(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
@@ -606,7 +616,7 @@ def lake_hours(
     The cells are worked out for all hours at once with numpy (_cells_numpy); without numpy,
     hour by hour and cell by cell (_lake_hours_loop). Both give the very same numbers:
     tests/test_lake_view.py compares them."""
-    return _lake_hours(grid, weather, warnings, water_temp_c, thresholds, _cells_loop if np is None else _cells_numpy)
+    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop if np is None else _cells_numpy)
 
 
 def _lake_hours_loop(
@@ -617,10 +627,11 @@ def _lake_hours_loop(
     thresholds: Thresholds = Thresholds(),
 ) -> list[LakeHour]:
     """lake_hours without numpy: hour by hour, cell by cell."""
-    return _lake_hours(grid, weather, warnings, water_temp_c, thresholds, _cells_loop)
+    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop)
 
 
-def _lake_hours(grid, weather, warnings, water_temp_c, thresholds, cells) -> list[LakeHour]:
+def _lake_hours(grid, weather, warnings, water: Water, cells) -> list[LakeHour]:
+    water_temp_c, thresholds = water
     if not weather or not weather[0]:
         return []
     centre_lon = sum(p[0] for p in grid.samples) / len(grid.samples)
@@ -883,10 +894,8 @@ def _python_sum(terms: list) -> np.ndarray:
 def nearby_water(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    lat: float,
-    lon: float,
-    water_temp_c: float | None = None,
-    thresholds: Thresholds = Thresholds(),
+    point: tuple[float, float],
+    water: Water = UNKNOWN_WATER,
     radius_m: float = NEARBY_M,
 ) -> dict:
     """Per forecast time, the worst of the water within `radius_m` (blended as on the lake map).
@@ -894,11 +903,12 @@ def nearby_water(
     The same values as _nearby_water_loop (kept for the test), worked out for all hours at
     once per cell with numpy instead of hour by hour; None is NaN inside."""
     if np is None:
-        return _nearby_water_loop(grid, weather, lat, lon, water_temp_c, thresholds, radius_m)
+        return _nearby_water_loop(grid, weather, point, water, radius_m)
+    lat, lon = point
     cells = nearby_cells(grid, lat, lon, radius_m)
     if not cells or not weather or not weather[0]:
         return {}
-    t = thresholds.for_water(water_temp_c)
+    t = water.thresholds.for_water(water.temp_c)
     hours = len(weather[0])
     nan = math.nan
 
@@ -1014,17 +1024,16 @@ class _WaterWorst(NamedTuple):
 def _nearby_water_loop(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    lat: float,
-    lon: float,
-    water_temp_c: float | None = None,
-    thresholds: Thresholds = Thresholds(),
+    point: tuple[float, float],
+    water: Water = UNKNOWN_WATER,
     radius_m: float = NEARBY_M,
 ) -> dict:
     """Per forecast time, the worst of the water within `radius_m` (blended as on the lake map)."""
+    lat, lon = point
     cells = nearby_cells(grid, lat, lon, radius_m)
     if not cells or not weather or not weather[0]:
         return {}
-    t = thresholds.for_water(water_temp_c)
+    t = water.thresholds.for_water(water.temp_c)
     # Each cell's weights and fetch table, worked out once; per hour only sums.
     plan = []
     for i in cells:
