@@ -1425,10 +1425,10 @@ def publish_ice_map(out: Path, lake_ids: list[str], today: date) -> None:
         write(meta_path, meta)
 
 
-# Lakes whose pictures are looked for side by side. 1 (the default) is one after another; the
-# owner's trial (10 Dec 2026) sets 2 on the Pi for a few days to compare. Copernicus' pace limit
-# (sentinel2.PACER) is shared, so the big refresh runs, held by the units per minute, gain little.
-PICTURES_AT_ONCE = 1
+# Lakes whose pictures are looked for side by side: 2 since the Pi trial of 10-17 Dec 2026 (decision
+# 0105; 7-20 % faster, no 429s); 1 is one after another. Copernicus' pace limit (sentinel2.PACER)
+# is shared, so the big refresh runs, held by the units per minute, gain little.
+PICTURES_AT_ONCE = 2
 
 
 def pictures_at_once() -> int:

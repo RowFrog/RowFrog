@@ -125,7 +125,7 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 102 | 2026-12-09 | [A fresh start's first frame builds only what is on screen](0102-first-frame-builds-what-is-on-screen.md) |
 | 103 | 2026-12-09 | [One lake green everywhere](0103-one-lake-green-everywhere.md) |
 | 104 | 2026-12-09 | [Lake view inputs load side by side](0104-lake-inputs-side-by-side.md) |
-| 105 | 2026-12-10 | [Satellite pictures side by side (trial setting)](0105-pictures-side-by-side-trial.md) |
+| 105 | 2026-12-10 | [Satellite pictures side by side](0105-pictures-side-by-side-trial.md) |
 | 106 | 2026-12-12 | [Fog visibility: blend of ECMWF IFS and humidity](0106-fog-visibility-blend.md) |
 | 107 | 2026-12-12 | [Fog: keep DWD's raw values to compute visibility ourselves (test)](0107-fog-inputs-test.md) |
 | 108 | 2026-12-12 | [Coming back to the app redraws only what changed](0108-coming-back-redraws-only-what-changed.md) |
