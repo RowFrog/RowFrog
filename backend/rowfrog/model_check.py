@@ -378,6 +378,9 @@ class Score:
         self.wind_err, self.gust_err, self.temp_err, self.water_err = [], [], [], []
 
 
+NOTHING = (None, None, None, None)  # no wind, gust, temp or water measured
+
+
 def score(rows: list[dict], obs: dict, apart: set[str] = frozenset()) -> dict[tuple[str, str, str], Score]:
     """Scores keyed by (point, model, bucket); 'all' as point is every point together,
     without the points in `apart` (on a lake) and without the app's rows (only some points have them)."""
@@ -387,29 +390,37 @@ def score(rows: list[dict], obs: dict, apart: set[str] = frozenset()) -> dict[tu
         if not point_obs:
             continue
         valid = datetime.strptime(r["valid"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=UTC)
-        ow, og, ot, oa = (point_obs.get(k, {}).get(valid) for k in ("wind", "gust", "temp", "water"))
-        if ow is None and og is None and ot is None and oa is None:
+        get = point_obs.get
+        observed = (get("wind", {}).get(valid), get("gust", {}).get(valid), get("temp", {}).get(valid), get("water", {}).get(valid))
+        if observed == NOTHING:
             continue
-        fw, fg, ft, fa = _f(r.get("wind")), _f(r.get("gust")), _f(r.get("temp")), _f(r.get("water"))
+        forecast = (_f(r.get("wind")), _f(r.get("gust")), _f(r.get("temp")), _f(r.get("water")))
         keys = [(r["point"], r["model"], bucket(r))]
         if r["model"] != APP and r["point"] not in apart:
             keys.append(("all", r["model"], bucket(r)))
         for key in keys:
-            s = scores.setdefault(key, Score())
-            s.n += 1
-            if ow is not None and fw is not None:
-                s.wind_err.append(fw - ow)
-            if og is not None and fg is not None:
-                s.gust_err.append(fg - og)
-            if ot is not None and ft is not None:
-                s.temp_err.append(ft - ot)
-            if oa is not None and fa is not None:
-                s.water_err.append(fa - oa)
-            lo, lf = light(ow, og), light(fw, fg)
-            if lo is not None and lf is not None:
-                s.light_n += 1
-                s.light_wrong += lo != lf
+            _add_hour(scores.setdefault(key, Score()), forecast, observed)
     return scores
+
+
+def _add_hour(s: Score, forecast: tuple, observed: tuple) -> None:
+    """One forecast hour against what was measured (wind, gust, temp, water): the error of each
+    value both have, and whether the light agrees."""
+    fw, fg, ft, fa = forecast
+    ow, og, ot, oa = observed
+    s.n += 1
+    if ow is not None and fw is not None:
+        s.wind_err.append(fw - ow)
+    if og is not None and fg is not None:
+        s.gust_err.append(fg - og)
+    if ot is not None and ft is not None:
+        s.temp_err.append(ft - ot)
+    if oa is not None and fa is not None:
+        s.water_err.append(fa - oa)
+    lo, lf = light(ow, og), light(fw, fg)
+    if lo is not None and lf is not None:
+        s.light_n += 1
+        s.light_wrong += lo != lf
 
 
 def disagreements(rows: list[dict], model: str = CURRENT, reference: str = REFERENCE) -> list[dict]:
