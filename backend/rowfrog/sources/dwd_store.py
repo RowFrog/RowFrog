@@ -40,6 +40,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import httpx
 import numpy as np
@@ -306,9 +307,38 @@ def _cut(data: bytes, stored_cells: np.ndarray, size: int, label: str) -> np.nda
     return full[stored_cells]
 
 
-def get(model: str, run: datetime, var: str, step: int, cell_ids, client: httpx.Client | None = None) -> np.ndarray | None:
+class File(NamedTuple):
+    """One file of a model run: a variable at one step."""
+
+    model: str
+    run: datetime
+    var: str
+    step: int
+
+
+class Files(NamedTuple):
+    """The files of a model run: every variable at every step."""
+
+    model: str
+    run: datetime
+    vars: Iterable[str]
+    steps: Iterable[int]
+
+
+class LastFile(NamedTuple):
+    """The file a model's run writes last (var at step), and the hours its runs start (every every_h hours, or run_hours)."""
+
+    model: str
+    var: str
+    step: int
+    every_h: int = 1
+    run_hours: Iterable[int] | None = None
+
+
+def get(file: File, cell_ids, client: httpx.Client | None = None) -> np.ndarray | None:
     """Values (float32, nan where missing or cell -1) of one variable at one step, for cell_ids.
     From the store if kept; else downloaded, cut and kept. None if DWD failed."""
+    model, run, var, step = file
     cell_ids = np.asarray(cell_ids, dtype=np.int64)
     if keeping():
         stored = _run_cells(model, run)
@@ -394,36 +424,22 @@ def prune(model: str, vars: Iterable[str], steps: Iterable[int], now: datetime |
 # ---- filling ----------------------------------------------------------------
 
 
-def newest_available(
-    client: httpx.Client,
-    model: str,
-    var: str,
-    last_step: int,
-    now: datetime | None = None,
-    every_h: int = 1,
-    run_hours: Iterable[int] | None = None,
-) -> datetime | None:
-    """The newest run whose last file (var at last_step) is on DWD's server (HEAD requests only)."""
-    for run in _candidate_runs(model, now or datetime.now(UTC), every_h, run_hours):
-        if icon_native.head_ok(client, icon_native.url(model, var, run, last_step)):
+def newest_available(client: httpx.Client, last: LastFile, now: datetime | None = None) -> datetime | None:
+    """The newest run whose last file is on DWD's server (HEAD requests only)."""
+    for run in _candidate_runs(last.model, now or datetime.now(UTC), last.every_h, last.run_hours):
+        if icon_native.head_ok(client, icon_native.url(last.model, last.var, run, last.step)):
             return run
     return None
 
 
-def fill(
-    model: str,
-    run: datetime,
-    vars: Iterable[str],
-    steps: Iterable[int],
-    client: httpx.Client | None = None,
-    budget_s: float | None = None,
-) -> Stats:
+def fill(files: Files, client: httpx.Client | None = None, budget_s: float | None = None) -> Stats:
     """Download what the run is missing, cut to the registered cells, and keep it.
     Stops starting new downloads once budget_s seconds have passed; the rest is
     fetched by the next publish run. When the run is complete, older runs are deleted."""
     stats = Stats()
     started = time.monotonic()
-    vars, steps = list(vars), list(steps)
+    model, run = files.model, files.run
+    vars, steps = list(files.vars), list(files.steps)
     if not keeping():
         return stats
     own = client is None

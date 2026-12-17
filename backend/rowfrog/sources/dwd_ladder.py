@@ -36,7 +36,7 @@ from typing import Protocol
 
 import numpy as np
 
-from . import open_meteo
+from . import dwd_store, open_meteo
 
 # Every model: DWD's value names. Rain and snow of the convection scheme are separate in
 # ICON-D2, ICON-EU and ICON global; ICON-D2-RUC has none (it resolves convection).
@@ -86,9 +86,9 @@ class Store(Protocol):
 
     def want(self, model: str, cells: np.ndarray) -> None: ...
 
-    def fill(self, model: str, run: datetime, vars: list[str], steps: list[int], client, budget_s: float | None = None): ...
+    def fill(self, files: dwd_store.Files, client, budget_s: float | None = None): ...
 
-    def get(self, model: str, run: datetime, var: str, step: int, cells: np.ndarray) -> np.ndarray | None: ...
+    def get(self, file: dwd_store.File, cells: np.ndarray) -> np.ndarray | None: ...
 
     def newest_complete(self, model: str, vars: list[str], steps: list[int]) -> datetime | None: ...
 
@@ -132,7 +132,7 @@ def refresh(store: Store, client, now: datetime, budget_s: float = BUDGET_S) -> 
                 lines.append(f"{model.label}: {have:%d %H} UTC kept")
                 break
             if icon_native.head_ok(client, icon_native.url(model.name, "TOT_PREC", run, model.last)):
-                stats = store.fill(model.name, run, list(model.variables), steps(model), client, budget_s=left)
+                stats = store.fill(dwd_store.Files(model.name, run, list(model.variables), steps(model)), client, budget_s=left)
                 done = store.newest_complete(model.name, list(model.variables), steps(model))
                 detail = stats.line() if hasattr(stats, "line") else ", ".join(f"{k} {v}" for k, v in (stats or {}).items())
                 lines.append(f"{model.label}: {run:%d %H} UTC {'complete' if done == run else 'not complete yet'}; {detail}")
@@ -281,7 +281,7 @@ def load(store: Store, model: Model, points_cells: np.ndarray) -> ModelHours | N
         for step in steps(model):
             if (model.name, var, step) in skip:
                 continue
-            got = store.get(model.name, run, var, step, points_cells)
+            got = store.get(dwd_store.File(model.name, run, var, step), points_cells)
             if got is None:
                 return None
             got = np.asarray(got, dtype=np.float64).copy()
