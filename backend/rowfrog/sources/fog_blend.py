@@ -86,7 +86,7 @@ async def fetch_ifs(
     """ECMWF IFS visibility (metres) per point and hour, one Open-Meteo request for all points."""
     if not points:
         return []
-    params = open_meteo.request_params(points[0][0], points[0][1], hours, past_hours, hourly=["visibility"], models=IFS_MODEL)
+    params = open_meteo.request_params(points[0], hours, past_hours, hourly=["visibility"], models=IFS_MODEL)
     params["latitude"] = ",".join(f"{lat:.4f}" for lat, _ in points)
     params["longitude"] = ",".join(f"{lon:.4f}" for _, lon in points)
     payload = await open_meteo._get(client, open_meteo.BASE_URL, params)

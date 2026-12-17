@@ -48,9 +48,9 @@ def test_station_hours_written_once_in_utc(tmp_path):
     hours = [gkd.WaterTemperature(datetime(2026, 11, 17, h, 0, tzinfo=local), 9.0 + h / 10) for h in (5, 6)]
     logged = {}
     args = ({"gkd:starnberg-16663002": hours}, {"gkd:starnberg-16663002": "Starnberg"}, {"gkd:starnberg-16663002": ["starnberger-see"]})
-    assert water_log.log_stations(tmp_path, *args, logged, NOW) == 2
+    assert water_log.log_stations(tmp_path, water_log.Stations(*args), logged, NOW) == 2
     more = hours + [gkd.WaterTemperature(datetime(2026, 11, 17, 7, 0, tzinfo=local), 9.7)]
-    assert water_log.log_stations(tmp_path, {"gkd:starnberg-16663002": more}, *args[1:], logged, NOW) == 1
+    assert water_log.log_stations(tmp_path, water_log.Stations({"gkd:starnberg-16663002": more}, *args[1:]), logged, NOW) == 1
     got = rows(tmp_path / "station_water_2026-11.csv")
     assert [r["time"] for r in got] == ["2026-11-17T04:00+00:00", "2026-11-17T05:00+00:00", "2026-11-17T06:00+00:00"]
     assert got[0]["lakes"] == "starnberger-see" and got[0]["name"] == "Starnberg"

@@ -434,7 +434,9 @@ def start(job: str, folder: Path | None = None) -> Timing:
     return TIMING
 
 
-def _on_request(source: str, request, response, error, start: float, end: float) -> None:
+def _on_request(exchange) -> None:
+    """Notes one request (a source_status.Exchange) in the timing."""
+    source, request, response, error, start, end = exchange
     t = TIMING
     if t is None:
         return

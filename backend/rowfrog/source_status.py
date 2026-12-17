@@ -61,6 +61,7 @@ import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 VERSION = 1
 FILE_NAME = "sources_status.json"
@@ -238,13 +239,23 @@ def _parse(text) -> datetime | None:
         return None
 
 
-def merge(old: dict | None, job: str, tallies: dict[str, Tally], now: datetime,
-          expect: dict[str, int | None] | None = None, before: dict[str, str | None] | None = None) -> dict:
-    """The new file contents: `old` with the sources of `tallies` updated, everything else kept.
+class JobRun(NamedTuple):
+    """What one job reports: its name, a tally per source, how often it expects to fetch each source
+    (minutes, else EXPECT) and, in `before`, each source's last_ok from before its first write."""
+
+    job: str
+    tallies: dict[str, Tally]
+    expect: dict[str, int | None] | None = None
+    before: dict[str, str | None] | None = None
+
+
+def merge(old: dict | None, run: JobRun, now: datetime) -> dict:
+    """The new file contents: `old` with the sources of the run's tallies updated, everything else kept.
 
     `before` keeps each source's last_ok from before this run's first write: a run that
     writes part way (the publisher, once the club forecasts are online) and fails later
     goes back to it, so last_ok always names a run without a failure."""
+    job, tallies, expect, before = run
     sources = dict((old or {}).get("sources") or {}) if isinstance(old, dict) and old.get("version") == VERSION else {}
     for key, tally in sorted(tallies.items()):
         if tally.tries == 0:
@@ -306,8 +317,7 @@ def _add_bytes(entry: dict, tally: Tally) -> None:
         entry[f"bytes_{name}_total"] = total
 
 
-def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None = None,
-          expect: dict[str, int | None] | None = None, before: dict[str, str | None] | None = None) -> dict:
+def write(path: Path, run: JobRun, now: datetime | None = None) -> dict:
     """Reads the file, merges this job's sources and replaces it atomically, under the lock."""
     path = Path(path)
     now = now or datetime.now(UTC)
@@ -318,7 +328,7 @@ def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None 
             old = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             old = None
-        body = merge(old, job, tallies, now, expect, before)
+        body = merge(old, run, now)
         fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -328,7 +338,7 @@ def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None 
                 os.fsync(f.fileno())
             os.chmod(tmp, 0o644)
             os.replace(tmp, path)
-            for tally in tallies.values():
+            for tally in run.tallies.values():
                 tally.mark_added()  # a later write in the same run adds only what came since
         except BaseException:
             with contextlib.suppress(OSError):
@@ -373,7 +383,7 @@ class Recorder:
         if not tallies:
             return
         try:
-            write(self.path, self.job, tallies, expect=self.expect, before=self.before)
+            write(self.path, JobRun(self.job, tallies, self.expect, self.before))
         except OSError as e:  # bookkeeping must never stop a job
             print(f"  sources status not written: {e!r}", file=sys.stderr)
 
@@ -442,8 +452,7 @@ _HOOKED = False
 # (the request and the answer's headers at once, the body as it arrives), counted as for
 # bytes_in / bytes_out above.
 LISTENERS: list = []
-# Functions called with (source, request, response, error, start, end) (time.monotonic()
-# seconds; the end is when the answer's headers arrived); timing.py adds one.
+# Functions called with one Exchange (below); timing.py adds one.
 TIMERS: list = []
 # The outage rule (outage.py), when a job started it: GUARD.before(source, request) may
 # raise instead of sending (a source or the network is down), GUARD.after(...) sees every
@@ -570,6 +579,18 @@ def _count_bytes(counters: list, request, response) -> None:
             response.stream = _COUNTED_STREAM(response.stream, count)
 
 
+class Exchange(NamedTuple):
+    """One request to a source and its outcome: the response, or the error; start and end
+    in time.monotonic() seconds, the end when the answer's headers arrived."""
+
+    source: str
+    request: object
+    response: object
+    error: BaseException | None
+    start: float
+    end: float
+
+
 def _timed(request, response, error, start: float) -> None:
     """Hands one request's outcome and times to the outage rule and the TIMERS."""
     end = time.monotonic()
@@ -582,9 +603,10 @@ def _timed(request, response, error, start: float) -> None:
             guard.after(source, request, response, error)
         except Exception as e:  # bookkeeping must never stop a job
             print(f"  outage rule: {e!r}", file=sys.stderr)
+    exchange = Exchange(source, request, response, error, start, end)
     for timer in list(TIMERS):
         try:
-            timer(source, request, response, error, start, end)
+            timer(exchange)
         except Exception as e:
             print(f"  request timer: {e!r}", file=sys.stderr)
 
@@ -675,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
         tally.add(i >= args.failed, args.reason or "error")
     tally.add_bytes(args.bytes_in, args.bytes_out)
     try:
-        write(path, args.job, {args.source: tally})
+        write(path, JobRun(args.job, {args.source: tally}))
     except OSError as e:
         print(f"sources status not written: {e!r}", file=sys.stderr)
     return 0  # bookkeeping never fails a job

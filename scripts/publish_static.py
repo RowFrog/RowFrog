@@ -1299,7 +1299,7 @@ def log_station_water(state: State, now: datetime) -> None:
                 lakes[key].append(lake.id)
     history = {key: saved[1] for key, saved in api.prepared.last_water.items() if key in lakes and saved and saved[1]}
     try:
-        n = water_log.log_stations(this_run.water_log, history, names, lakes, state.water_logged, now)
+        n = water_log.log_stations(this_run.water_log, water_log.Stations(history, names, lakes), state.water_logged, now)
         print(f"  water log: {n} station rows")
     except OSError as e:
         print(f"  water log not written: {e!r}")
@@ -1337,7 +1337,7 @@ def station_lake_water(state: State, now: datetime) -> None:
     names = {s.key: s.name for s in water_log.STATION_LAKES}
     lakes = {s.key: [s.id] for s in water_log.STATION_LAKES}
     try:
-        n = water_log.log_stations(this_run.water_log, history, names, lakes, state.water_logged, now)
+        n = water_log.log_stations(this_run.water_log, water_log.Stations(history, names, lakes), state.water_logged, now)
         print(f"  water log: {n} rows from {len(history)} of {len(water_log.STATION_LAKES)} station lakes")
     except OSError as e:
         print(f"  water log not written: {e!r}")
