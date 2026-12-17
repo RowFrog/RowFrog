@@ -116,6 +116,44 @@ def parse_club(club_slug: str, page: str) -> dict | None:
     }
 
 
+def _read_club(slug: str, confirmed_names: set[str], cache: dict, report: list[str]) -> tuple[dict | None, bool]:
+    """One club's DRV page, geocoded: (club or None, whether reading it failed). Why a club is
+    left out goes into `report`."""
+    try:
+        club = parse_club(slug, get(f"{BASE}/service/vereine/{slug}"))
+    except OSError as err:
+        report.append(f"page failed: {slug}: {err}")
+        return None, True
+    if club is None:
+        report.append(f"no club data: {slug}")
+        return None, True
+    if club["name"] in confirmed_names:
+        report.append(f"already confirmed: {club['name']}")
+        return None, False
+    if club["_address"] is None:
+        report.append(f"no address: {club['name']}")
+        return None, False
+    try:
+        club["_pos"] = geocode(*club["_address"], cache)
+    except OSError as err:
+        report.append(f"geocoding failed: {club['name']}: {err}")
+        return None, True
+    if club["_pos"] is None:
+        report.append(f"address not found: {club['name']}: {club['_address']}")
+        return None, False
+    return club, False
+
+
+def _to_catalog_club(c: dict) -> None:
+    """Turns a read club into a catalog entry: its town, where its position comes from, id, address, source."""
+    street, plz, town = c.pop("_address")
+    c["_town"] = town
+    c["_where"] = "geocoded " + ("boathouse" if c.pop("boathouse") else "club address")
+    c["id"] = re.sub(r"-e-?v$", "", c.pop("drvSlug"))
+    c["address"] = ", ".join(filter(None, [street, f"{plz} {town}"]))
+    c["source"] = "drv"
+
+
 def main() -> int:
     confirmed = json.loads((ROOT / "data" / "locations.json").read_text(encoding="utf-8"))
     confirmed_names = {c["name"] for c in confirmed["clubs"]}
@@ -131,30 +169,9 @@ def main() -> int:
     failures = 0
     for i, s in enumerate(slugs):
         time.sleep(1.0)  # one page a second
-        try:
-            club = parse_club(s, get(f"{BASE}/service/vereine/{s}"))
-        except OSError as err:
-            failures += 1
-            report.append(f"page failed: {s}: {err}")
-            continue
+        club, failed = _read_club(s, confirmed_names, cache, report)
+        failures += failed
         if club is None:
-            failures += 1
-            report.append(f"no club data: {s}")
-            continue
-        if club["name"] in confirmed_names:
-            report.append(f"already confirmed: {club['name']}")
-            continue
-        if club["_address"] is None:
-            report.append(f"no address: {club['name']}")
-            continue
-        try:
-            club["_pos"] = geocode(*club["_address"], cache)
-        except OSError as err:
-            failures += 1
-            report.append(f"geocoding failed: {club['name']}: {err}")
-            continue
-        if club["_pos"] is None:
-            report.append(f"address not found: {club['name']}: {club['_address']}")
             continue
         clubs.append(club)
         if i % 50 == 0:
@@ -165,12 +182,7 @@ def main() -> int:
         sys.exit(f"{failures} clubs failed; keeping the old catalog")
 
     for c in clubs:
-        street, plz, town = c.pop("_address")
-        c["_town"] = town
-        c["_where"] = "geocoded " + ("boathouse" if c.pop("boathouse") else "club address")
-        c["id"] = re.sub(r"-e-?v$", "", c.pop("drvSlug"))
-        c["address"] = ", ".join(filter(None, [street, f"{plz} {town}"]))
-        c["source"] = "drv"
+        _to_catalog_club(c)
     waters, out_clubs = place(clubs, "de", report)
     write_catalog(
         "de-drv",
