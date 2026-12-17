@@ -190,3 +190,28 @@ def test_the_request_hook_skips_a_down_source_without_sending(monkeypatch):
             client.get(f"http://127.0.0.1:{port}/x")
     assert len(seen) == 3  # the fourth was never sent
     assert isinstance(outage.SourceDown("x"), httpx.ConnectError)  # callers handle it as a failed connect
+
+
+def test_dropped_and_other_errors_are_not_counted_outside_a_test_call(clock):
+    g = guard()
+    for _ in range(5):
+        g.after("gkd", req(), None, httpx.ReadError("dropped"))
+        g.after("gkd", req(), None, ValueError("bad body"))
+    g.before("gkd", req())  # still sent
+    assert g.line() == "  outage: none"
+
+
+def test_a_busy_answer_while_down_only_moves_the_next_test_call(clock):
+    g = guard()
+    for _ in range(3):
+        g.after("dwd", req(), None, httpx.ConnectError("no"))
+    clock[0] += 30
+    busy = httpx.Request("GET", "https://maps.dwd.de/x", extensions={outage.BUSY_IS_NOT_DOWN: True})
+    g.before("dwd", busy)  # the test call goes out
+    g.after("dwd", busy, httpx.Response(503), None)
+    assert g.sources["dwd"].timeouts == 0
+    clock[0] += 59
+    with pytest.raises(outage.SourceDown):
+        g.before("dwd", req())  # the next test waits 60 s from the busy answer
+    clock[0] += 1
+    g.before("dwd", req())
