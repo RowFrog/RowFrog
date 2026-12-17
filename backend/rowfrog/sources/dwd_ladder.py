@@ -379,28 +379,31 @@ def compare(
                 continue
             lead = (h.time - now).total_seconds() / 3600
             band = next((f"{a}-{b}" for a, b in BANDS if a <= lead < b), None)
-            if band is None:
-                continue
-            into = acc[band]
-            for key, x, y in (
-                ("temperature", h.temperature_c, o.temperature_c),
-                ("wind", h.wind_speed_ms, o.wind_speed_ms),
-                ("gusts", h.wind_gust_ms, o.wind_gust_ms),
-                ("cloud", h.cloud_cover_pct, o.cloud_cover_pct),
-                ("rain", h.precipitation_mm, o.precipitation_mm),
-            ):
-                if x is not None and y is not None:
-                    into.setdefault(key, []).append(abs(x - y))
-            if h.precipitation_mm is not None and o.precipitation_mm is not None:
-                into.setdefault("rains_same", []).append(float((h.precipitation_mm >= 0.1) == (o.precipitation_mm >= 0.1)))
-            if h.visibility_m is not None and o.visibility_m is not None:
-                into.setdefault("fog_same", []).append(float((h.visibility_m < 1000) == (o.visibility_m < 1000)))
+            if band is not None:
+                _add_differences(acc[band], h, o)
     out: dict[str, dict[str, float | int]] = {}
     for band, values in acc.items():
         if values:
             out[band] = {k: round(sum(v) / len(v), 3) for k, v in values.items()}
             out[band]["hours"] = max(len(v) for v in values.values())
     return out
+
+
+def _add_differences(into: dict[str, list[float]], h: open_meteo.ForecastHour, o: open_meteo.ForecastHour) -> None:
+    """The differences of one hour between the ladder (h) and Open-Meteo (o), added to its lead band."""
+    for key, x, y in (
+        ("temperature", h.temperature_c, o.temperature_c),
+        ("wind", h.wind_speed_ms, o.wind_speed_ms),
+        ("gusts", h.wind_gust_ms, o.wind_gust_ms),
+        ("cloud", h.cloud_cover_pct, o.cloud_cover_pct),
+        ("rain", h.precipitation_mm, o.precipitation_mm),
+    ):
+        if x is not None and y is not None:
+            into.setdefault(key, []).append(abs(x - y))
+    if h.precipitation_mm is not None and o.precipitation_mm is not None:
+        into.setdefault("rains_same", []).append(float((h.precipitation_mm >= 0.1) == (o.precipitation_mm >= 0.1)))
+    if h.visibility_m is not None and o.visibility_m is not None:
+        into.setdefault("fog_same", []).append(float((h.visibility_m < 1000) == (o.visibility_m < 1000)))
 
 
 def coverage(sources: list[list[str]]) -> dict[str, int]:

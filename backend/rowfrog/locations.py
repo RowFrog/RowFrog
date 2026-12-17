@@ -226,21 +226,8 @@ def load(
     clubs: dict[str, Club] = {}
     _parse(json.loads(path.read_text(encoding="utf-8")), lakes, clubs)
     for catalog_path in catalog_paths:
-        if not catalog_path.exists():
-            continue
-        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-        for c in catalog.get("clubs", []):
-            c.setdefault("launchPoint", {})["verified"] = False
-        # Drop waters whose clubs all turned out to be duplicates.
-        before = set(lakes)
-        # "at-oerv.json" -> country "at", source "oerv"; other names count as OpenStreetMap.
-        country, _, name = catalog_path.stem.partition("-")
-        if not name or len(country) != 2:
-            country, name = "de", "osm"
-        _parse(catalog, lakes, clubs, source=name, country=country)
-        used = {c.lake_id for c in clubs.values()}
-        for lake_id in set(lakes) - before - used:
-            del lakes[lake_id]
+        if catalog_path.exists():
+            _add_catalog(catalog_path, lakes, clubs)
     if hand_checked_path is not None:
         _apply_hand_checked(clubs, hand_checked_path)
     if map_places_path is not None:
@@ -248,11 +235,33 @@ def load(
     if sections_path is not None:
         _apply_sections(lakes, clubs, sections_path)
     if DEPTHS_PATH.exists():
-        depths = json.loads(DEPTHS_PATH.read_text(encoding="utf-8"))["meanDepthM"]
-        for lake_id, depth in depths.items():
-            if lake_id in lakes and lakes[lake_id].mean_depth_m is None:
-                lakes[lake_id] = dataclasses.replace(lakes[lake_id], mean_depth_m=depth)
+        _apply_depths(lakes, DEPTHS_PATH)
     return Locations(lakes=lakes, clubs=clubs)
+
+
+def _add_catalog(catalog_path: Path, lakes: dict[str, Lake], clubs: dict[str, Club]) -> None:
+    """Adds the clubs of one catalog (not verified), and their waters unless every club there was a duplicate."""
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    for c in catalog.get("clubs", []):
+        c.setdefault("launchPoint", {})["verified"] = False
+    # Drop waters whose clubs all turned out to be duplicates.
+    before = set(lakes)
+    # "at-oerv.json" -> country "at", source "oerv"; other names count as OpenStreetMap.
+    country, _, name = catalog_path.stem.partition("-")
+    if not name or len(country) != 2:
+        country, name = "de", "osm"
+    _parse(catalog, lakes, clubs, source=name, country=country)
+    used = {c.lake_id for c in clubs.values()}
+    for lake_id in set(lakes) - before - used:
+        del lakes[lake_id]
+
+
+def _apply_depths(lakes: dict[str, Lake], path: Path) -> None:
+    """Mean depths from the depths file, for lakes that have none of their own."""
+    depths = json.loads(path.read_text(encoding="utf-8"))["meanDepthM"]
+    for lake_id, depth in depths.items():
+        if lake_id in lakes and lakes[lake_id].mean_depth_m is None:
+            lakes[lake_id] = dataclasses.replace(lakes[lake_id], mean_depth_m=depth)
 
 
 def _apply_hand_checked(clubs: dict[str, Club], path: Path) -> None:
