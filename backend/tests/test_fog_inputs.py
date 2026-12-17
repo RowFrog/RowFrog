@@ -35,16 +35,16 @@ class Store:
         assert vars == list(dl.BY_NAME[model].variables)  # only ever asked for the ladder's run
         return self.served.get(model)
 
-    def fill(self, model, run, vars, steps, client, budget_s=None):
-        self.fills.append((model, run, tuple(vars), tuple(steps)))
-        return {"requests": len(vars) * len(steps)}
+    def fill(self, files, client, budget_s=None):
+        self.fills.append((files.model, files.run, tuple(files.vars), tuple(files.steps)))
+        return {"requests": len(files.vars) * len(files.steps)}
 
     def missing(self, model, run, vars, steps):
         return [(v, s) for v in vars for s in steps] if self.missing_fields else []
 
-    def get(self, model, run, var, step, cells):
-        self.gets.append(var)
-        value = {"QC": 2.5e-4, "PS": 95123.4, "TD_2M": 272.15, "RELHUM_2M": 99.0}.get(var.split("/")[0], 1.0)
+    def get(self, file, cells):
+        self.gets.append(file.var)
+        value = {"QC": 2.5e-4, "PS": 95123.4, "TD_2M": 272.15, "RELHUM_2M": 99.0}.get(file.var.split("/")[0], 1.0)
         out = np.full(len(cells), value, dtype=np.float32)
         out[-1] = np.nan  # a point outside the model
         return out
@@ -141,5 +141,5 @@ def test_the_real_run_store_keeps_layer_paths_beside_the_ladder_files(tmp_path, 
     assert dwd_store.runs("icon-d2") == [D2_RUN]
     assert dwd_store.missing("icon-d2", D2_RUN, [fi.FIELDS[0]], [26, 27]) == []
     assert dwd_store.missing("icon-d2", D2_RUN, [fi.FIELDS[0]], [28]) == [(fi.FIELDS[0], 28)]
-    got = dwd_store.get("icon-d2", D2_RUN, fi.FIELDS[0], 27, np.array([7]))
+    got = dwd_store.get(dwd_store.File("icon-d2", D2_RUN, fi.FIELDS[0], 27), np.array([7]))
     assert list(stored) == [3, 7] and abs(float(got[0]) - 2e-4) < 1e-9

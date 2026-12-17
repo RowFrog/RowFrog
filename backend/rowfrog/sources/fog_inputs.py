@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import dwd_ladder
+from . import dwd_ladder, dwd_store
 
 # ICON-D2 and ICON-D2-RUC have 65 layers; 65 is the one at the ground. ICON's own visibility
 # (compute_field_visibility in src/atm_phy_nwp/mo_opt_nwp_diagnostics.f90, top_lev = 3) takes
@@ -110,8 +110,6 @@ def budget_s() -> float:
 
 
 def folder() -> Path:
-    from . import dwd_store
-
     return Path(os.environ.get("RW_FOG_INPUTS_DIR") or dwd_store.root().parent / "fog_inputs")
 
 
@@ -154,7 +152,7 @@ def refresh(store, client, budget: float | None = None) -> list[str]:
         if left <= 0:
             lines.append(f"{model}: not looked at (time budget used)")
             continue
-        stats = store.fill(model, run, list(FIELDS), dwd_ladder.steps(dwd_ladder.BY_NAME[model]), client, budget_s=left)
+        stats = store.fill(dwd_store.Files(model, run, list(FIELDS), dwd_ladder.steps(dwd_ladder.BY_NAME[model])), client, budget_s=left)
         detail = stats.line() if hasattr(stats, "line") else str(stats)
         lines.append(f"{model} {run:%d %H} UTC: {detail}")
     return lines
@@ -199,7 +197,7 @@ def row(store, model: str, run: datetime) -> dict | None:
     for name in FIELDS + LADDER_FIELDS:
         per_step = []
         for step in steps:
-            values = store.get(model, run, name, step, cells)
+            values = store.get(dwd_store.File(model, run, name, step), cells)
             if values is None:
                 per_step.append([None] * len(POINTS))
                 continue

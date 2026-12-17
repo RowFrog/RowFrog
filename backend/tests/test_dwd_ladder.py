@@ -58,13 +58,13 @@ class FakeStore:
     def newest_complete(self, model, vars, steps):
         return self.runs.get(model)
 
-    def get(self, model, run, var, step, cells):
-        return flat(dl.BY_NAME[model], len(cells), **self.over.get(model, {}))[var][step]
+    def get(self, file, cells):
+        return flat(dl.BY_NAME[file.model], len(cells), **self.over.get(file.model, {}))[file.var][file.step]
 
-    def fill(self, model, run, vars, steps, client, budget_s=None):
-        self.filled.append((model, run))
-        self.runs[model] = run
-        return {"requests": len(vars) * len(steps)}
+    def fill(self, files, client, budget_s=None):
+        self.filled.append((files.model, files.run))
+        self.runs[files.model] = files.run
+        return {"requests": len(files.vars) * len(files.steps)}
 
 
 RUNS = {
@@ -107,8 +107,8 @@ def test_the_current_hour_once_the_new_ruc_run_is_there():
     store = FakeStore(runs, **{"icon-d2-ruc": {"VMAX_10M": lambda s: 0.0 if s == 0 else 6.0}})
     store.NOT_PUBLISHED = {("icon-d2-ruc", "WW", 0)}
     real_get = store.get
-    store.get = lambda m, r, v, s, c: (
-        pytest.fail("asked for WW at step 0") if (m, v, s) == ("icon-d2-ruc", "WW", 0) else real_get(m, r, v, s, c)
+    store.get = lambda f, c: (
+        pytest.fail("asked for WW at step 0") if (f.model, f.var, f.step) == ("icon-d2-ruc", "WW", 0) else real_get(f, c)
     )
     ladder, _ = dl.build(store, [(47.8, 11.3)])
     [(hours, sources)] = dl.forecasts(ladder, 1, NOW.replace(minute=0), 30)

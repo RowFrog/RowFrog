@@ -97,17 +97,17 @@ def test_fill_keeps_only_our_cells_and_get_reads_them(store):
     fake = FakeDWD(T0)
     with client(fake) as c:
         ids = register(c)
-        stats = ds.fill("icon-d2", T0, ["T_2M", "PMSL"], range(3), client=c)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M", "PMSL"], range(3)), client=c)
     assert (stats.requests, stats.failed, stats.missing, stats.kept) == (6, 0, 0, 6)
     assert stats.by_model["icon-d2"]["bytes"] == 6 * N * N * 4
     kept = np.load(store / "icon-d2" / T0.strftime(ds.RUN_FORMAT) / "T_2M" / "002.npy")
     assert kept.size == 3, "cut to the registered cells, never the whole grid"
     with client(FakeDWD(T0, broken=True)) as c:
-        got = ds.get("icon-d2", T0, "T_2M", 2, ids, client=c)
+        got = ds.get(ds.File("icon-d2", T0, "T_2M", 2), ids, client=c)
     assert got == pytest.approx(value_of("T_2M", T0, 2)[ids])
     assert ds.newest_complete("icon-d2", ["T_2M", "PMSL"], range(3)) == T0
     with client(fake) as c:
-        again = ds.fill("icon-d2", T0, ["T_2M", "PMSL"], range(3), client=c)
+        again = ds.fill(ds.Files("icon-d2", T0, ["T_2M", "PMSL"], range(3)), client=c)
     assert (again.requests, again.kept) == (0, 6), "the next publish run downloads nothing"
 
 
@@ -115,14 +115,14 @@ def test_a_failed_file_is_fetched_next_run_and_the_old_run_is_served_meanwhile(s
     old = T0 - timedelta(hours=3)
     with client(FakeDWD(old)) as c:
         register(c)
-        ds.fill("icon-d2", old, ["T_2M"], range(3), client=c)
+        ds.fill(ds.Files("icon-d2", old, ["T_2M"], range(3)), client=c)
     with client(FakeDWD(T0, fail={("T_2M", 1)})) as c:
-        stats = ds.fill("icon-d2", T0, ["T_2M"], range(3), client=c)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
     assert (stats.failed, stats.missing) == (1, 1)
     assert ds.newest_complete("icon-d2", ["T_2M"], range(3)) == old, "the last good run stays until the new one is whole"
     fake = FakeDWD(T0)
     with client(fake) as c:
-        stats = ds.fill("icon-d2", T0, ["T_2M"], range(3), client=c)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
     assert fake.gets == [("T_2M", 1)], "only the missing file"
     assert ds.newest_complete("icon-d2", ["T_2M"], range(3)) == T0
     assert ds.runs("icon-d2") == [T0], "the older run is deleted once the new one is complete"
@@ -133,7 +133,7 @@ def test_the_budget_stops_new_downloads(store, monkeypatch):
     monkeypatch.setattr(ds.time, "monotonic", lambda: next(clock))
     with client(FakeDWD(T0)) as c:
         register(c)
-        stats = ds.fill("icon-d2", T0, ["T_2M"], range(4), client=c, budget_s=10)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(4)), client=c, budget_s=10)
     assert (stats.requests, stats.missing) == (0, 4)
     assert ds.newest_complete("icon-d2", ["T_2M"], range(4)) is None
 
@@ -141,14 +141,14 @@ def test_the_budget_stops_new_downloads(store, monkeypatch):
 def test_new_cells_refetch_kept_runs_once(store):
     with client(FakeDWD(T0)) as c:
         register(c)
-        ds.fill("icon-d2", T0, ["T_2M"], range(2), client=c)
+        ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(2)), client=c)
         extra = ds.cells("icon-d2", [47.6], [11.6], client=c)
         ds.want("icon-d2", extra)
         assert ds.missing("icon-d2", T0, ["T_2M"], range(2)) == [("T_2M", 0), ("T_2M", 1)]
         assert ds.newest_complete("icon-d2", ["T_2M"], range(2)) is None
-        stats = ds.fill("icon-d2", T0, ["T_2M"], range(2), client=c)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(2)), client=c)
         assert stats.requests == 2
-        got = ds.get("icon-d2", T0, "T_2M", 1, extra, client=httpx.Client(transport=httpx.MockTransport(FakeDWD(T0, broken=True))))
+        got = ds.get(ds.File("icon-d2", T0, "T_2M", 1), extra, client=httpx.Client(transport=httpx.MockTransport(FakeDWD(T0, broken=True))))
     assert got == pytest.approx(value_of("T_2M", T0, 1)[extra])
 
 
@@ -156,39 +156,39 @@ def test_get_downloads_and_keeps_a_file_not_yet_kept(store):
     fake = FakeDWD(T0)
     with client(fake) as c:
         ids = register(c)
-        got = ds.get("icon-d2", T0, "PMSL", 5, ids, client=c)
+        got = ds.get(ds.File("icon-d2", T0, "PMSL", 5), ids, client=c)
         assert got == pytest.approx(value_of("PMSL", T0, 5)[ids])
         n = len(fake.gets)
-        ds.get("icon-d2", T0, "PMSL", 5, ids, client=c)
+        ds.get(ds.File("icon-d2", T0, "PMSL", 5), ids, client=c)
         assert len(fake.gets) == n
     with client(FakeDWD(T0, fail={("PMSL", 6)})) as c:
-        assert ds.get("icon-d2", T0, "PMSL", 6, ids, client=c) is None
+        assert ds.get(ds.File("icon-d2", T0, "PMSL", 6), ids, client=c) is None
 
 
 def test_old_incomplete_runs_are_deleted(store):
     stale = T0 - ds.MAX_AGE - timedelta(hours=1)
     with client(FakeDWD(T0, fail={("T_2M", 1)})) as c:
         register(c)
-        ds.fill("icon-d2", stale, ["T_2M"], range(2), client=c)
+        ds.fill(ds.Files("icon-d2", stale, ["T_2M"], range(2)), client=c)
     assert ds.runs("icon-d2") == [stale]
     assert ds.prune("icon-d2", ["T_2M"], range(2), now=T0) == [stale]
 
 
 def test_newest_available_checks_the_last_file_and_run_hours():
     with client(FakeDWD(T0)) as c:
-        assert ds.newest_available(c, "icon-d2-ruc", "VIS", 27, now=T0 + timedelta(minutes=50)) == T0
-        assert ds.newest_available(c, "icon-eu", "T_2M", 120, now=T0, every_h=6) == T0 - timedelta(hours=3)
-        assert ds.newest_available(c, "icon", "T_2M", 180, now=T0, run_hours=[0, 12]) == T0 - timedelta(hours=9)
+        assert ds.newest_available(c, ds.LastFile("icon-d2-ruc", "VIS", 27), now=T0 + timedelta(minutes=50)) == T0
+        assert ds.newest_available(c, ds.LastFile("icon-eu", "T_2M", 120, every_h=6), now=T0) == T0 - timedelta(hours=3)
+        assert ds.newest_available(c, ds.LastFile("icon", "T_2M", 180, run_hours=[0, 12]), now=T0) == T0 - timedelta(hours=9)
     with client(FakeDWD(T0, broken=True)) as c:
-        assert ds.newest_available(c, "icon", "T_2M", 180, now=T0) is None
+        assert ds.newest_available(c, ds.LastFile("icon", "T_2M", 180), now=T0) is None
 
 
 def test_switched_off_keeps_nothing(store, monkeypatch):
     monkeypatch.setenv("RW_DWD_STORE", "off")
     with client(FakeDWD(T0)) as c:
         ids = ds.cells("icon-d2", [47.1], [11.2], client=c)
-        assert ds.fill("icon-d2", T0, ["T_2M"], range(2), client=c).requests == 0
-        assert ds.get("icon-d2", T0, "T_2M", 1, ids, client=c) == pytest.approx(value_of("T_2M", T0, 1)[ids])
+        assert ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(2)), client=c).requests == 0
+        assert ds.get(ds.File("icon-d2", T0, "T_2M", 1), ids, client=c) == pytest.approx(value_of("T_2M", T0, 1)[ids])
     assert not (store / "icon-d2").exists()
 
 
@@ -196,8 +196,8 @@ def test_the_log_line_splits_by_model(store):
     with client(FakeDWD(T0, fail={("T_2M", 1)})) as c:
         register(c)
         register(c, "icon-eu")
-        ds.fill("icon-d2", T0, ["T_2M"], range(2), client=c)
-        ds.fill("icon-eu", T0, ["T_2M"], range(1), client=c)
+        ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(2)), client=c)
+        ds.fill(ds.Files("icon-eu", T0, ["T_2M"], range(1)), client=c)
     line = ds.totals.line()
     assert "icon-d2 4 req" in line and "1 failed" in line and "icon-eu" in line
 
@@ -210,7 +210,7 @@ def test_cells_are_kept_per_point_list_so_no_grid_is_built_again(store, monkeypa
     monkeypatch.setattr(ds, "Grid", lambda *a: pytest.fail("built a Grid"))
     with client(FakeDWD(T0)) as c:
         assert (ds.cells("icon-d2", [p[0] for p in POINTS], [p[1] for p in POINTS], client=c) == ids).all()
-        assert ds.fill("icon-d2", T0, ["T_2M"], range(2), client=c).missing == 0
+        assert ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(2)), client=c).missing == 0
 
 
 def test_a_file_dwd_never_publishes_does_not_hold_the_run_back(store, monkeypatch):
@@ -218,7 +218,7 @@ def test_a_file_dwd_never_publishes_does_not_hold_the_run_back(store, monkeypatc
     fake = FakeDWD(T0)
     with client(fake) as c:
         register(c)
-        stats = ds.fill("icon-d2", T0, ["T_2M", "PMSL"], range(3), client=c)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M", "PMSL"], range(3)), client=c)
     assert ("PMSL", 0) not in fake.gets and stats.missing == 0
     assert ds.newest_complete("icon-d2", ["T_2M", "PMSL"], range(3)) == T0
 
@@ -245,6 +245,6 @@ def test_decoding_runs_on_several_threads_at_once(store, monkeypatch):
     with client(FakeDWD(T0)) as c:
         register(c)
         monkeypatch.setattr(icon_native, "values", slow)
-        stats = ds.fill("icon-d2", T0, ["T_2M", "PMSL"], range(4), client=c)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M", "PMSL"], range(4)), client=c)
     assert stats.missing == 0
     assert most[0] == 2
