@@ -30,6 +30,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 from .sources import lake_temperature_satellite as sat
 
@@ -132,20 +133,21 @@ def log_satellite(
     return len(rows)
 
 
-def log_stations(
-    folder: Path,
-    history: dict[str, list],
-    names: dict[str, str],
-    lakes: dict[str, list[str]],
-    logged: dict[str, str],
-    now: datetime,
-) -> int:
+class Stations(NamedTuple):
+    """The water stations read in a run: `history` maps a station key ("gkd:starnberg-16663002")
+    to readings with `.time` and `.celsius`; `names` and `lakes` give each key's name and lake ids."""
+
+    history: dict[str, list]
+    names: dict[str, str]
+    lakes: dict[str, list[str]]
+
+
+def log_stations(folder: Path, stations: Stations, logged: dict[str, str], now: datetime) -> int:
     """Writes each station's hourly readings newer than the last one written; returns the number of rows.
 
-    `history` maps a station key ("gkd:starnberg-16663002") to readings with
-    `.time` and `.celsius`; `logged` keeps, per station key, the time of the
-    newest reading written.
+    `logged` keeps, per station key, the time of the newest reading written.
     """
+    history, names, lakes = stations
     rows = []
     stamp = now.isoformat(timespec="minutes")
     for key in sorted(history):

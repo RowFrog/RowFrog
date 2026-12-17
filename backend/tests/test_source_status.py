@@ -220,7 +220,7 @@ def test_the_file_is_whole_at_all_times(tmp_path):
         for i in range(15):
             tally = source_status.Tally()
             tally.add(i % 3 != 0, "timeout")
-            source_status.write(status, f"job{n}", {f"src{n}": tally})
+            source_status.write(status, source_status.JobRun(f"job{n}", {f"src{n}": tally}))
 
     r = threading.Thread(target=reader)
     r.start()
@@ -240,7 +240,7 @@ def test_a_write_that_breaks_leaves_the_old_file(tmp_path, monkeypatch):
     status = tmp_path / "sources_status.json"
     tally = source_status.Tally()
     tally.add(True)
-    source_status.write(status, "publish", {"openmeteo": tally})
+    source_status.write(status, source_status.JobRun("publish", {"openmeteo": tally}))
     before = status.read_text()
 
     def broken(*args, **kwargs):
@@ -248,7 +248,7 @@ def test_a_write_that_breaks_leaves_the_old_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(source_status.json, "dump", broken)
     with pytest.raises(OSError):
-        source_status.write(status, "publish", {"dwd": tally})
+        source_status.write(status, source_status.JobRun("publish", {"dwd": tally}))
     assert status.read_text() == before
     assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == []
 
@@ -258,7 +258,7 @@ def test_a_broken_or_old_file_is_started_again(tmp_path):
     status.write_text('{"version": 1, "sour')
     tally = source_status.Tally()
     tally.add(True)
-    body = source_status.write(status, "publish", {"openmeteo": tally})
+    body = source_status.write(status, source_status.JobRun("publish", {"openmeteo": tally}))
     assert list(body["sources"]) == ["openmeteo"] and read(status) == body
 
 
@@ -313,7 +313,7 @@ def test_the_shortest_interval_stays_while_its_job_is_at_it(tmp_path):
 
     def at(minutes, job, **kw):
         tally.last = t0 + timedelta(minutes=minutes)
-        return source_status.write(status, job, {"bafu": tally, "openmeteo": tally}, now=tally.last, **kw)["sources"]
+        return source_status.write(status, source_status.JobRun(job, {"bafu": tally, "openmeteo": tally}, **kw), now=tally.last)["sources"]
 
     # Only the all-clubs runs read BAFU: every 6 hours.
     assert at(0, "publish", expect=every)["bafu"]["expect_min"] == 360
@@ -325,7 +325,7 @@ def test_the_shortest_interval_stays_while_its_job_is_at_it(tmp_path):
     # Nobody reads it every 30 minutes any more: the next all-clubs run, 6 hours on, says 360 again.
     assert at(420, "publish", expect=every)["bafu"]["expect_min"] == 360
     # The budget check alone reads the usage counter: once a day.
-    assert source_status.write(status, "budget-check", {"rowfrogapi": tally}, now=tally.last)["sources"]["rowfrogapi"]["expect_min"] == 1440
+    assert source_status.write(status, source_status.JobRun("budget-check", {"rowfrogapi": tally}), now=tally.last)["sources"]["rowfrogapi"]["expect_min"] == 1440
 
 
 def test_utc_text():
@@ -396,12 +396,12 @@ def test_a_file_from_before_bytes_gets_them(tmp_path):
     tally.add(True)
     tally.add_bytes(100, 20)
     now = datetime(2026, 11, 28, 6, 0, tzinfo=UTC)
-    body = source_status.write(status, "publish", {"r2": tally}, now=now)
+    body = source_status.write(status, source_status.JobRun("publish", {"r2": tally}), now=now)
     assert body["sources"]["github"] == {**body["sources"]["github"], "tries": 1}  # untouched until github is next written
     assert "bytes_in" not in body["sources"]["github"]
     git = source_status.Tally()
     git.add(True)
-    body = source_status.write(status, "follow", {"github": git}, now=now)
+    body = source_status.write(status, source_status.JobRun("follow", {"github": git}), now=now)
     github = body["sources"]["github"]
     assert set(github) == FIELDS and github["bytes_in"] is None and github["bytes_in_total"] is None
     assert github["bytes_since"] == github["last_try"]
@@ -481,7 +481,7 @@ def test_broken_bookkeeping_never_stops_a_request(fake_net, monkeypatch, capsys)
             raise RuntimeError("listener")
         return bad_counter
 
-    def timer(*args):
+    def timer(exchange):
         raise RuntimeError("timer")
 
     class Guard:

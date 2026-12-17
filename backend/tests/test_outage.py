@@ -180,7 +180,7 @@ def test_the_request_hook_skips_a_down_source_without_sending(monkeypatch):
     monkeypatch.setattr(source_status, "GUARD", g)
     monkeypatch.setattr(source_status, "source_for", lambda host: "dwd" if host == "127.0.0.1" else None)
     seen = []
-    monkeypatch.setattr(source_status, "TIMERS", [lambda *a: seen.append(a[3])])
+    monkeypatch.setattr(source_status, "TIMERS", [lambda exchange: seen.append(exchange.error)])
     with httpx.Client() as client:
         for _ in range(3):
             with pytest.raises(httpx.ConnectError) as e:

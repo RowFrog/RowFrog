@@ -45,11 +45,11 @@ def test_what_rowfrog_writes_fits_the_sources_status_schema(tmp_path):
     failing.add(True, when=now, request="GET a")
     failing.add(False, "dns", when=now)
     path = tmp_path / source_status.FILE_NAME
-    source_status.write(path, "publish", {"openmeteo": ok, "dwd": failing}, now)
+    source_status.write(path, source_status.JobRun("publish", {"openmeteo": ok, "dwd": failing}), now)
     # A second job keeps the first one's entries; a source without a known size stays null.
     github = source_status.Tally()
     github.add(True, when=now + timedelta(minutes=1))
-    body = source_status.write(path, "follow", {"github": github}, now + timedelta(minutes=1))
+    body = source_status.write(path, source_status.JobRun("follow", {"github": github}), now + timedelta(minutes=1))
     assert set(body["sources"]) == {"openmeteo", "dwd", "github"}
     assert problems(schema, json.loads(path.read_text())) == []
     # Every field the writer sends is named in the schema, so the readers know of it.

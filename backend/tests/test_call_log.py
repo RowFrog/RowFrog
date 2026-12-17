@@ -63,17 +63,17 @@ def test_every_open_meteo_request_gets_its_category():
         u = httpx.URL(url)
         return call_log.open_meteo_category(u.host, u.path, params)
 
-    club = open_meteo.request_params(47.9, 11.1, 60)
-    lake = open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.LAKE_HOURLY)
-    outlook = open_meteo.request_params(47.9, 11.1, open_meteo.OUTLOOK_HOURS, open_meteo.OUTLOOK_PAST_HOURS)
+    club = open_meteo.request_params((47.9, 11.1), 60)
+    lake = open_meteo.request_params((47.9, 11.1), 60, hourly=open_meteo.LAKE_HOURLY)
+    outlook = open_meteo.request_params((47.9, 11.1), open_meteo.OUTLOOK_HOURS, open_meteo.OUTLOOK_PAST_HOURS)
     uv = {**{k: v for k, v in outlook.items() if k != "models"}, "hourly": "uv_index"}
     assert cat(club) == "club-48h"
     assert cat(lake) == "lake-views"
     assert cat(outlook) == "outlook"
     assert cat(uv) == "uv"
-    fog = open_meteo.request_params(47.9, 11.1, 168, 24, hourly=["visibility"], models="ecmwf_ifs")
+    fog = open_meteo.request_params((47.9, 11.1), 168, 24, hourly=["visibility"], models="ecmwf_ifs")
     assert cat(fog) == "fog-ifs", "not counted as outlook although it reaches back 24 hours"
-    assert cat(open_meteo.request_params(47.9, 11.1, 60, models="ecmwf_ifs025")) == "other-models"
+    assert cat(open_meteo.request_params((47.9, 11.1), 60, models="ecmwf_ifs025")) == "other-models"
     assert cat(open_meteo.daily_params(47.9, 11.1)) == "daily-mean"
     assert cat({"daily": "temperature_2m_mean"}, open_meteo.ARCHIVE_URL) == "archive"
     assert cat({}, open_meteo.META_URL.format(model="dwd_icon_d2")) == "model-run-check"
@@ -125,10 +125,10 @@ def test_a_run_sends_its_lines_once_and_keeps_them_on_the_pi(net, tmp_path):
             with call_log.part(True):
                 # 2 used clubs in the cold band: 16 variables, Schneeregen's 2 on a line of their own.
                 await open_meteo._get(client, open_meteo.BASE_URL, {
-                    **open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.HOURLY + ["rain", "snowfall"]),
+                    **open_meteo.request_params((47.9, 11.1), 60, hourly=open_meteo.HOURLY + ["rain", "snowfall"]),
                     "latitude": "47.9,47.8", "longitude": "11.1,11.2"})
             with call_log.part(False):
-                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.LAKE_HOURLY))
+                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params((47.9, 11.1), 60, hourly=open_meteo.LAKE_HOURLY))
 
     asyncio.run(go())
     with httpx.Client() as client:
@@ -201,7 +201,7 @@ def test_the_daily_limit_answer_gets_a_line(net):
     async def go():
         async with httpx.AsyncClient() as client:
             with pytest.raises(httpx.HTTPStatusError):
-                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params(47.9, 11.1, 60))
+                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params((47.9, 11.1), 60))
 
     asyncio.run(go())
     lines = by_key(call_log.finish(now=NOW))

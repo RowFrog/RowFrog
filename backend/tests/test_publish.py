@@ -359,7 +359,7 @@ def test_club_cloud_measured_once_per_pass(monkeypatch):
 
 def test_club_requests_stay_small():
     # 14 variables count as 1.4 calls per club, a lake point as one.
-    assert open_meteo.params_weight(open_meteo.request_params(48, 11, 60)) == 1.4
+    assert open_meteo.params_weight(open_meteo.request_params((48, 11), 60)) == 1.4
     assert open_meteo.call_weight(len(open_meteo.LAKE_HOURLY), 15) == 15
 
 

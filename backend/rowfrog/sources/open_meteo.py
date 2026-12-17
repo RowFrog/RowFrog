@@ -132,13 +132,13 @@ class ForecastHour:
 
 
 def request_params(
-    lat: float,
-    lon: float,
+    point: tuple[float, float],
     hours: int = 48,
     past_hours: int = 0,
     hourly: list[str] = HOURLY,
     models: str = "icon_seamless",
 ) -> dict[str, str]:
+    lat, lon = point
     params = {
         "latitude": f"{lat:.4f}",
         "longitude": f"{lon:.4f}",
@@ -341,7 +341,7 @@ async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str])
 
 
 async def fetch(client: httpx.AsyncClient, lat: float, lon: float, hours: int = 48, models: str = "icon_seamless") -> list[ForecastHour]:
-    return parse(await _get(client, BASE_URL, request_params(lat, lon, hours, models=models)))
+    return parse(await _get(client, BASE_URL, request_params((lat, lon), hours, models=models)))
 
 
 OUTLOOK_PAST_HOURS = 24
@@ -354,7 +354,7 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
     ICON has no UV index, so it comes from Open-Meteo's default model mix in a
     second, small call; without it the outlook simply has no UV values.
     """
-    params = request_params(lat, lon, OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=hourly)
+    params = request_params((lat, lon), OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=hourly)
     hours = parse(await _get(client, BASE_URL, params))
     if all(h.uv_index is None for h in hours):
         uv_params = {k: v for k, v in params.items() if k != "models"}
@@ -370,7 +370,7 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
 
 async def fetch_uv(client: httpx.AsyncClient, lat: float, lon: float) -> dict[datetime, float | None]:
     """The UV index for the outlook's hours from Open-Meteo's default model mix (DWD has none)."""
-    params = request_params(lat, lon, OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=["uv_index"])
+    params = request_params((lat, lon), OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=["uv_index"])
     del params["models"]
     payload = (await _get(client, BASE_URL, params))["hourly"]
     return {datetime.fromisoformat(t).replace(tzinfo=UTC): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
@@ -385,7 +385,7 @@ async def fetch_many(
 ) -> list[list[ForecastHour]]:
     """Forecasts for several points in one request (Open-Meteo takes comma-separated
     coordinates and answers with a list). Open-Meteo still counts calls per point."""
-    params = request_params(points[0][0], points[0][1], hours, hourly=hourly, models=models)
+    params = request_params(points[0], hours, hourly=hourly, models=models)
     params["latitude"] = ",".join(f"{lat:.4f}" for lat, _ in points)
     params["longitude"] = ",".join(f"{lon:.4f}" for _, lon in points)
     payload = await _get(client, BASE_URL, params)
