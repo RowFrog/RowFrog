@@ -266,10 +266,19 @@ def _utc(t: datetime) -> str:
     return t.astimezone(UTC).strftime("%d %b %H:%M UTC")
 
 
-def weather_line(what: str, due_ids: list[str], fresh: set[str], points: int, saved: dict, ids: list[str]) -> str:
+class Load(NamedTuple):
+    """One weather load: the ids that were due, those that came fresh and the forecast points asked."""
+
+    due_ids: list[str]
+    fresh: set[str]
+    points: int
+
+
+def weather_line(what: str, load: Load, saved: dict, ids: list[str]) -> str:
     """One line on a weather load: how many were due, came fresh, failed, kept
     their earlier forecast (and how old the oldest is) or have none at all.
     `saved` is the state's id -> (loaded, ...) after the load."""
+    due_ids, fresh, points = load
     kept = [i for i in ids if i not in fresh and i in saved]
     oldest = min((saved[i][0] for i in kept), default=None)
     none = [i for i in ids if i not in saved]
@@ -716,7 +725,7 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
     fresh = {c.id for c in stale if state.clubs.get(c.id, (None,))[0] == now} | set(from_ladder)
     stale = stale + [c for c in clubs if c.id in from_ladder]
     ids = [c.id for c in clubs]
-    print(weather_line("club", [c.id for c in stale], fresh, points, state.clubs, ids))
+    print(weather_line("club", Load([c.id for c in stale], fresh, points), state.clubs, ids))
     for i in ids:
         this_run.counts.clubs[i] = "fresh" if i in fresh else "kept" if i in state.clubs else "none"
     for club in clubs:
@@ -956,17 +965,16 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
         api.prepared.outlook[club.id] = saved[1] if saved else None
 
 
-class LadderWeather:
+class LadderWeather(NamedTuple):
     """The ladder's forecasts at the club launch points, built once per run (dwd_ladder, decision 0096).
-    A plain class: the tests load this script without registering it, which a dataclass needs."""
+    A NamedTuple, not a dataclass: the tests load this script without registering it, which a dataclass needs."""
 
-    def __init__(self, at: dict, run: datetime | None, lines: list[str], describe: str, coverage: dict[str, int], seconds: float):
-        self.at = at  # (lat, lon) -> (hours, model of each hour)
-        self.run = run  # the run of the first (finest) model
-        self.lines = lines
-        self.describe = describe
-        self.coverage = coverage
-        self.seconds = seconds
+    at: dict  # (lat, lon) -> (hours, model of each hour)
+    run: datetime | None  # the run of the first (finest) model
+    lines: list[str]
+    describe: str
+    coverage: dict[str, int]
+    seconds: float
 
     def full(self, point: tuple[float, float], hours: int) -> list | None:
         """The point's first `hours` hours when a model has every one of them, else None."""
@@ -1135,7 +1143,7 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
             owners.append(lake_id)
             points.append((lat, lon))
     fresh = _load_lake_points(state, owners, points, used, now) if points else set()
-    print(weather_line("lake", [i for i, _ in stale], fresh, len(points), state.lakes, lake_ids))
+    print(weather_line("lake", Load([i for i, _ in stale], fresh, len(points)), state.lakes, lake_ids))
     for i in lake_ids:
         this_run.counts.lakes[i] = "fresh" if i in fresh else "kept" if i in state.lakes else "none"
     ready = []
@@ -2607,7 +2615,14 @@ def built(forecast) -> tuple[dict | None, str | None]:
         return None, f"{type(e).__name__}: {e}"
 
 
-def parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
+class Used(NamedTuple):
+    """The club ids and lake ids people use."""
+
+    clubs: set[str]
+    lakes: set[str]
+
+
+def parts(clubs, all_lakes, used: Used, state, now):
     """The run's clubs and lakes in the order they are built: (clubs, lake ids) per part.
 
     In an all-clubs run the clubs and lakes people use come first, so with
@@ -2617,6 +2632,7 @@ def parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
     are the lakes of its clubs, and in the first part also the used lakes; the
     lakes nobody uses whose forecast is due go with the last part.
     """
+    used_clubs, used_lakes = used
     due_lakes = {i for i in all_lakes if due(state.lakes.get(i, (None,))[0], now, LAKE_OTHER_HOURS, LAKE_OTHER_OFFSET)}
 
     def lakes_of(part, extra):
@@ -2805,7 +2821,7 @@ def publish(args, now: datetime, state: State) -> int:
         with timing.step("dwd ladder"):
             this_run.ladder = build_ladder(every, now)
     totals = PartTotals()
-    for part, part_lakes in parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
+    for part, part_lakes in parts(clubs, all_lakes, Used(used_clubs, used_lakes), state, now):
         # A part is loaded, built and (with PUBLISH_UPLOAD) put online before the next one starts.
         publish_part(plan, part, part_lakes, totals)
     print(f"Wrote {totals.models_written} of {totals.model_count} forecasts with other weather models")
