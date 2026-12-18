@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 from . import ice, lake_level, lake_view, locations, outlines, river, water_estimate, water_stations, weather_models
 from .errors import Unavailable
-from .forecast import LOCAL, RowingHour, rowing_forecast
+from .forecast import LOCAL, Around, RowingHour, rowing_forecast
 from .score import Light
 from .sources import gkd
 from .sun import sun_days
@@ -324,12 +324,11 @@ class ClubForecasts:
         if water_c is not None and air_days:
             water_forecast = water_estimate.forecast(water_c, air_days, now.astimezone(LOCAL).date())
             water_by_day = dict(water_forecast)
-        hours = rowing_forecast(club, weather, rings, water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day,
-                                river=river_reason, river_until=river_until)
+        around = Around(water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day, river=river_reason, river_until=river_until)
+        hours = rowing_forecast(club, weather, rings, around)
         hours = finish_night(hours, club.launch_point.lat, club.launch_point.lon)
         outlook_hours = (
-            rowing_forecast(club, outlook, rings, water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day,
-                            river=river_reason, river_until=river_until)
+            rowing_forecast(club, outlook, rings, around)
             if outlook
             else None
         )
