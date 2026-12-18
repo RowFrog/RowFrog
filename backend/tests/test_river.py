@@ -177,9 +177,11 @@ def test_missing_discharge_below_the_limit_is_no_warning(caplog):
 
     now = datetime.now(UTC)
 
-    def run_with(level):
+    def run_with(level, old_q=None):
         async def series(client, station, name, days=2):
             if name == "Q":
+                if old_q is not None:
+                    return [(now - timedelta(hours=14), old_q)]
                 raise httpx.HTTPStatusError("404", request=httpx.Request("GET", "https://x"), response=httpx.Response(404))
             return [(now, level)]
 
@@ -201,3 +203,5 @@ def test_missing_discharge_below_the_limit_is_no_warning(caplog):
     assert logged and all(level == "INFO" for level, _ in logged) and "below 221 cm" in logged[0][1]
     _, logged = run_with(240)
     assert [level for level, _ in logged] == ["WARNING"] and "Heidelberg Up Q failed" in logged[0][1]
+    _, logged = run_with(240, old_q=300)
+    assert [level for level, _ in logged] == ["WARNING"] and "no value in the last 6 h" in logged[0][1]
