@@ -889,7 +889,7 @@ def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
     publish.weather_maps(state, out, [], run)
     assert recorder.added == ["maps/2026112915/t1/wind", "(sent)", "maps/index"]
     assert state.maps_run == run
-    assert icon_d2_maps.CELLS_DIR == tmp_path / "map_cells", "the kept tile cells next to --state (decision 0124)"
+    assert tmp_path / "map_cells" == icon_d2_maps.CELLS_DIR, "the kept tile cells next to --state (decision 0124)"
     # No newer run: nothing is sent again.
     icon_d2_maps.build = lambda *a: None
     publish.weather_maps(state, out, [], run)
