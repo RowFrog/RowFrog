@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import fields, replace
 from datetime import UTC, date, datetime, timedelta
+from typing import NamedTuple
 
 import httpx
 
@@ -934,7 +935,7 @@ def _nearby(club: locations.Club, lake_weather: list | None, water_c: float | No
         weather = _sample_wind(weather)
     if len(weather) != len(grid.samples):
         return {}
-    found = lake_view.nearby_water(grid, weather, club.launch_point.lat, club.launch_point.lon, water_c)
+    found = lake_view.nearby_water(grid, weather, (club.launch_point.lat, club.launch_point.lon), lake_view.Water(water_c))
     if len(run.nearby) > 64:
         run.nearby.clear()
     run.nearby[key] = (lake_weather, found)  # holding the list keeps its id from being reused
@@ -992,10 +993,22 @@ def _sample_wind(weather: list[list]) -> list[list]:
 @_get("/lakes/{lake_id}/view")
 async def lake_view_forecast(lake_id: str) -> dict:
     """Conditions across the whole lake, hour by hour, for the app's lake view (see lake_view.py)."""
-    return build_lake_view(*await lake_view_inputs(lake_id))
+    return build_lake_view(await lake_view_inputs(lake_id))
 
 
-async def lake_view_inputs(lake_id: str) -> tuple:
+class LakeViewInputs(NamedTuple):
+    """What a lake view is built from (lake_view_inputs loads it; build_lake_view needs no network).
+    A plain tuple in this order works too (the publishing job hands them to helper processes)."""
+
+    lake_id: str
+    grid: lake_view.Grid
+    weather: list
+    warnings: list
+    water_c: float | None
+    now: datetime
+
+
+async def lake_view_inputs(lake_id: str) -> LakeViewInputs:
     """What a lake view is built from (build_lake_view's arguments): its grid, weather, warnings and water."""
     lake = _locations.lakes.get(lake_id)
     rings = outlines.load(lake_id) if lake else None
@@ -1028,15 +1041,15 @@ async def lake_view_inputs(lake_id: str) -> tuple:
             run.lake_views[lake_id] = (time.monotonic(), (weather, water))
         # DWD lake warnings are per lake area, so any club on the lake finds them.
         warnings = (await _warnings(client, clubs[0], now))[1] if clubs else []
-    return lake_id, grid, weather, warnings, water.celsius if water else None, now
+    return LakeViewInputs(lake_id, grid, weather, warnings, water.celsius if water else None, now)
 
 
-def lake_view_json(inputs: tuple) -> tuple[dict | None, str | None]:
+def lake_view_json(inputs: LakeViewInputs) -> tuple[dict | None, str | None]:
     """build_lake_view's JSON as the API would send it, or what went wrong; for a worker process."""
     try:
         # build_lake_view gives plain JSON types already (tests/test_lake_view.py checks it), so
         # jsonable_encoder, a third of a view's time, is left out.
-        return build_lake_view(*inputs), None
+        return build_lake_view(inputs), None
     except Exception as e:  # one broken lake must not stop the others
         return None, f"{type(e).__name__}: {e}"
 
@@ -1044,11 +1057,10 @@ def lake_view_json(inputs: tuple) -> tuple[dict | None, str | None]:
 _LIGHT_DIGIT = {light: str(int(light)) for light in Light}
 
 
-def build_lake_view(
-    lake_id: str, grid: lake_view.Grid, weather: list, warnings: list, water_c: float | None, now: datetime
-) -> dict:
+def build_lake_view(inputs: LakeViewInputs) -> dict:
     """The lake view's JSON from what lake_view_forecast loaded, without any network,
     so the publishing job can build several lake views at once on separate cores."""
+    lake_id, grid, weather, warnings, water_c, now = inputs
     lake = _locations.lakes[lake_id]
     clubs = _locations.clubs_on(lake_id)
     weather = [_from_now(w, now) for w in weather]
