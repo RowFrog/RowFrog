@@ -255,6 +255,8 @@ class PublishRun:
         self.deferred_pictures: Path | None = None
         # Folder of the long-running water temperature log (water_log.py); set next to --state, else no log.
         self.water_log: Path | None = None
+        # Folder of the weather maps' kept tile cells (decision 0124); set next to --state, else none kept.
+        self.map_cells: Path | None = None
         # What this run's saves wrote: (file, bytes), and the seconds spent reading and saving the state.
         self.state_writes: list[tuple[str, int]] = []
         self.state_seconds = {"load": 0.0, "save": 0.0}
@@ -2315,6 +2317,7 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
             icon_d2_maps,  # needs numpy and eccodes (the satellite extra)
         )
 
+        icon_d2_maps.CELLS_DIR = this_run.map_cells
         run = icon_d2_maps.build(out, [(c.launch_point.lat, c.launch_point.lon) for c in clubs], now, state.maps_run)
     except Exception as e:  # the maps must never stop the forecasts
         print(f"  weather maps failed: {type(e).__name__}: {e}")
@@ -2703,6 +2706,8 @@ def main() -> int:
     if args.state:
         # Lake grids are kept next to the state and built again only when an outline or the grid code changed.
         lake_view.GRID_CACHE_DIR = args.state.parent / "lake_grids"
+        # The weather maps' tile cells too (decision 0124): worked out again when anything they depend on changes.
+        this_run.map_cells = args.state.parent / "map_cells"
         # The long-running water temperature log (water_log.py) lives next to the state too.
         this_run.water_log = args.state.parent / "water_log"
     # What this run's own requests say about each outside service (sources_status.json,

@@ -884,10 +884,12 @@ def test_new_weather_maps_go_to_the_uploader(tmp_path, monkeypatch):
     recorder = Recorder()
     icon_d2_maps.build = build
     monkeypatch.setattr(publish.this_run, "uploader", recorder)
+    monkeypatch.setattr(publish.this_run, "map_cells", tmp_path / "map_cells")
     state = publish.State(None)
     publish.weather_maps(state, out, [], run)
     assert recorder.added == ["maps/2026112915/t1/wind", "(sent)", "maps/index"]
     assert state.maps_run == run
+    assert tmp_path / "map_cells" == icon_d2_maps.CELLS_DIR, "the kept tile cells next to --state (decision 0124)"
     # No newer run: nothing is sent again.
     icon_d2_maps.build = lambda *a: None
     publish.weather_maps(state, out, [], run)

@@ -144,3 +144,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 121 | 2026-12-14 | [The sunrise sentence and the "Jetzt" row follow the 48-hour table](0121-sunrise-sentence-and-now-row-follow-the-table.md) |
 | 122 | 2026-12-18 | [The iOS info jobs run on Apple Silicon, with Intel as the fallback](0122-info-jobs-on-apple-silicon-with-intel-fallback.md) |
 | 123 | 2026-12-18 | [Weather map files packed side by side](0123-map-files-packed-side-by-side.md) |
+| 124 | 2026-12-18 | [Weather map tile cells kept between runs](0124-map-tile-cells-kept-between-runs.md) |
