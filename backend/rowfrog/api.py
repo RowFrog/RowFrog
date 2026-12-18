@@ -270,6 +270,16 @@ def _failed_recently(key: str) -> bool:
     return time.monotonic() - run.failed_at.get(key, float("-inf")) < WATER_CACHE_SECONDS
 
 
+def _missing_discharge(gauge: river.Gauge, levels: list[river.Reading], why: str) -> None:
+    """A warning, unless the level is below the gauge's qMinCm, where PEGELONLINE gives no discharge (then info)."""
+    level = levels[-1].value if levels else None
+    if river.discharge_expected(gauge, level):
+        logging.getLogger(__name__).warning("PEGELONLINE %s Q %s", gauge.name, why)
+    else:
+        logging.getLogger(__name__).info("PEGELONLINE %s Q %s: level %g cm is below %g cm, as expected", gauge.name, why,
+                                         level, gauge.q_min_cm)
+
+
 @_one_at_a_time(lambda client, gauge: gauge.id)
 async def _gauge_readings(client: httpx.AsyncClient, gauge: river.Gauge):
     """The gauge's level, discharge and speed of the last two days, cached for clubs sharing it."""
@@ -286,11 +296,17 @@ async def _gauge_readings(client: httpx.AsyncClient, gauge: river.Gauge):
         try:
             found.append([river.Reading(t, v) for t, v in await pegelonline.fetch_series(client, gauge.id, series)])
         except (httpx.HTTPError, ValueError, KeyError) as e:
-            logging.getLogger(__name__).warning("PEGELONLINE %s %s failed: %r", gauge.name, series, e)
+            if series == "Q":
+                _missing_discharge(gauge, found[0], f"failed: {e!r}")
+            else:
+                logging.getLogger(__name__).warning("PEGELONLINE %s %s failed: %r", gauge.name, series, e)
             if series == "W":
                 run.failed_at[gauge.id] = time.monotonic()
                 return None
             found.append([])
+            continue
+        if series == "Q" and (not found[-1] or datetime.now(UTC) - found[-1][-1].time > river.MAX_AGE):
+            _missing_discharge(gauge, found[0], "no value in the last 6 h" if found[-1] else "no values")
     run.gauges[gauge.id] = (time.monotonic(), tuple(found))
     return tuple(found)
 
