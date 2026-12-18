@@ -3,7 +3,7 @@ Silicon, from GitHub's job list (a made-up fetch here)."""
 import importlib.util
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "probes"
 spec = importlib.util.spec_from_file_location("runner_probe_report", SCRIPTS / "runner_probe_report.py")
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

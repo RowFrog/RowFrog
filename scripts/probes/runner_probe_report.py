@@ -4,7 +4,7 @@ runs apple-silicon-probe.yml starts). Per job and runner type: runs, green,
 red, cancelled (no runner among them), median and longest queue wait, median
 and longest duration. Queue wait = job started_at minus job created_at.
 
-Run: python3 scripts/runner_probe_report.py --since 2026-12-07
+Run: python3 scripts/probes/runner_probe_report.py --since 2026-12-07
 (reads GitHub through `gh api`; tests pass their own fetch). Results go to the
 owner before any job moves (owner, 2026-12-04)."""
 

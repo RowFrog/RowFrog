@@ -142,3 +142,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 119 | 2026-12-14 | [GitHub as a working backup for the Pi's forecast run](0119-github-as-backup-for-the-pi.md) |
 | 120 | 2026-12-14 | [A cold start reads the first page's kept files ahead](0120-cold-start-reads-ahead.md) |
 | 121 | 2026-12-14 | [The sunrise sentence and the "Jetzt" row follow the 48-hour table](0121-sunrise-sentence-and-now-row-follow-the-table.md) |
+| 122 | 2026-12-18 | [The iOS info jobs run on Apple Silicon, with Intel as the fallback](0122-info-jobs-on-apple-silicon-with-intel-fallback.md) |
