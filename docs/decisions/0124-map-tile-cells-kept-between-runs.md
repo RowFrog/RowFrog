@@ -10,14 +10,14 @@ The model cell under each pixel of each weather map tile ("tile cells") is kept 
 
 1. **Same inputs:** the file's key matches. The key is a hash of the model's cell centres (the CLAT/CLON values of this run, every cell), the tile's place and size in pixels, and the source code that finds the cells (`_mercator`, `_pixels`, `tile_cells`, `icon_native.Grid`). Any change to one of them works the tile out again.
 2. **Sound file:** it reads, has the tile's shape (130 x 150), the right type, and only cells that exist in the grid (or -1 outside the model).
-3. **Check in every run:** 64 pixels of every tile (the corners, the middle and a fixed spread) are looked up on this run's grid; one difference works the whole tile out again.
+3. **Check in every run:** about 1,000 of a tile's 19,500 pixels (the corners, the middle and a share that moves on with each run's hour) are looked up on this run's grid; one difference works the whole tile out again. Every pixel is checked once in 20 maps runs (about 2½ days). Owner asked (18 Dec 2026 18:43 CET) why not all pixels: checking all of them is the same work as working the cells out, so nothing would be saved; the key in 1. already covers every cell centre exactly.
 
-Otherwise the tile is worked out as before and the file written again (atomically). Each maps run logs `maps tile cells: N kept, M worked out (reasons: new, changed, unreadable, damaged, failed check)`. To force a full rebuild, delete the folder.
+Otherwise the tile is worked out as before and its file written over (atomically, through a `.tmp.npz` that replaces it). Files of tiles the run no longer uses (every maps run asks for the tiles around all clubs) and leftover `.tmp.npz` files are deleted, so the folder holds one file per tile in use. Each maps run logs `maps tile cells: N kept, M worked out (reasons: new, changed, unreadable, damaged, failed check), K old deleted`. To force a full rebuild, delete the folder.
 
 ## Why
 
-The "maps parts" log line on the Pi (17-18 Dec 2026, 8 maps runs) showed tile cells at about 7 s each maps run, the same result every time, since DWD's grid and the tiles rarely change. Cloud measurement (not the Pi) on a full-size grid (542,040 cells, 30 tiles): 1.18 s CPU worked out, 0.04 s kept including the checks. Expected on the Pi: about 7 s to well under 1 s per maps run (estimate; the maps parts line shows it). The CLAT/CLON download stays, because it is how a grid change is noticed. 45 tiles take about 3.5 MB on the card, written only when a tile is worked out.
+The "maps parts" log line on the Pi (17-18 Dec 2026, 8 maps runs) showed tile cells at about 7 s each maps run, the same result every time, since DWD's grid and the tiles rarely change. Cloud measurement (not the Pi) on a full-size grid (542,040 cells, 30 tiles): 1.0-1.2 s CPU worked out, 0.11 s kept including the checks of 1,000 pixels per tile (0.04 s with 64). Expected on the Pi: about 7 s to well under 1 s per maps run (estimate; the maps parts line shows it). The CLAT/CLON download stays, because it is how a grid change is noticed. 45 tiles take about 3.5 MB on the card, written only when a tile is worked out.
 
 ## Backup
 
-The folder is a cache: rebuilt by itself in the first maps run (about 7 s on the Pi) after it is lost, so it need not be in the Pi's nightly backup (owner, 18 Dec 2026), like `lake_grids/`.
+The folder is a cache: rebuilt by itself in the first maps run (about 7 s on the Pi) after it is lost, so it is left out of the Pi's nightly backup (owner, 18 Dec 2026), like `lake_grids/`, old and new files alike; any copies already in the backup can be deleted there.
