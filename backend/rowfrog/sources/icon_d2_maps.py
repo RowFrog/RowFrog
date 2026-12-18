@@ -234,9 +234,12 @@ def tile_cells(grid: icon_native.Grid, tile: Tile) -> np.ndarray:
 # Tile cells kept between runs (decision 0124): with --state the publisher sets this to
 # `map_cells/` next to the state file. None (tests, one-off runs): worked out every run.
 CELLS_DIR: Path | None = None
-# Pixels per tile whose kept cell is checked against the grid in every run (the four corners,
-# the middle and the rest spread over the tile); one wrong pixel works the whole tile out again.
-CHECK_PIXELS = 64
+# Pixels per tile whose kept cell is looked up again on the run's grid in every run: the four
+# corners and the middle, plus a share of the rest that moves on each run (by the run's hour), so
+# every pixel of a tile is checked once in PIXELS / CHECK_PIXELS runs (20 maps runs, about 2½ days).
+# Checking all pixels every run would cost as much as working the cells out. One wrong pixel
+# works the whole tile out again.
+CHECK_PIXELS = 1000
 
 
 def cells_fingerprint(grid: icon_native.Grid) -> str:
@@ -255,15 +258,18 @@ def tile_key(fingerprint: str, tile: Tile) -> str:
     return hashlib.sha256(json.dumps([fingerprint, tile.as_json()]).encode()).hexdigest()
 
 
-def _check_pixels() -> tuple[np.ndarray, np.ndarray]:
-    """The rows and columns checked in each tile: corners, middle and a fixed spread."""
-    rng = np.random.default_rng(0)
-    rows = np.concatenate([[0, 0, ROWS - 1, ROWS - 1, ROWS // 2], rng.integers(0, ROWS, CHECK_PIXELS - 5)])
-    cols = np.concatenate([[0, COLS - 1, 0, COLS - 1, COLS // 2], rng.integers(0, COLS, CHECK_PIXELS - 5)])
-    return rows, cols
+def check_pixels(turn: int) -> np.ndarray:
+    """Flat indexes (row * COLS + column) of the pixels checked in run number `turn`: the corners,
+    the middle and the turn's share of all pixels in a fixed shuffled order."""
+    pixels = ROWS * COLS
+    order = np.random.default_rng(0).permutation(pixels)
+    shares = -(-pixels // CHECK_PIXELS)
+    share = order[(turn % shares) * CHECK_PIXELS:(turn % shares + 1) * CHECK_PIXELS]
+    fixed = [0, COLS - 1, (ROWS - 1) * COLS, pixels - 1, (ROWS // 2) * COLS + COLS // 2]
+    return np.unique(np.concatenate([fixed, share]))
 
 
-def _kept_cells(tile: Tile, key: str, grid: icon_native.Grid) -> tuple[np.ndarray | None, str]:
+def _kept_cells(tile: Tile, key: str, grid: icon_native.Grid, turn: int) -> tuple[np.ndarray | None, str]:
     """The tile's kept cells and "", or None and why they can't be used."""
     path = CELLS_DIR / f"{tile.id}.npz"
     try:
@@ -278,7 +284,7 @@ def _kept_cells(tile: Tile, key: str, grid: icon_native.Grid) -> tuple[np.ndarra
         return None, "changed"
     if cells.shape != (ROWS, COLS) or cells.dtype != np.int32 or cells.min() < -1 or cells.max() >= grid.size:
         return None, "damaged"
-    rows, cols = _check_pixels()
+    rows, cols = np.divmod(check_pixels(turn), COLS)
     lats, lons = _pixels(tile)
     if not np.array_equal(cells[rows, cols], grid.nearest_many(lats[rows], lons[cols])):
         return None, "failed check"
@@ -296,10 +302,11 @@ def _keep_cells(tile: Tile, key: str, cells: np.ndarray) -> None:
         logging.getLogger(__name__).warning("could not keep map cells %s: %r", tile.id, e)
 
 
-def cells_of_tiles(grid: icon_native.Grid, tiles: list[Tile]) -> tuple[dict[str, np.ndarray], str]:
+def cells_of_tiles(grid: icon_native.Grid, tiles: list[Tile], turn: int = 0) -> tuple[dict[str, np.ndarray], str]:
     """Each tile's cells, kept from an earlier run when the grid, the tile and the code are the
-    same and a check of CHECK_PIXELS pixels agrees, else worked out (and kept). With the line for
-    the log: how many were kept and why the others were worked out."""
+    same and the check of this turn's pixels agrees, else worked out and written over the old
+    file. Files of tiles this run does not use any more are deleted. With the line for the log:
+    how many were kept, why the others were worked out, and how many old files were deleted."""
     if CELLS_DIR is None:
         return {tile.id: tile_cells(grid, tile) for tile in tiles}, ""
     fingerprint = cells_fingerprint(grid)
@@ -307,15 +314,32 @@ def cells_of_tiles(grid: icon_native.Grid, tiles: list[Tile]) -> tuple[dict[str,
     why: dict[str, int] = {}
     for tile in tiles:
         key = tile_key(fingerprint, tile)
-        kept, reason = _kept_cells(tile, key, grid)
+        kept, reason = _kept_cells(tile, key, grid, turn)
         if kept is None:
             kept = tile_cells(grid, tile)
             _keep_cells(tile, key, kept)
             why[reason] = why.get(reason, 0) + 1
         cells[tile.id] = kept
+    dropped = _drop_other_cells({tile.id for tile in tiles})
     built = sum(why.values())
     reasons = f" ({', '.join(f'{n} {r}' for r, n in why.items())})" if why else ""
-    return cells, f"  maps tile cells: {len(tiles) - built} kept, {built} worked out{reasons}"
+    gone = f", {dropped} old deleted" if dropped else ""
+    return cells, f"  maps tile cells: {len(tiles) - built} kept, {built} worked out{reasons}{gone}"
+
+
+def _drop_other_cells(used: set[str]) -> int:
+    """Deletes the kept cells of tiles not in this run (no club near them any more) and leftover
+    half-written files; every maps run asks for the tiles around all clubs."""
+    dropped = 0
+    for path in CELLS_DIR.glob("*.npz") if CELLS_DIR.is_dir() else []:
+        name = path.name.removesuffix(".npz")
+        if name.endswith(".tmp") or name not in used:
+            try:
+                path.unlink()
+                dropped += 1
+            except OSError as e:
+                logging.getLogger(__name__).warning("could not delete old map cells %s: %r", path.name, e)
+    return dropped
 
 
 def _cut(values: np.ndarray, cells: np.ndarray) -> np.ndarray:
@@ -469,7 +493,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     raw = [r for r in raw if r[1] != -1]
     grid = icon_native.Grid(icon_native.values(centres["CLAT"]), icon_native.values(centres["CLON"]))
     parts.done("grid")
-    cells, cells_line = cells_of_tiles(grid, tiles)
+    cells, cells_line = cells_of_tiles(grid, tiles, int(run.timestamp()) // 3600)
     parts.done("tile cells")
     if cells_line:
         print(cells_line)
