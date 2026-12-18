@@ -15,8 +15,11 @@ def gauge(uuid, name, series, q_min=None):
     return g
 
 
-def station(uuid, w, q=None, remark=None, w_at="2026-12-17T18:45:00+01:00", q_at="2026-12-17T18:30:00+01:00"):
-    ts = [{"shortname": "W", "currentMeasurement": {"timestamp": w_at, "value": w}}]
+LEVEL_AT = "2026-12-17T18:45:00+01:00"
+
+
+def station(uuid, w, q=None, remark=None, q_at="2026-12-17T18:30:00+01:00"):
+    ts = [{"shortname": "W", "currentMeasurement": {"timestamp": LEVEL_AT, "value": w}}]
     if q is not None:
         ts.append({"shortname": "Q", "currentMeasurement": {"timestamp": q_at, "value": q}})
     s = {"uuid": uuid, "shortname": uuid, "timeseries": ts}
