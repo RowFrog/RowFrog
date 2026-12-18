@@ -236,6 +236,8 @@ extension RowingSnapshot {
                 let earlier = earlierHours(before: first.time, on: day, calendar: calendar)
                 let start = calendar.date(byAdding: .hour, value: -earlier, to: first.time) ?? first.time
                 let isToday = calendar.isDate(date, inSameDayAs: day)
+                let nightBefore = sun.flatMap { sun in sunHours?.first.map { max(sun.sunrise.timeIntervalSince($0), 0) / 3600 } } ?? 0
+                let nightAfter = sun.flatMap { sun in sunHours?.last.map { max($0.addingTimeInterval(3600).timeIntervalSince(sun.sunset), 0) / 3600 } } ?? 0
                 result.append(
                     WidgetDay(
                         label: label, lights: hours.map { daylightLight($0, sun: sun) }, past: past,
@@ -244,8 +246,7 @@ extension RowingSnapshot {
                         earlier: earlier,
                         firstHour: calendar.component(.hour, from: start),
                         now: isToday ? hourOfDay(date, calendar: calendar) : nil,
-                        nightBefore: sun.flatMap { sun in sunHours?.first.map { sun.sunrise.timeIntervalSince($0) / 3600 } } ?? 0,
-                        nightAfter: sun.flatMap { sun in sunHours?.last.map { $0.addingTimeInterval(3600).timeIntervalSince(sun.sunset) / 3600 } } ?? 0))
+                        nightBefore: nightBefore, nightAfter: nightAfter))
             }
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             day = next
@@ -274,11 +275,15 @@ extension RowingSnapshot {
     /// sunset hour, on every day alike: 07:00 to 16:00 with sunrise 07:37 and sunset 16:24.
     /// The sunrise and sunset hours are drawn part night (`WidgetDay.nightBefore`/`nightAfter`;
     /// owner's pick C, 27 Nov 2026, after the last day alone had the 16:00 box, 23 Nov).
+    /// An hour with less daylight than `DaylightRule.shortestPart` is no box, as for the hour
+    /// dots: with sunrise 07:59 the 07:00 box was all night, and the next days' bars (sunrise
+    /// 08:00) started one box later (owner, 18 Dec 2026).
     static func daylightHours(of sun: SunDay, calendar: Calendar) -> [Date] {
         guard var hour = calendar.dateInterval(of: .hour, for: sun.sunrise)?.start else { return [] }
         var result: [Date] = []
         while hour < sun.sunset {
-            result.append(hour)
+            let daylight = min(hour.addingTimeInterval(3600), sun.sunset).timeIntervalSince(max(hour, sun.sunrise))
+            if daylight >= DaylightRule.shortestPart { result.append(hour) }
             hour = hour.addingTimeInterval(3600)
         }
         return result

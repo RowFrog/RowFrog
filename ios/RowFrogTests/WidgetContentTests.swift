@@ -200,6 +200,22 @@ final class WidgetContentTests: XCTestCase {
         XCTAssertEqual(snapshot([dawn] + (0..<8).map { hour($0) } + [windy], at: early, daylight: sun).days(1).first?.lights.last, .red)
     }
 
+    /// An hour with only seconds of daylight is no box: with sunrise 07:59:44 the 07:00 box
+    /// was all night, and the next day's bar (sunrise 08:00:22) started one box later
+    /// (owner, 18 Dec 2026). The same at sunset: 16:05 leaves no 16:00 box.
+    func testAnHourWithOnlyMinutesOfDaylightIsNoBox() {
+        let early = start.addingTimeInterval(-2 * 3600)
+        let today = [SunDay(sunrise: start.addingTimeInterval(-16), sunset: start.addingTimeInterval(8 * 3600 + 5 * 60))]
+        let todayBar = snapshot((-1..<9).map { hour($0) }, at: early, daylight: today).days(1).first
+        XCTAssertEqual(todayBar?.slots, 8, "08:00 to 15:00, neither 07:00 nor 16:00")
+        XCTAssertEqual(todayBar?.nightBefore, 0)
+        XCTAssertEqual(todayBar?.nightAfter, 0)
+        let tomorrow = [SunDay(sunrise: start.addingTimeInterval(22), sunset: start.addingTimeInterval(8 * 3600 + 5 * 60))]
+        let tomorrowBar = snapshot((-1..<9).map { hour($0) }, at: early, daylight: tomorrow).days(1).first
+        XCTAssertEqual(tomorrowBar?.firstHour, todayBar?.firstHour, "both bars start at the same box")
+        XCTAssertEqual(tomorrowBar?.slots, 8)
+    }
+
     /// At 14:56 the green 14:00 hour still counts whole, as the light at the top says
     /// "Good, until 15:00" (owner, 15 Nov 2026: the bar said "Not good").
     func testARunningGreenHourCountsAsGood() {
