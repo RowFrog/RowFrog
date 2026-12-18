@@ -401,3 +401,42 @@ def test_maps_with_kept_cells_are_the_same_files(tmp_path, dwd, monkeypatch):
         plain = (tmp_path / "plain" / rel).read_bytes()
         assert (tmp_path / "first" / rel).read_bytes() == plain, rel
         assert (tmp_path / "kept" / rel).read_bytes() == plain, rel
+
+
+def test_the_checked_pixels_move_on_so_every_pixel_is_checked_within_a_few_days():
+    pixels = maps.ROWS * maps.COLS
+    turns = -(-pixels // maps.CHECK_PIXELS)
+    assert turns * 3 <= 72, "every pixel within 3 days of 3-hourly maps runs"
+    seen = np.zeros(pixels, dtype=bool)
+    for turn in range(turns):
+        checked = maps.check_pixels(turn)
+        assert len(checked) <= maps.CHECK_PIXELS + 5
+        assert {0, maps.COLS - 1, pixels - 1} <= set(checked.tolist()), "corners every run"
+        seen[checked] = True
+    assert seen.all()
+    assert np.array_equal(maps.check_pixels(turns), maps.check_pixels(0)), "then round again"
+
+
+def test_a_wrong_pixel_is_found_on_the_turn_that_checks_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, tile = lattice_grid(), maps.tile_for(*CLUB)
+    cells = maps.tile_cells(grid, tile)
+    key = maps.tile_key(maps.cells_fingerprint(grid), tile)
+    pixel = int(np.setdiff1d(maps.check_pixels(1), maps.check_pixels(0))[0])
+    row, col = divmod(pixel, maps.COLS)
+    cells[row, col] = (cells[row, col] + 1) % grid.size
+    np.savez(tmp_path / f"{tile.id}.npz", key=np.array(key), cells=cells)
+    assert maps.cells_of_tiles(grid, [tile], turn=0)[1] == "  maps tile cells: 1 kept, 0 worked out"
+    found, line = maps.cells_of_tiles(grid, [tile], turn=1)
+    assert line == "  maps tile cells: 0 kept, 1 worked out (1 failed check)"
+    assert np.array_equal(found[tile.id], maps.tile_cells(grid, tile))
+
+
+def test_a_worked_out_tile_replaces_its_old_file_and_unused_or_half_written_files_are_deleted(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, here, there = lattice_grid(), maps.tile_for(*CLUB), maps.tile_for(52.5, 13.3)
+    maps.cells_of_tiles(grid, [here, there])
+    (tmp_path / f"{there.id}.tmp.npz").write_bytes(b"cut short")
+    _, line = maps.cells_of_tiles(lattice_grid(shift=0.01), [here])
+    assert line == "  maps tile cells: 0 kept, 1 worked out (1 changed), 2 old deleted"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f"{here.id}.npz"], "one file per tile, nothing else"
