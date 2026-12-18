@@ -36,7 +36,10 @@ Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 
 from __future__ import annotations
 
+import hashlib
+import inspect
 import json
+import logging
 import math
 import os
 import re
@@ -228,6 +231,93 @@ def tile_cells(grid: icon_native.Grid, tile: Tile) -> np.ndarray:
     return grid.nearest_many(lats[:, None], lons[None, :]).astype(np.int32)
 
 
+# Tile cells kept between runs (decision 0124): with --state the publisher sets this to
+# `map_cells/` next to the state file. None (tests, one-off runs): worked out every run.
+CELLS_DIR: Path | None = None
+# Pixels per tile whose kept cell is checked against the grid in every run (the four corners,
+# the middle and the rest spread over the tile); one wrong pixel works the whole tile out again.
+CHECK_PIXELS = 64
+
+
+def cells_fingerprint(grid: icon_native.Grid) -> str:
+    """Changes when the model's cell centres, the tiles' size in pixels or the code that finds the
+    cells change; one tile's key adds the tile itself (tile_key)."""
+    h = hashlib.sha256()
+    for code in (_mercator, _pixels, tile_cells, icon_native.Grid, icon_native._key):
+        h.update(inspect.getsource(code).encode())
+    h.update(json.dumps([COLS, ROWS, TILE_LON, TILE_LAT, str(grid.lat.dtype), grid.lat.shape]).encode())
+    h.update(np.ascontiguousarray(grid.lat).tobytes())
+    h.update(np.ascontiguousarray(grid.lon).tobytes())
+    return h.hexdigest()
+
+
+def tile_key(fingerprint: str, tile: Tile) -> str:
+    return hashlib.sha256(json.dumps([fingerprint, tile.as_json()]).encode()).hexdigest()
+
+
+def _check_pixels() -> tuple[np.ndarray, np.ndarray]:
+    """The rows and columns checked in each tile: corners, middle and a fixed spread."""
+    rng = np.random.default_rng(0)
+    rows = np.concatenate([[0, 0, ROWS - 1, ROWS - 1, ROWS // 2], rng.integers(0, ROWS, CHECK_PIXELS - 5)])
+    cols = np.concatenate([[0, COLS - 1, 0, COLS - 1, COLS // 2], rng.integers(0, COLS, CHECK_PIXELS - 5)])
+    return rows, cols
+
+
+def _kept_cells(tile: Tile, key: str, grid: icon_native.Grid) -> tuple[np.ndarray | None, str]:
+    """The tile's kept cells and "", or None and why they can't be used."""
+    path = CELLS_DIR / f"{tile.id}.npz"
+    try:
+        with np.load(path, allow_pickle=False) as f:
+            kept_key, cells = str(f["key"]), f["cells"]
+    except FileNotFoundError:
+        return None, "new"
+    except Exception as e:  # a broken or old file: work the tile out again
+        logging.getLogger(__name__).warning("kept map cells %s unreadable: %r", tile.id, e)
+        return None, "unreadable"
+    if kept_key != key:
+        return None, "changed"
+    if cells.shape != (ROWS, COLS) or cells.dtype != np.int32 or cells.min() < -1 or cells.max() >= grid.size:
+        return None, "damaged"
+    rows, cols = _check_pixels()
+    lats, lons = _pixels(tile)
+    if not np.array_equal(cells[rows, cols], grid.nearest_many(lats[rows], lons[cols])):
+        return None, "failed check"
+    return cells, ""
+
+
+def _keep_cells(tile: Tile, key: str, cells: np.ndarray) -> None:
+    try:
+        CELLS_DIR.mkdir(parents=True, exist_ok=True)
+        path = CELLS_DIR / f"{tile.id}.npz"
+        tmp = CELLS_DIR / f"{tile.id}.tmp.npz"
+        np.savez(tmp, key=np.array(key), cells=cells)
+        tmp.replace(path)
+    except OSError as e:  # a full disk must not stop the maps
+        logging.getLogger(__name__).warning("could not keep map cells %s: %r", tile.id, e)
+
+
+def cells_of_tiles(grid: icon_native.Grid, tiles: list[Tile]) -> tuple[dict[str, np.ndarray], str]:
+    """Each tile's cells, kept from an earlier run when the grid, the tile and the code are the
+    same and a check of CHECK_PIXELS pixels agrees, else worked out (and kept). With the line for
+    the log: how many were kept and why the others were worked out."""
+    if CELLS_DIR is None:
+        return {tile.id: tile_cells(grid, tile) for tile in tiles}, ""
+    fingerprint = cells_fingerprint(grid)
+    cells: dict[str, np.ndarray] = {}
+    why: dict[str, int] = {}
+    for tile in tiles:
+        key = tile_key(fingerprint, tile)
+        kept, reason = _kept_cells(tile, key, grid)
+        if kept is None:
+            kept = tile_cells(grid, tile)
+            _keep_cells(tile, key, kept)
+            why[reason] = why.get(reason, 0) + 1
+        cells[tile.id] = kept
+    built = sum(why.values())
+    reasons = f" ({', '.join(f'{n} {r}' for r, n in why.items())})" if why else ""
+    return cells, f"  maps tile cells: {len(tiles) - built} kept, {built} worked out{reasons}"
+
+
 def _cut(values: np.ndarray, cells: np.ndarray) -> np.ndarray:
     out = values[np.maximum(cells, 0)].astype(np.float32)
     out[cells < 0] = np.nan
@@ -379,8 +469,10 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     raw = [r for r in raw if r[1] != -1]
     grid = icon_native.Grid(icon_native.values(centres["CLAT"]), icon_native.values(centres["CLON"]))
     parts.done("grid")
-    cells = {tile.id: tile_cells(grid, tile) for tile in tiles}
+    cells, cells_line = cells_of_tiles(grid, tiles)
     parts.done("tile cells")
+    if cells_line:
+        print(cells_line)
     del grid, centres
 
     # Each step is decoded and cut into tiles in one of MAP_WORKERS processes (the decoding is

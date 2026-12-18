@@ -2703,6 +2703,13 @@ def main() -> int:
     if args.state:
         # Lake grids are kept next to the state and built again only when an outline or the grid code changed.
         lake_view.GRID_CACHE_DIR = args.state.parent / "lake_grids"
+        # The weather maps' tile cells too (decision 0124): worked out again when anything they depend on changes.
+        try:
+            from rowfrog.sources import icon_d2_maps
+
+            icon_d2_maps.CELLS_DIR = args.state.parent / "map_cells"
+        except ImportError:  # no numpy/eccodes (the satellite extra): no maps either
+            pass
         # The long-running water temperature log (water_log.py) lives next to the state too.
         this_run.water_log = args.state.parent / "water_log"
     # What this run's own requests say about each outside service (sources_status.json,
