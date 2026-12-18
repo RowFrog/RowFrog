@@ -279,3 +279,24 @@ def test_the_run_before_stays_and_older_runs_and_the_old_layout_go(tmp_path):
     assert maps.drop_old_runs(root) == ["2026121203", "t1"]
     assert sorted(p.name for p in root.iterdir()) == ["2026121206", "2026121209", "index"]
     assert maps.run_folder(datetime(2026, 12, 12, 9, tzinfo=UTC)) == "2026121209"
+
+
+def test_map_files_packed_side_by_side_are_the_same_as_one_after_another(tmp_path, dwd, monkeypatch):
+    """Decision 0123: the files are packed on one thread per core; the bytes do not depend on it."""
+    when = datetime(2026, 11, 3, 13, 5, tzinfo=UTC)
+    monkeypatch.setattr(maps, "pack_threads", lambda: 1)
+    maps.build(tmp_path / "one", [CLUB], when)
+    monkeypatch.setattr(maps, "pack_threads", lambda: 4)
+    maps.build(tmp_path / "four", [CLUB], when)
+    one = sorted(p.relative_to(tmp_path / "one") for p in (tmp_path / "one" / "maps").rglob("*") if p.is_file())
+    four = sorted(p.relative_to(tmp_path / "four") for p in (tmp_path / "four" / "maps").rglob("*") if p.is_file())
+    assert one == four and len(one) > len(maps.VALUES)
+    for rel in one:
+        assert (tmp_path / "one" / rel).read_bytes() == (tmp_path / "four" / rel).read_bytes(), rel
+
+
+def test_pack_threads_is_one_per_usable_core(monkeypatch):
+    monkeypatch.setattr(maps.os, "process_cpu_count", lambda: 4)
+    assert maps.pack_threads() == 4
+    monkeypatch.setattr(maps.os, "process_cpu_count", lambda: None)
+    assert maps.pack_threads() == 1
