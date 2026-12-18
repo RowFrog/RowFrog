@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC, date, datetime, timedelta
 
 from rowfrog import api, club_forecast, ice
-from rowfrog.forecast import rowing_forecast
+from rowfrog.forecast import Around, rowing_forecast
 from rowfrog.locations import Club, Lake, Point
 from rowfrog.score import Light
 from rowfrog.sources.open_meteo import ForecastHour
@@ -86,7 +86,7 @@ def test_ice_turns_the_hours_of_that_day_red():
     club = Club("c", "Club", "Club", "l", "", None, Point(47.99, 11.34), True)
     # 23:30 UTC on 19 January is already 20 January in Germany.
     hours = [_hour(datetime(2027, 1, 19, 22, tzinfo=UTC)), _hour(datetime(2027, 1, 19, 23, tzinfo=UTC))]
-    rows = rowing_forecast(club, hours, None, ice_by_day={TODAY: Light.RED})
+    rows = rowing_forecast(club, hours, None, Around(ice_by_day={TODAY: Light.RED}))
     assert ("ice", Light.RED) not in rows[0].assessment.reasons
     assert ("ice", Light.RED) in rows[1].assessment.reasons
 

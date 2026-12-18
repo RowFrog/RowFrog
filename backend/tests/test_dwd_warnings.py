@@ -7,7 +7,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from rowfrog import api, club_forecast, locations
-from rowfrog.forecast import rowing_forecast, warning_topic
+from rowfrog.forecast import Around, rowing_forecast, warning_topic
 from rowfrog.score import Light
 from rowfrog.sources import dwd_warnings, open_meteo
 
@@ -87,24 +87,24 @@ def _club():
 
 def test_lake_storm_warning_turns_its_hours_red():
     (_, storm), = dwd_warnings.parse_warnings({"features": [_warning(1, "STURM", "Severe")]}, "lake")
-    calm, windy = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, [storm])
+    calm, windy = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=[storm]))
     assert ("lake_warning", Light.RED) in calm.assessment.reasons
     assert all(name != "lake_warning" for name, _ in windy.assessment.reasons)  # expired by 07:00
 
 
 def test_minor_weather_warning_is_amber_and_thunderstorm_red():
     ws = [w for _, w in dwd_warnings.parse_warnings({"features": [_warning(1, "WINDBÖEN", "Minor")]}, "local")]
-    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
     assert ("weather_warning", Light.AMBER) in hour.assessment.reasons
     ws = [w for _, w in dwd_warnings.parse_warnings({"features": [_warning(1, "GEWITTER", "Minor")]}, "local")]
-    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
     assert ("weather_warning", Light.RED) in hour.assessment.reasons
 
 
 def test_frost_and_heat_warnings_leave_the_light_alone():
     for event in ("FROST", "STRENGER FROST", "GLÄTTE", "GLATTEIS", "TAUWETTER", "HITZE"):
         ws = [w for _, w in dwd_warnings.parse_warnings({"features": [_warning(1, event, "Moderate")]}, "local")]
-        (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+        (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
         assert all(name != "weather_warning" for name, _ in hour.assessment.reasons), event
         assert hour.warning_topic is None
 
@@ -127,7 +127,7 @@ def test_worst_weather_warning_names_the_topic():
             "local",
         )
     ]
-    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
     assert ("weather_warning", Light.RED) in hour.assessment.reasons
     assert hour.warning_topic == "wind"
     assert {"condition": "weather_warning", "light": "red", "topic": "wind"} in club_forecast._hour_json(hour)["reasons"]

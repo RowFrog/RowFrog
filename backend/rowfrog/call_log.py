@@ -43,6 +43,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 from . import source_status
 
@@ -174,6 +175,21 @@ class Line:
                 "bytes_in": self.bytes_in, "bytes_out": self.bytes_out}
 
 
+class Use(NamedTuple):
+    """What one request adds to its line: requests (0 for a share of another request's answer),
+    whether it failed and why, the forecast points and Open-Meteo calls it cost, its variables."""
+
+    requests: int = 1
+    failed: bool = False
+    points: int = 0
+    calls: float = 0.0
+    variables: tuple | list = ()
+    reason: str = ""
+
+
+ONE_REQUEST = Use()
+
+
 class Log:
     """One job run's lines, by (service, category, part)."""
 
@@ -181,8 +197,8 @@ class Log:
         self.lines: dict[tuple[str, str, str], Line] = {}
         self.lock = threading.Lock()
 
-    def add(self, service: str, category: str, part_: str, requests: int = 1, failed: bool = False,
-            points: int = 0, calls: float = 0.0, variables=(), reason: str = "") -> None:
+    def add(self, service: str, category: str, part_: str, use: Use = ONE_REQUEST) -> None:
+        requests, failed, points, calls, variables, reason = use
         with self.lock:
             line = self.lines.setdefault((service, category, part_), Line())
             line.requests += requests
@@ -260,12 +276,12 @@ def listen(source: str, request, response=None, error=None):
     host, path = request.url.host, request.url.path
     if source != "openmeteo":
         category = category_for(source, host, path)
-        log.add(service, category, where, failed=failed, reason=reason)
+        log.add(service, category, where, Use(failed=failed, reason=reason))
         return log.counter(service, category, where)
     params = _params(request)
     category = open_meteo_category(host, path, params)
     if category == "model-run-check":
-        log.add(service, category, where, failed=failed, reason=reason)
+        log.add(service, category, where, Use(failed=failed, reason=reason))
         return log.counter(service, category, where)
     from .sources import open_meteo  # here: open_meteo imports nothing from this module
 
@@ -278,10 +294,10 @@ def listen(source: str, request, response=None, error=None):
     if sleet and base:
         # The extra rain and snowfall are Schneeregen's: what the request costs above the same without them.
         without = open_meteo.params_weight({**params, "hourly": ",".join(base)}) * models
-        log.add(service, category, where, failed=failed, points=points, calls=without, variables=base, reason=reason)
-        log.add(service, "sleet", where, requests=0, points=points, calls=weight - without, variables=sleet)
+        log.add(service, category, where, Use(failed=failed, points=points, calls=without, variables=base, reason=reason))
+        log.add(service, "sleet", where, Use(requests=0, points=points, calls=weight - without, variables=sleet))
     else:
-        log.add(service, category, where, failed=failed, points=points, calls=weight, variables=names, reason=reason)
+        log.add(service, category, where, Use(failed=failed, points=points, calls=weight, variables=names, reason=reason))
     return log.counter(service, category, where)  # Schneeregen's extra variables ride in the same answer
 
 
@@ -313,7 +329,7 @@ def uploaded(names: list[str], sizes: dict[str, int], ok: bool, reason: str = ""
     where = _PART.get()
     for name in names:
         category = upload_kind(name)
-        log.add("r2", category, where, failed=not ok, reason=reason)
+        log.add("r2", category, where, Use(failed=not ok, reason=reason))
         if ok:
             log.counter("r2", category, where)(None, sizes.get(name, 0))
 
@@ -321,7 +337,7 @@ def uploaded(names: list[str], sizes: dict[str, int], ok: bool, reason: str = ""
 def limit_hit(service: str = "open-meteo") -> None:
     """An answer that says the day's limit is used up (Open-Meteo: "Daily API request limit exceeded")."""
     if LOG is not None:
-        LOG.add(service, "limit-exceeded", _PART.get(), calls=0.0)
+        LOG.add(service, "limit-exceeded", _PART.get(), Use(calls=0.0))
 
 
 def start(job: str, default_dir: Path | None = None) -> Log:
