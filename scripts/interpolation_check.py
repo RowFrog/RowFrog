@@ -23,6 +23,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
@@ -219,6 +220,33 @@ def report(results, title):
 
 # ---- sample fields ---------------------------------------------------------------------------
 
+class _Wave(NamedTuple):
+    """A made-up wind field along the direction `ang`: waves of length `wl` (phase `ph`) around
+    `base`, or with `front` a gust front, a sharp step about 1 km wide through (cx, cy)."""
+
+    ang: float
+    wl: float
+    ph: float
+    base: float
+    amp: float
+    front: bool
+    cx: float
+    cy: float
+
+
+def _wind(wave: _Wave):
+    """The wind speed at (x, y) of a made-up field, as a function."""
+    ang, wl, ph, base, amp, front, cx, cy = wave
+
+    def wind(x, y):
+        s = x * math.cos(ang) + y * math.sin(ang)
+        if front:  # a gust front: a sharp step about 1 km wide
+            return base + amp * math.tanh((s - (cx * math.cos(ang) + cy * math.sin(ang))) / 500)
+        return base + amp * math.sin(2 * math.pi * s / wl + ph)
+
+    return wind
+
+
 def sample_fields(sq, lake_seed):
     """Made-up fields with a known value at every square, in local metres."""
     import random
@@ -234,11 +262,7 @@ def sample_fields(sq, lake_seed):
         cx, cy = rnd.choice(sq)
         fog_r = rnd.uniform(1000, 4000)
 
-        def wind(x, y, ang=ang, wl=wl, ph=ph, base=base, amp=amp, front=front, cx=cx, cy=cy):
-            s = x * math.cos(ang) + y * math.sin(ang)
-            if front:  # a gust front: a sharp step about 1 km wide
-                return base + amp * math.tanh((s - (cx * math.cos(ang) + cy * math.sin(ang))) / 500)
-            return base + amp * math.sin(2 * math.pi * s / wl + ph)
+        wind = _wind(_Wave(ang, wl, ph, base, amp, front, cx, cy))
 
         def vis(x, y, cx=cx, cy=cy, fog_r=fog_r):
             d = math.dist((x, y), (cx, cy))
