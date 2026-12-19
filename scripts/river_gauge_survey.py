@@ -12,7 +12,9 @@ characteristic values (MW mean water, MHW mean high water, HSW the level at
 which shipping stops, MQ mean discharge ...). A gauge counts for a club when
 it is on the club's river (by name) within MAX_KM of the launch point and has
 a water level series; the nearest one wins. Swiss and Austrian clubs have no
-gauge here yet.
+gauge here yet. A station remark "Abflussermittlung unter W = N cm nicht
+möglich" becomes qMinCm: below that level the gauge gives no discharge
+(rowfrog.river, owner 18 Dec 2026).
 
 With --write, data/river-gauges.json is rewritten; the "River gauges"
 workflow commits it to the branch it runs on.
@@ -29,7 +31,7 @@ from pathlib import Path
 
 import httpx
 
-from rowfrog import locations
+from rowfrog import locations, river
 
 PEGELONLINE = "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; RowFrog/0.1; +https://github.com/RowFrog/RowFrog)"}
@@ -63,7 +65,7 @@ def gauge_entry(s: dict, distance: float) -> dict:
         chars = {c["shortname"]: c["value"] for c in t.get("characteristicValues") or [] if c.get("value") is not None}
         if chars:
             values[name] = chars
-    return {
+    entry = {
         "network": "pegelonline",
         "id": s["uuid"],
         "name": s.get("longname", "").title(),
@@ -75,6 +77,10 @@ def gauge_entry(s: dict, distance: float) -> dict:
         "series": sorted(k for k in series if k in ("W", "Q", "VA")),
         "values": values,
     }
+    q_min = river.q_min_from_remark(s.get("remark"))
+    if q_min is not None:
+        entry["qMinCm"] = q_min
+    return entry
 
 
 def main() -> int:
@@ -111,7 +117,8 @@ def main() -> int:
         PATH.write_text(json.dumps({
             "about": "River gauge per river club, written by scripts/river_gauge_survey.py --write: the nearest PEGELONLINE gauge "
                      f"with a water level on the club's river within {MAX_KM:g} km. values: the gauge's characteristic values per "
-                     "series (W in cm, Q in m³/s). Data: WSV PEGELONLINE, DL-DE Zero 2.0.",
+                     "series (W in cm, Q in m³/s); qMinCm: the level below which the gauge gives no discharge (station remark). "
+                     "Data: WSV PEGELONLINE, DL-DE Zero 2.0.",
             "clubs": found,
         }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print(f"wrote {PATH}")
