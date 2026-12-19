@@ -184,6 +184,7 @@
     "null"
    ],
    "$.outlook[].apparentTemperatureC": [
+    "null",
     "number"
    ],
    "$.outlook[].capeJkg": [
@@ -249,7 +250,8 @@
     "number"
    ],
    "$.outlook[].weatherCode": [
-    "integer"
+    "integer",
+    "null"
    ],
    "$.outlook[].windFromDeg": [
     "number"
@@ -402,6 +404,7 @@
     "string"
    ],
    "$.warnings.items[].instruction": [
+    "null",
     "string"
    ],
    "$.warnings.items[].kind": [
@@ -964,6 +967,7 @@
   }
  },
  "widened": {
-  "2026-12-12": "club-forecast hours[].precipitationMm, hours[].visibilityM, outlook[].precipitationMm: number -> number or null (owner decision, plan row 12). Widening only: the app (Models.swift, Double?) and website already read them as optional, so no /v2 path is needed. Nulls are counted per run in the run info (schema_nulls)."
+  "2026-12-12": "club-forecast hours[].precipitationMm, hours[].visibilityM, outlook[].precipitationMm: number -> number or null (owner decision, plan row 12). Widening only: the app (Models.swift, Double?) and website already read them as optional, so no /v2 path is needed. Nulls are counted per run in the run info (schema_nulls).",
+  "2026-12-19": "club-forecast outlook[].weatherCode, outlook[].apparentTemperatureC, warnings.items[].instruction: integer, number, string -> the same or null (plan row 12, week 2). Widening only: the app (Models.swift Int?, Double?, String?) and website already read them as optional. Counted per run in schema_nulls."
  }
 }

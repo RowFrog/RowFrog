@@ -9,7 +9,7 @@
 - `publish_static.py` checks every /v1 file it writes (only files that changed, as only those are written) against its schema in `testdata/schema/v1`. A file's schema is found by the schema's title, such as `/v1/clubs/{id}/forecast`. Files no schema names are not checked.
 - Report only for now: a file that doesn't fit is still published. The first three problems are printed in the run's log as `schema: <file> <problem>`.
 - The run's info (Costs page, job runs) gets `schema` ("ok", "no-schemas" or "DIFF <file> <first problem>"), `schema_checked`, `schema_bad`, `schema_skipped` and `schema_s`. An alert can use `schema` the way it uses `model_run`.
-- The check stops after 10 s in a run (`SCHEMA_BUDGET_S`); the files after that are counted as skipped, so the check never slows the run noticeably. Raised to 30 s on 12 Dec 2026 (#936, owner: every file checked), since an all-club run's ~935 files need about 17 s on the Pi.
+- The check stops after 10 s in a run (`SCHEMA_BUDGET_S`); the files after that are counted as skipped, so the check never slows the run noticeably. Raised to 30 s on 12 Dec 2026 (#936, owner: every file checked), since an all-club run's ~935 files need about 17 s on the Pi. Raised to 60 s on 19 Dec 2026 (second week below).
 - The checker moved from the tests into the app (`rowfrog.file_schema`), so CI, the website tests' twin and the run all agree on what "fits" means.
 
 ## Next step (not yet)
@@ -19,6 +19,10 @@ After one to two weeks of runs, the owner sees the results (runs with "ok" vs "D
 ## First week (5-12 Dec 2026, owner 12 Dec)
 
 353 of 354 runs said DIFF, all from null where the schema wanted a number: `hours[].nearby.visM` (DWD stopped publishing visibility; humidity can be missing) and, from 12 Dec, `outlook[].precipitationMm` at the outlook's end. These are real data and the app reads them as optional, so the schema now allows null for `hours[].precipitationMm`, `hours[].visibilityM`, `hours[].nearby.visM` and `outlook[].precipitationMm` (frozen.json `widened`: widening only, no /v2). To still catch a bug that empties them, every field marked `x-count-null` is counted per run in the run info (`schema_nulls`: null and all values per field). All-club runs hit the 10 s limit and skipped about 370 files, so the limit is 30 s (#936). One more report-only week, then keep-last-good is decided.
+
+## Second week (12-19 Dec 2026, owner 19 Dec)
+
+97 of 314 runs said ok, 217 DIFF, again all from null in fields the app (Models.swift `Int?`, `Double?`, `String?`) and the website read as optional: `outlook[].weatherCode` (128 runs) and `outlook[].apparentTemperatureC` (87 runs), which Open-Meteo leaves empty for some outlook hours, and once `warnings.items[].instruction`. The schema now allows null for these three, counted in `schema_nulls` like the others (frozen.json `widened`, widening only). The hours' weather code and feels-like stay non-null: they were never empty. The counted null shares stayed steady (outlook rain about 1.7 %, visibility 0.3 %, hours 0 %). The all-club runs (~994 files) hit the 30 s limit 39 times and skipped up to 318 files; checking all takes about 42 s, so the limit is 60 s. Other runs take a median of 0.7 s. One more report-only week, then keep-last-good is decided.
 
 ## Why
 
