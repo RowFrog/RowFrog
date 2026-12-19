@@ -923,14 +923,14 @@ def test_clubs_and_lakes_people_use_are_built_first_in_an_all_clubs_run():
     lakes = ["see1", "see2", "see3", "see4"]
     state = publish.State(None)
     now = utc(23, 15)
-    parts = publish.parts(clubs, lakes, {"c"}, {"see4"}, state, now)
+    parts = publish.parts(clubs, lakes, publish.Used({"c"}, {"see4"}), state, now)
     assert [([c.id for c in p], ls) for p, ls in parts] == [
         (["c"], ["see1", "see4"]),
         (["a", "b", "d"], ["see1", "see2", "see3", "see4"]),
     ]
     # A run of only the used clubs, or one while nobody uses anything, stays one part.
-    assert len(publish.parts(clubs[2:3], lakes, {"c"}, set(), state, now)) == 1
-    assert [len(p) for p, _ in publish.parts(clubs, lakes, set(), set(), state, now)] == [4]
+    assert len(publish.parts(clubs[2:3], lakes, publish.Used({"c"}, set()), state, now)) == 1
+    assert [len(p) for p, _ in publish.parts(clubs, lakes, publish.Used(set(), set()), state, now)] == [4]
 
 
 def test_weather_lines_say_what_was_due_fresh_failed_kept_and_missing(monkeypatch, capsys):
