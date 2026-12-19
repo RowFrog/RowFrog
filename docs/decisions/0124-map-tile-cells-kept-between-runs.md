@@ -1,7 +1,7 @@
 # 0124. Weather map tile cells kept between runs
 
 - Date: 2026-12-18
-- Status: decided (owner, Pi speed thread, 18 Dec 2026 18:07 CET (17:07 UTC): "implement the keeping of tile cells with safe-guards and checks that we notice and re-build it when needed or when anything changes")
+- Status: trial for two weeks, then review (owner, 19 Dec 2026 15:40 CET (14:40 UTC): "do a test run of a week or two and then review it ... if not wanted later on we would reverse only this"); built on the decision of the owner, Pi speed thread, 18 Dec 2026 18:07 CET (17:07 UTC): "implement the keeping of tile cells with safe-guards and checks that we notice and re-build it when needed or when anything changes")
 - Where: `backend/rowfrog/sources/icon_d2_maps.py` (`CELLS_DIR`, `cells_of_tiles`, `cells_fingerprint`), `scripts/publish_static.py` (sets the folder with `--state`), `backend/tests/test_icon_d2_build.py`.
 
 ## Decision
@@ -21,3 +21,9 @@ The "maps parts" log line on the Pi (17-18 Dec 2026, 8 maps runs) showed tile ce
 ## Backup
 
 The folder is a cache: rebuilt by itself in the first maps run (about 7 s on the Pi) after it is lost, so it is left out of the Pi's nightly backup (owner, 18 Dec 2026), like `lake_grids/`, old and new files alike; any copies already in the backup can be deleted there.
+
+## Trial and how to undo it
+
+Two weeks on the Pi from the first maps run with this code, then a review (Pi speed thread). The review reads, from the Pi's journal and timing files: the `maps tile cells:` lines (how often tiles were kept, worked out and why; any `damaged`, `unreadable` or `failed check` is looked into), the `maps_tile_cells_s` time against the 8 runs of 17-18 Dec 2026 (about 7 s), and the size of `map_cells/`.
+
+If it is not wanted, only this is undone: revert the commits of this change on `main` (one PR), then delete `~/data/rowfrog/state/map_cells/` on the Pi (the reverted code no longer reads or tidies it). The backup exclude for `state/map_cells` may stay; it matches nothing then. The side-by-side packing (decision 0123) is separate and stays.
