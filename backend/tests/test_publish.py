@@ -309,13 +309,13 @@ def test_pictures_are_rendered_only_when_new(tmp_path, monkeypatch):
     fake_render(monkeypatch, lambda client, bbox, w, h, day: rendered.append(day) or b"jpg")
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
     same = sentinel2.Pass(date(2026, 10, 8), 0.05)
-    body = publish._picture_meta(None, tmp_path, ring, {}, same, same)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(same, same))
     assert rendered == [date(2026, 10, 8)], "one pass, one picture"
     assert body["latest"]["date"] == body["clearest"]["date"] == "2026-10-08"
     assert (tmp_path / "satellite-clearest.jpg").read_bytes() == b"jpg"
     # A newer cloudy pass: only the latest picture changes, the clear one stays.
     cloudy = sentinel2.Pass(date(2026, 10, 13), 0.4)
-    body = publish._picture_meta(None, tmp_path, ring, body, cloudy, None)
+    body = publish._picture_meta(tmp_path, ring, body, publish.Found(cloudy, None))
     assert rendered == [date(2026, 10, 8), date(2026, 10, 13)]
     assert body["latest"]["lakeCloud"] == 0.4 and body["clearest"]["date"] == "2026-10-08"
     assert body["attribution"] == "Contains modified Copernicus Sentinel data 2026"
@@ -328,10 +328,10 @@ def test_mostly_clear_picture_only_when_it_adds_something(tmp_path, monkeypatch)
     clear = sentinel2.Pass(date(2026, 10, 3), 0.05)
     mostly = sentinel2.Pass(date(2026, 10, 8), 0.25)
     cloudy = sentinel2.Pass(date(2026, 10, 13), 0.9)
-    body = publish._picture_meta(None, tmp_path, ring, {}, cloudy, clear, mostly)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(cloudy, clear, mostly))
     assert body["mostlyClear"]["date"] == "2026-10-08"
     # The latest pass itself is mostly clear: no third picture.
-    body = publish._picture_meta(None, tmp_path, ring, {}, mostly, clear, mostly)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(mostly, clear, mostly))
     assert "mostlyClear" not in body
 
 
@@ -570,7 +570,7 @@ def test_big_lakes_get_sharp_tiles_once_per_pass(tmp_path, monkeypatch):
     # About 30 x 20 km: 1280 px wide in the card, about 3300 px at 10 m, so tiles but no overview.
     ring = [(11.0, 48.0), (11.4, 48.0), (11.4, 48.17), (11.0, 48.17)]
     day = sentinel2.Pass(date(2026, 10, 8), 0.05)
-    body = publish._picture_meta(None, tmp_path, ring, {}, day, day)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, day))
     sharp = body["sharp"]
     assert 3000 < sharp["width"] < 4000 and sharp["columns"] == 4 and sharp["rows"] == 3
     tiles = sharp["rows"] * sharp["columns"]
@@ -578,7 +578,7 @@ def test_big_lakes_get_sharp_tiles_once_per_pass(tmp_path, monkeypatch):
     assert body["latest"]["tiles"] == "satellite-latest-tiles" and "overview" not in body["latest"]
     assert len(list((tmp_path / "satellite-clearest-tiles").iterdir())) == tiles
     # Nothing new: nothing rendered again.
-    body = publish._picture_meta(None, tmp_path, ring, body, None, None)
+    body = publish._picture_meta(tmp_path, ring, body, publish.Found(None, None))
     assert len(rendered) == 1 + tiles and body["clearest"]["tiles"] == "satellite-clearest-tiles"
 
 
@@ -601,10 +601,10 @@ def test_tiles_wait_for_a_later_run_when_the_run_has_used_its_share(tmp_path, mo
     monkeypatch.setattr(publish.this_run, "sharp_tiles_left", 3)
     ring = [(11.0, 48.0), (11.4, 48.0), (11.4, 48.17), (11.0, 48.17)]
     day = sentinel2.Pass(date(2026, 10, 8), 0.05)
-    body = publish._picture_meta(None, tmp_path, ring, {}, day, day)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, day))
     assert "tiles" not in body["latest"] and publish._lacks_sharp(body, ring)
     monkeypatch.setattr(publish.this_run, "sharp_tiles_left", 100)
-    body = publish._picture_meta(None, tmp_path, ring, body, day, day)
+    body = publish._picture_meta(tmp_path, ring, body, publish.Found(day, day))
     assert body["latest"]["tiles"] and not publish._lacks_sharp(body, ring)
 
 
@@ -612,7 +612,7 @@ def test_small_lakes_get_no_sharp_files(tmp_path, monkeypatch):
     fake_render(monkeypatch, lambda client, bbox, w, h, day: b"jpg")
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
     day = sentinel2.Pass(date(2026, 10, 8), 0.05)
-    body = publish._picture_meta(None, tmp_path, ring, {}, day, day)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, day))
     assert "sharp" not in body and "tiles" not in body["latest"] and not publish._lacks_sharp(body, ring)
 
 
@@ -637,10 +637,10 @@ def test_big_lakes_nobody_uses_get_no_tiles(tmp_path, monkeypatch):
     monkeypatch.setattr(publish.this_run, "sharp_tiles_left", 1000)
     ring = [(11.0, 48.0), (11.4, 48.0), (11.4, 48.17), (11.0, 48.17)]
     day = sentinel2.Pass(date(2026, 10, 8), 0.05)
-    used = publish._picture_meta(None, tmp_path, ring, {}, day, day)
+    used = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, day))
     assert (tmp_path / "satellite-latest-tiles").exists()
     # No longer used: the tiles go, the pictures stay.
-    body = publish._picture_meta(None, tmp_path, ring, used, None, None, sharp_ok=False)
+    body = publish._picture_meta(tmp_path, ring, used, publish.Found(None, None), publish.Render(sharp_ok=False))
     assert "sharp" not in body and "tiles" not in body["latest"] and body["latest"]["date"] == "2026-10-08"
     assert not (tmp_path / "satellite-latest-tiles").exists() and (tmp_path / "satellite-latest.jpg").exists()
 
@@ -1036,13 +1036,13 @@ def test_gap_share_goes_into_the_satellite_file_and_stays(tmp_path, monkeypatch)
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
     edge = sentinel2.Pass(date(2026, 11, 17), 1.0)
     clear = sentinel2.Pass(date(2026, 11, 14), 0.0)
-    body = publish._picture_meta(None, tmp_path, ring, {}, edge, None)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(edge, None))
     assert body["latest"]["gap"] == 0.09
     # Kept when the same pass is looked at again, and copied when the clearest is the same pass.
     monkeypatch.setattr(sentinel2, "picture", lambda client, bbox, w, h, day: (b"jpg", 0.0))
-    again = publish._picture_meta(None, tmp_path, ring, body, edge, clear)
+    again = publish._picture_meta(tmp_path, ring, body, publish.Found(edge, clear))
     assert again["latest"]["gap"] == 0.09 and "gap" not in again["clearest"]
-    same = publish._picture_meta(None, tmp_path / "b", ring, {}, clear, clear)
+    same = publish._picture_meta(tmp_path / "b", ring, {}, publish.Found(clear, clear))
     assert "gap" not in same["latest"] and "gap" not in same["clearest"]
 
 
@@ -1052,14 +1052,14 @@ def test_picture_version_changes_when_the_same_day_is_drawn_again(tmp_path, monk
     monkeypatch.setattr(sentinel2, "picture", lambda client, bbox, w, h, day: (b"first", 0.15))
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
     day = sentinel2.Pass(date(2026, 12, 4), 1.0)
-    first = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    first = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, None))
     assert len(first["latest"]["v"]) == 8
     # Looked at again: the same file keeps its mark.
-    kept = publish._picture_meta(None, tmp_path, ring, first, day, None)
+    kept = publish._picture_meta(tmp_path, ring, first, publish.Found(day, None))
     assert kept["latest"]["v"] == first["latest"]["v"]
     # Drawn again for the same day (no earlier entry): a new mark, so the apps load it.
     monkeypatch.setattr(sentinel2, "picture", lambda client, bbox, w, h, day: (b"second", 0.0))
-    again = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    again = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, None))
     assert again["latest"]["date"] == first["latest"]["date"] and again["latest"]["v"] != first["latest"]["v"]
     assert "gap" not in again["latest"]
 
@@ -1073,16 +1073,16 @@ def test_tiles_follow_a_picture_drawn_again(tmp_path, monkeypatch):
     monkeypatch.setattr(publish.this_run, "sharp_tiles_left", 1000)
     ring = [(11.0, 48.0), (11.4, 48.0), (11.4, 48.17), (11.0, 48.17)]
     day = sentinel2.Pass(date(2026, 12, 4), 1.0)
-    body = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, None))
     tiles = body["sharp"]["rows"] * body["sharp"]["columns"]
     assert len(rendered) == 1 + tiles
     # Looked at again with the picture in place: nothing drawn.
-    body = publish._picture_meta(None, tmp_path, ring, body, day, None)
+    body = publish._picture_meta(tmp_path, ring, body, publish.Found(day, None))
     assert len(rendered) == 1 + tiles
     # The picture file went missing: drawn again, and its tiles with it.
     (tmp_path / "satellite-latest.jpg").unlink()
     content["now"] = b"second"
-    again = publish._picture_meta(None, tmp_path, ring, body, day, None)
+    again = publish._picture_meta(tmp_path, ring, body, publish.Found(day, None))
     assert len(rendered) == 2 * (1 + tiles)
     assert again["latest"]["v"] != body["latest"]["v"]
     assert (tmp_path / "satellite-latest-tiles" / "0-0.jpg").read_bytes() == b"second"
@@ -1149,7 +1149,7 @@ def test_pictures_go_online_before_the_satellite_file_that_names_them(tmp_path, 
     monkeypatch.setattr(sentinel2, "cloud_by_day", lambda client, ring, start, end: [])
     monkeypatch.setattr(sentinel2, "choose", lambda passes: (day, None, clear))
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
-    publish.publish_pictures(out, ["see"], set(), datetime(2026, 12, 7, 0, 30, tzinfo=UTC), places={"see": [ring]})
+    publish.publish_pictures(out, ["see"], set(), datetime(2026, 12, 7, 0, 30, tzinfo=UTC), publish.PictureAreas(places={"see": [ring]}))
     steps = recorder.steps
     assert "lakes/see/satellite-latest.jpg" in steps and "lakes/see/satellite-clearest.jpg" in steps
     send = steps.index("SEND")
@@ -1467,11 +1467,11 @@ def test_pictures_copernicus_refused_twice_go_to_the_end_then_first_in_the_next_
     # test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones).
     monkeypatch.setenv("PICTURES_AT_ONCE", "1")
     now = datetime(2026, 11, 29, 12, tzinfo=UTC)
-    publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), now, places)
+    publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), now, publish.PictureAreas(places))
     assert order == ["a-see", "b-see", "c-see", "a-see", "b-see"]
     assert publish._read_json(tmp_path / "copernicus_deferred.json") == {"lakes": ["a-see"]}
     order.clear()
-    publish.publish_pictures(tmp_path, ["b-see", "c-see", "a-see"], set(), now + timedelta(days=6), places)
+    publish.publish_pictures(tmp_path, ["b-see", "c-see", "a-see"], set(), now + timedelta(days=6), publish.PictureAreas(places))
     assert order[0] == "a-see"  # first in the next run
     assert not (tmp_path / "copernicus_deferred.json").exists()
     assert real_part is publish.call_log.set_part
@@ -1632,7 +1632,7 @@ def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tm
     monkeypatch.setattr(publish.this_run, "deferred_pictures", tmp_path / "copernicus_deferred.json")
     monkeypatch.setenv("PICTURES_AT_ONCE", "2")
     now = datetime(2026, 12, 10, 12, tzinfo=UTC)
-    publish.publish_pictures(tmp_path, names, set(), now, places=rings)
+    publish.publish_pictures(tmp_path, names, set(), now, publish.PictureAreas(places=rings))
     assert running["most"] == 2
     assert sorted(order[:6]) == names and order[6:] == ["see-1", "see-4"]
     assert publish._read_json(tmp_path / "copernicus_deferred.json") == {"lakes": ["see-4"]}
@@ -1642,7 +1642,7 @@ def test_pictures_side_by_side_look_at_every_lake_once_and_retry_refused_ones(tm
     monkeypatch.setattr(publish, "PICTURES_PER_RUN", 2)
     more = {n: [[(12.0 + i / 100, 48.0), (12.01 + i / 100, 48.0), (12.01 + i / 100, 48.005)]] for i, n in enumerate(("new-a", "new-b"))}
     by_ring.update({id(r[0]): n for n, r in more.items()})
-    publish.publish_pictures(tmp_path, ["new-a", "new-b", "see-4"], set(), now, places=more | {"see-4": rings["see-4"]})
+    publish.publish_pictures(tmp_path, ["new-a", "new-b", "see-4"], set(), now, publish.PictureAreas(places=more | {"see-4": rings["see-4"]}))
     # see-4 (held over) comes first, then one more within the limit of 2
     assert sorted(order) == ["new-a", "see-4"]
     assert not (tmp_path / "copernicus_deferred.json").exists()
@@ -1661,7 +1661,7 @@ def test_a_look_that_fails_after_a_new_picture_keeps_the_old_one(tmp_path, monke
     small = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
     old_day, new_day, clear_day = (sentinel2.Pass(date(2026, 12, d), c) for d, c in ((4, 0.5), (10, 0.6), (9, 0.05)))
     fake_render(monkeypatch, lambda client, bbox, w, h, day: f"pass {day}".encode())
-    first = publish._picture_meta(None, tmp_path, small, {}, old_day, old_day)
+    first = publish._picture_meta(tmp_path, small, {}, publish.Found(old_day, old_day))
     assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-04"
 
     def render(client, bbox, w, h, day):
@@ -1672,7 +1672,7 @@ def test_a_look_that_fails_after_a_new_picture_keeps_the_old_one(tmp_path, monke
     fake_render(monkeypatch, render)
     staged: list = []
     try:
-        publish._picture_meta(None, tmp_path, small, first, new_day, clear_day, staged=staged)
+        publish._picture_meta(tmp_path, small, first, publish.Found(new_day, clear_day), publish.Render(staged=staged))
     except publish.httpx.HTTPError:
         publish._discard_staged(staged)
     assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-04", "the old picture beside the old file"
@@ -1680,7 +1680,7 @@ def test_a_look_that_fails_after_a_new_picture_keeps_the_old_one(tmp_path, monke
     # The next look that works puts the new pictures in place together.
     fake_render(monkeypatch, lambda client, bbox, w, h, day: f"pass {day}".encode())
     staged = []
-    body = publish._picture_meta(None, tmp_path, small, first, new_day, clear_day, staged=staged)
+    body = publish._picture_meta(tmp_path, small, first, publish.Found(new_day, clear_day), publish.Render(staged=staged))
     assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-04", "still waiting for the satellite file"
     publish._commit_staged(staged)
     assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"pass 2026-12-10"
@@ -1701,7 +1701,7 @@ def test_a_failed_look_leaves_the_satellite_file_and_pictures_as_they_were(tmp_p
     (folder / "satellite-latest.jpg").write_bytes(b"old")
     ring = [(11.0, 48.0), (11.01, 48.0), (11.01, 48.005), (11.0, 48.005)]
     now = datetime(2026, 12, 12, 12, tzinfo=UTC)
-    publish.publish_pictures(tmp_path, ["test-see"], {"test-see"}, now, {"test-see": [ring]}, {})
+    publish.publish_pictures(tmp_path, ["test-see"], {"test-see"}, now, publish.PictureAreas({"test-see": [ring]}, {}))
     assert calls, "the new picture was drawn"
     assert (folder / "satellite-latest.jpg").read_bytes() == b"old"
     assert not (folder / "satellite").exists() and not list(folder.glob("*.new"))
@@ -1715,18 +1715,18 @@ def test_tiles_drawn_in_a_later_run_bring_the_picture_drawn_again(tmp_path, monk
     monkeypatch.setattr(publish.this_run, "sharp_tiles_left", 3)
     ring = [(11.0, 48.0), (11.4, 48.0), (11.4, 48.17), (11.0, 48.17)]
     day = sentinel2.Pass(date(2026, 10, 8), 0.05)
-    body = publish._picture_meta(None, tmp_path, ring, {}, day, None)
+    body = publish._picture_meta(tmp_path, ring, {}, publish.Found(day, None))
     assert "tiles" not in body["latest"]
     content["now"] = b"filled in"
     monkeypatch.setattr(publish.this_run, "sharp_tiles_left", 100)
-    again = publish._picture_meta(None, tmp_path, ring, body, day, None)
+    again = publish._picture_meta(tmp_path, ring, body, publish.Found(day, None))
     assert again["latest"]["tiles"] and again["latest"]["v"] != body["latest"]["v"]
     assert (tmp_path / "satellite-latest.jpg").read_bytes() == b"filled in"
     assert (tmp_path / "satellite-latest-tiles" / "0-0.jpg").read_bytes() == b"filled in"
     # No room for the tiles in this run: the picture stays as it is.
     monkeypatch.setattr(publish.this_run, "sharp_tiles_left", 3)
-    kept = publish._picture_meta(None, tmp_path / "b", ring, {}, day, None)
-    assert publish._picture_meta(None, tmp_path / "b", ring, kept, day, None)["latest"]["v"] == kept["latest"]["v"]
+    kept = publish._picture_meta(tmp_path / "b", ring, {}, publish.Found(day, None))
+    assert publish._picture_meta(tmp_path / "b", ring, kept, publish.Found(day, None))["latest"]["v"] == kept["latest"]["v"]
 
 
 def test_folders_of_clubs_and_lakes_gone_from_the_catalogue_are_removed(tmp_path):
@@ -1891,7 +1891,7 @@ def test_lake_weather_asks_nothing_when_no_lake_is_due(monkeypatch, capsys):
 def test_pictures_do_nothing_without_a_copernicus_sign_in(tmp_path, monkeypatch):
     monkeypatch.setattr(publish.sentinel2, "client", lambda: None)
     monkeypatch.setattr(publish.sentinel2, "cloud_by_day", lambda *a: pytest.fail("asked without a sign-in"))
-    publish.publish_pictures(tmp_path, ["see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), places={"see": [[(11.3, 47.9)]]})
+    publish.publish_pictures(tmp_path, ["see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), publish.PictureAreas(places={"see": [[(11.3, 47.9)]]}))
     assert not (tmp_path / "lakes").exists()
 
 
@@ -1924,7 +1924,7 @@ def test_a_401_renews_the_sign_in_once_or_stops_the_pictures(tmp_path, monkeypat
     monkeypatch.setattr(publish, "_picture_meta", lambda *a, **k: {})
     monkeypatch.setattr(publish.this_run, "deferred_pictures", None)
     monkeypatch.setenv("PICTURES_AT_ONCE", "1")
-    publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), places)
+    publish.publish_pictures(tmp_path, ["a-see", "b-see", "c-see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), publish.PictureAreas(places))
     assert "  picture a-see: HTTP 401 expired" in capsys.readouterr().out
     if renewed:
         # The first lake fails with the old sign-in; the others use the new one; both clients are closed.
@@ -1948,7 +1948,7 @@ def test_deferred_pictures_that_cannot_be_kept_are_reported(tmp_path, monkeypatc
     monkeypatch.setattr(publish.sentinel2, "client", lambda: Client())
     monkeypatch.setattr(publish.sentinel2, "cloud_by_day", cloud)
     monkeypatch.setattr(publish.this_run, "deferred_pictures", tmp_path / "no-folder" / "copernicus_deferred.json")
-    publish.publish_pictures(tmp_path, ["see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), places={"see": [ring]})
+    publish.publish_pictures(tmp_path, ["see"], set(), datetime(2026, 12, 14, 12, tzinfo=UTC), publish.PictureAreas(places={"see": [ring]}))
     assert "  deferred pictures not kept: FileNotFoundError" in capsys.readouterr().out
 
 
