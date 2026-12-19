@@ -2030,8 +2030,9 @@ SCHEMA_LINES_MAX = 3  # problems printed per run; the rest are only counted
 # schema_s shows what it really costs there.
 # 30 s since 12 Dec 2026 (owner: every file checked): 5-12 Dec on the Pi a file took about
 # 18 ms, so an all-club run's ~935 files need about 17 s; 10 s skipped ~370 of them.
-# Re-checked with the week's results (schema_skipped > 0 or schema_s near the limit -> raise).
-SCHEMA_BUDGET_S = 30.0
+# 60 s since 19 Dec 2026 (week 2): the all-club runs (~994 files) hit 30 s 39 times in a week and
+# skipped up to 318 files; checking them all takes about 42 s. Other runs take under a second.
+SCHEMA_BUDGET_S = 60.0
 
 
 def check_schema(path: Path, body) -> None:
