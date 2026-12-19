@@ -1446,13 +1446,20 @@ def pictures_at_once() -> int:
         return PICTURES_AT_ONCE
 
 
-def publish_pictures(
-    out: Path, lake_ids: list[str], used: set[str], now: datetime, places: dict | None = None, areas: dict | None = None
-) -> None:
-    """Looks for newer Sentinel-2 pictures of the lakes whose last look is old enough.
+class PictureAreas(NamedTuple):
+    """`places`: pictures without a lake outline (see club_places), by id with their ring.
+    `areas`: the used clubs' squares by lake (see club_areas), for the cloud around each club."""
 
-    `places` are pictures without a lake outline (see club_places), by id with their ring.
-    `areas` are the used clubs' squares by lake (see club_areas), for the cloud around each club.
+    places: dict | None = None
+    areas: dict | None = None
+
+
+NO_PICTURE_AREAS = PictureAreas()
+
+
+def publish_pictures(out: Path, lake_ids: list[str], used: set[str], now: datetime, extra: PictureAreas = NO_PICTURE_AREAS) -> None:
+    """Looks for newer Sentinel-2 pictures of the lakes whose last look is old enough
+    (with `extra`, also of places without an outline, and the cloud around the used clubs).
 
     Two per lake: the latest pass, whatever the cloud, and the latest clear
     one. Looks come at most 5 days apart and cover 30 days, so the clear one
@@ -1462,6 +1469,7 @@ def publish_pictures(
     client = sentinel2.client()
     if client is None:
         return
+    places, areas = extra
     run = PictureLooks(out, used, now, places or {}, areas or {})
     run.clients.append(client)
     deferred_before = set(_read_json(this_run.deferred_pictures).get("lakes", [])) if this_run.deferred_pictures else set()
@@ -1578,7 +1586,9 @@ class PictureLooks:
             latest, mostly_clear, clearest = sentinel2.choose(
                 sentinel2.cloud_by_day(c, rings[0], self.today - timedelta(days=days), self.today)
             )
-            body = _picture_meta(c, self.out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, job.sharp_ok, staged)
+            body = _picture_meta(
+                self.out / "lakes" / lake_id, rings[0], old, Found(latest, clearest, mostly_clear), Render(c, job.sharp_ok, staged)
+            )
             if body.get("latest"):
                 _club_cloud(c, body["latest"], self.areas.get(lake_id, {}), old.get("latest"))
         except BaseException:
@@ -1809,13 +1819,29 @@ def _discard_staged(staged: list) -> None:
     staged.clear()
 
 
-def _picture_meta(
-    client, folder: Path, ring, old: dict, latest, clearest, mostly_clear=None, sharp_ok: bool = True, staged: list | None = None
-) -> dict:
-    """The satellite file's picture part, rendering the pictures that are new.
+class Found(NamedTuple):
+    """The passes a look chose (sentinel2.choose); None where nothing is new."""
 
-    `staged`: the look's list of new files (_staged), put in place by the caller with the
-    satellite file; without it they are put in place before this returns.
+    latest: object
+    clearest: object
+    mostly_clear: object = None
+
+
+class Render(NamedTuple):
+    """How a look draws: its Copernicus client, whether the lake gets its 10 m tiles (`sharp_ok`), and
+    `staged`, the look's list of new files (_staged), put in place by the caller with the satellite
+    file; without it they are put in place before _picture_meta returns."""
+
+    client: object = None
+    sharp_ok: bool = True
+    staged: list | None = None
+
+
+DRAW_HERE = Render()
+
+
+def _picture_meta(folder: Path, ring, old: dict, found: Found, render: Render = DRAW_HERE) -> dict:
+    """The satellite file's picture part, rendering the pictures that are new.
 
     A third, "mostly clear" picture is added only when it is newer than the
     clearest and not the latest itself, so it shows something the other two don't.
@@ -1824,6 +1850,8 @@ def _picture_meta(
     while someone uses them (`sharp_ok`): for all 19 they would take about
     44 % of the free Copernicus processing units (owner's pick 2026-10-26).
     """
+    latest, clearest, mostly_clear = found
+    client, sharp_ok, staged = render
     bbox, width, height = sentinel2.frame(ring)
     sharp = sentinel2.sharp_size(bbox) if sharp_ok else None
     body = {k: v for k, v in old.items() if k in ("ice",)}
@@ -1845,14 +1873,14 @@ def _picture_meta(
     old_frame = old.get("bbox") == body["bbox"] and old.get("width") == width
     if latest is not None or clearest is not None:
         folder.mkdir(parents=True, exist_ok=True)
-    for kind, found in (("latest", latest), ("clearest", clearest)):
+    for kind, chosen in (("latest", latest), ("clearest", clearest)):
         before = old.get(kind) if old_frame else None
-        if found is None:  # nothing new: keep showing the last one
+        if chosen is None:  # nothing new: keep showing the last one
             if before:
                 body[kind] = before if sharp else {k: v for k, v in before.items() if k not in ("tiles", "overview")}
             continue
-        same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
-        body[kind] = _picture_entry(frame, kind, found, before, same)
+        same = body["latest"] if kind == "clearest" and latest is not None and chosen.day == latest.day else None
+        body[kind] = _picture_entry(frame, kind, chosen, before, same)
     clear_day = (body.get("clearest") or {}).get("date", "")
     if mostly_clear and latest and mostly_clear.day != latest.day and mostly_clear.day.isoformat() > clear_day:
         body["mostlyClear"] = _picture_entry(frame, "mostly-clear", mostly_clear, old.get("mostlyClear") if old_frame else None, None)
@@ -1908,7 +1936,7 @@ def _picture_entry(frame: PictureFrame, kind: str, found, before: dict | None, s
             entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
     entry["v"] = _picture_version(_current(path, frame.staged))
     if frame.sharp:
-        entry.update(_sharp(frame.client, frame.folder, kind, frame.bbox, frame.sharp, found.day, _same_drawing(before, entry), same, frame.staged))
+        entry.update(_sharp(frame, kind, found.day, _same_drawing(before, entry), same))
     return entry
 
 
@@ -1941,15 +1969,14 @@ def _tiles_now(before: dict, sharp, bbox) -> bool:
         return this_run.sharp_tiles_left >= len(sentinel2.tiles(bbox, *sharp))
 
 
-def _sharp(
-    client, folder: Path, kind: str, bbox, size, day, before: dict | None, same: dict | None = None, staged: list | None = None
-) -> dict:
+def _sharp(frame: PictureFrame, kind: str, day, before: dict | None, same: dict | None = None) -> dict:
     """Renders one picture at 10 m in tiles (and an overview for the biggest lakes) unless it is already there.
 
     `same` is the entry of another picture of the same pass, whose files are copied.
     Tiles are written to a fresh folder that replaces the old one with the satellite file
-    (`staged`, see _staged), so a failed run leaves the old tiles beside the old satellite file.
+    (the frame's `staged`, see _staged), so a failed run leaves the old tiles beside the old satellite file.
     """
+    client, folder, bbox, size, staged = frame.client, frame.folder, frame.bbox, frame.sharp, frame.staged
     tiles_dir = f"satellite-{kind}-tiles"
     grid = sentinel2.tiles(bbox, *size)
     overview = sentinel2.overview_size(*size)
@@ -2971,7 +2998,7 @@ def publish_place_pictures(plan: RunPlan) -> None:
     places.update({i: ring for i, ring in sections.items() if i in used_lakes})
     lakes_only = [i for i in all_lakes if i not in sections]
     areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
-    publish_pictures(out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
+    publish_pictures(out, lakes_only + sorted(places), used_lakes | set(places), now, PictureAreas(places, areas))
     remove_gone_places(out, every)
 
 
