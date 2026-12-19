@@ -2,9 +2,9 @@ name: River sections
 
 # By hand only: builds the river sections of the river and canal clubs
 # (scripts/build_river_sections.py) from the Geofabrik extracts of Germany,
-# Austria and Switzerland, filtered with osmium, and commits
-# data/river-sections.json and the section outlines (data/outlines) to the
-# branch it runs on. Run it on main; on a pull request branch the bot commit
+# Austria and Switzerland, filtered with osmium, and hands
+# data/river-sections.json and the section outlines (data/outlines) in as a
+# pull request against the branch it runs on (decision 0118). Run it on main; on a pull request branch the bot commit
 # holds the checks until the next push. "only" rebuilds just the sections of
 # the given club ids (comma-separated) and keeps the rest; "verbose" prints
 # each side's walk. The filtered extracts are cached for the day, so a second
@@ -23,6 +23,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 concurrency:
   group: river-sections-${{ github.ref }}
@@ -80,15 +83,11 @@ jobs:
           from rowfrog import locations
           l = locations.load()
           print(sum(1 for x in l.lakes.values() if x.section), "sections loaded")'
-      - name: Commit the sections
-        run: |
-          git add data/river-sections.json data/outlines
-          if git diff --cached --quiet; then
-            echo "No changes."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "River sections rebuilt from OpenStreetMap"
-            git pull --rebase
-            git push
-          fi
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/river-sections.json data/outlines
+          name: river-sections
+          title: "River sections rebuilt from OpenStreetMap"

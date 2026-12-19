@@ -23,7 +23,7 @@ from __future__ import annotations
 import csv
 import json
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -32,7 +32,7 @@ import httpx
 from . import source_status
 from .sources import gkd
 
-UTC = timezone.utc
+UTC = UTC
 LOCAL = ZoneInfo("Europe/Berlin")
 
 # GKD table pages per measured value. The river name in the meteo paths does not

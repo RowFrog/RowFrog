@@ -1,8 +1,8 @@
 import asyncio
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
-from rowfrog import api, ice
-from rowfrog.forecast import rowing_forecast
+from rowfrog import api, club_forecast, ice
+from rowfrog.forecast import Around, rowing_forecast
 from rowfrog.locations import Club, Lake, Point
 from rowfrog.score import Light
 from rowfrog.sources.open_meteo import ForecastHour
@@ -85,8 +85,8 @@ def _hour(t: datetime) -> ForecastHour:
 def test_ice_turns_the_hours_of_that_day_red():
     club = Club("c", "Club", "Club", "l", "", None, Point(47.99, 11.34), True)
     # 23:30 UTC on 19 January is already 20 January in Germany.
-    hours = [_hour(datetime(2027, 1, 19, 22, tzinfo=timezone.utc)), _hour(datetime(2027, 1, 19, 23, tzinfo=timezone.utc))]
-    rows = rowing_forecast(club, hours, None, ice_by_day={TODAY: Light.RED})
+    hours = [_hour(datetime(2027, 1, 19, 22, tzinfo=UTC)), _hour(datetime(2027, 1, 19, 23, tzinfo=UTC))]
+    rows = rowing_forecast(club, hours, None, Around(ice_by_day={TODAY: Light.RED}))
     assert ("ice", Light.RED) not in rows[0].assessment.reasons
     assert ("ice", Light.RED) in rows[1].assessment.reasons
 
@@ -99,9 +99,9 @@ def test_api_skips_the_model_out_of_season_and_for_warm_water(monkeypatch):
         raise AssertionError("no air temperatures needed")
 
     monkeypatch.setattr(api.open_meteo, "fetch_daily_mean", fail)
-    summer = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    summer = datetime(2026, 7, 1, tzinfo=UTC)
     assert asyncio.run(api._ice(None, LAKE, None, summer)).basis == "season"
-    winter = datetime(2027, 1, 20, 10, tzinfo=timezone.utc)
+    winter = datetime(2027, 1, 20, 10, tzinfo=UTC)
     assert asyncio.run(api._ice(None, LAKE, 9.0, winter)).basis == "measured"
 
 
@@ -112,11 +112,11 @@ def test_api_ice_json(monkeypatch):
         return [(t.day, t.mean_c) for t in _temps((62, 4.0), (37, -6.0))]
 
     monkeypatch.setattr(api.open_meteo, "fetch_daily_mean", daily)
-    e = asyncio.run(api._ice(None, LAKE, None, datetime(2027, 1, 20, 10, tzinfo=timezone.utc)))
-    body = api._ice_json(e)
+    e = asyncio.run(api._ice(None, LAKE, None, datetime(2027, 1, 20, 10, tzinfo=UTC)))
+    body = club_forecast._ice_json(e)
     assert body["status"] == "frozen" and body["light"] == "red"
     assert body["days"][0]["date"] == "2027-01-20"
-    assert api._ice_json(None) == {"status": "unavailable", "light": None, "days": []}
+    assert club_forecast._ice_json(None) == {"status": "unavailable", "light": None, "days": []}
 
 
 def _pass(day, ice_px, water_px, pixels=1000):

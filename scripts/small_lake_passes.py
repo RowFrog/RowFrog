@@ -25,10 +25,11 @@ import statistics
 import sys
 import time
 from collections import defaultdict
+from datetime import UTC, date, datetime
 from itertools import pairwise
-from datetime import date, datetime, timezone
 
 import httpx
+
 from rowfrog import outlines
 from rowfrog.sources import lake_temperature_satellite as sat
 
@@ -64,7 +65,7 @@ def area_km2(ring: list[tuple[float, float]]) -> float:
         abs(
             sum(
                 x1 * kx * y2 * ky - x2 * kx * y1 * ky
-                for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1])
+                for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True)
             )
         )
         / 2e6
@@ -106,7 +107,7 @@ def read(
             temp = st.read(1, window=window, boundless=True, fill_value=0)
             bits = qa.read(1, window=window, boundless=True, fill_value=1)
             lake = rasterize(
-                [{"type": "Polygon", "coordinates": [list(zip(xs, ys))]}],
+                [{"type": "Polygon", "coordinates": [list(zip(xs, ys, strict=True))]}],
                 out_shape=temp.shape,
                 transform=st.window_transform(window),
             ).astype(bool)
@@ -141,7 +142,7 @@ def read(
 
 
 def main(first: date, lake_ids: list[str]) -> int:
-    last = datetime.now(timezone.utc).date()
+    last = datetime.now(UTC).date()
     shores = {}
     for lake_id in lake_ids:
         rings = outlines.load(lake_id)
@@ -160,7 +161,7 @@ def main(first: date, lake_ids: list[str]) -> int:
     stopped = False
     with httpx.Client() as client:
         scenes = {}
-        for lake_id, ring in shores.items():
+        for ring in shores.values():
             xs, ys = [x for x, _ in ring], [y for _, y in ring]
             for s in sat.landsat_scenes(
                 client, [min(xs), min(ys), max(xs), max(ys)], first, last
@@ -247,6 +248,6 @@ if __name__ == "__main__":
     start = (
         date.fromisoformat(args.pop(0))
         if args and args[0][:2] == "20"
-        else date(datetime.now(timezone.utc).year, 1, 1)
+        else date(datetime.now(UTC).year, 1, 1)
     )
     sys.exit(main(start, args or LAKES))

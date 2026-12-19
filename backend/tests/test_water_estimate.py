@@ -1,8 +1,8 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from rowfrog import api, ice, water_estimate
+from rowfrog import api, club_forecast, ice, water_estimate
 from rowfrog.sources import lake_temperature_satellite as sat
 
 DAY = date(2026, 10, 9)
@@ -13,7 +13,7 @@ def _air(days: int, celsius: float, start: date = DAY) -> list[ice.DayTemperatur
 
 
 def _landsat(day: date, celsius: float) -> sat.Reading:
-    when = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc).replace(hour=10)
+    when = datetime.combine(day, datetime.min.time(), tzinfo=UTC).replace(hour=10)
     return sat.Reading(sat.LANDSAT, day, celsius, 800, time=when, platform="landsat-9")
 
 
@@ -86,7 +86,7 @@ def test_read_lswt_keeps_good_pixels_away_from_the_shore(tmp_path):
 
 def test_forecast_json_carries_the_satellite_estimate():
     e = water_estimate.WaterEstimate(16.9, _landsat(DAY, 17.7))
-    block = api._water_estimate_json(e)
+    block = club_forecast._water_estimate_json(e)
     assert block["celsius"] == 16.9 and block["basis"] == "satellite"
     assert block["reading"] == {
         "source": "landsat",
@@ -96,7 +96,7 @@ def test_forecast_json_carries_the_satellite_estimate():
         "to": None,
         "celsius": 17.7,
     }
-    assert api._water_estimate_json(None) is None
+    assert club_forecast._water_estimate_json(None) is None
 
 
 def test_club_forecast_without_station_gets_the_satellite_estimate(monkeypatch):
@@ -127,7 +127,7 @@ def test_club_forecast_without_station_gets_the_satellite_estimate(monkeypatch):
     assert body["waterTemperature"] is None
     assert 10.0 < body["waterEstimate"]["celsius"] < 15.0
     assert body["waterEstimate"]["reading"]["date"] == "2026-10-15"
-    assert body["attribution"][-1] == api.SATELLITE_WATER_CREDIT["landsat"]
+    assert body["attribution"][-1] == club_forecast.SATELLITE_WATER_CREDIT["landsat"]
     # A lake without readings has no estimate and no extra credit.
     other = TestClient(api.app).get("/clubs/mrc-1880/forecast").json()
     assert other["waterEstimate"] is None
@@ -150,16 +150,16 @@ def test_forecast_carries_todays_water_on_with_the_coming_air():
     assert [d for d, _ in days] == [today + timedelta(days=i) for i in range(8)]
     values = [c for _, c in days]
     # Cold air: the water cools a little each day, never below the air.
-    assert all(a > b for a, b in zip(values, values[1:]))
+    assert all(a > b for a, b in zip(values, values[1:], strict=False))
     assert values[-1] > 2.0
 
 
 def test_copernicus_credits_carry_the_service_notice_for_their_year():
     """Copernicus Land Monitoring Service products get the legal notice's 'Contains modified
     Copernicus Service information [Year]' (decision 0109); Landsat's credit stays as it is."""
-    assert api.ice_credit(2026) == "Ice: Copernicus Land Monitoring Service (Lake Ice Extent) · Contains modified Copernicus Service information 2026"
+    assert club_forecast.ice_credit(2026) == "Ice: Copernicus Land Monitoring Service (Lake Ice Extent) · Contains modified Copernicus Service information 2026"
     lswt = type("E", (), {"reading": type("R", (), {"source": "copernicus-lswt", "day": date(2025, 12, 28)})()})()
-    assert api._water_estimate_credit(lswt) == (
-        api.SATELLITE_WATER_CREDIT["copernicus-lswt"] + " · Contains modified Copernicus Service information 2025")
+    assert club_forecast._water_estimate_credit(lswt) == (
+        club_forecast.SATELLITE_WATER_CREDIT["copernicus-lswt"] + " · Contains modified Copernicus Service information 2025")
     landsat = type("E", (), {"reading": type("R", (), {"source": "landsat", "day": date(2026, 10, 15)})()})()
-    assert api._water_estimate_credit(landsat) == api.SATELLITE_WATER_CREDIT["landsat"]
+    assert club_forecast._water_estimate_credit(landsat) == club_forecast.SATELLITE_WATER_CREDIT["landsat"]

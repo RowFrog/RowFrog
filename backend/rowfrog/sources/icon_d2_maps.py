@@ -38,13 +38,14 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -74,6 +75,13 @@ MISSING = 255
 # zlib level for the map files. 6 instead of 9 (owner, 29 Nov 2026): on a full run's
 # 405 files 7.8 s instead of 24.5 s CPU, files 0.8 % bigger, unpacked bytes identical.
 PACK_LEVEL = 6
+
+
+def pack_threads() -> int:
+    """How many threads pack the map files (decision 0123): one per usable core. zlib lets the
+    other threads run while it packs, so this needs no helper processes; on the Pi the 405 files
+    took about 30 s on one core (maps parts lines, 17-18 Dec 2026). The bytes are the same."""
+    return os.process_cpu_count() or 1
 
 
 @dataclass(frozen=True)
@@ -151,7 +159,7 @@ _RUN_FOLDER = re.compile(r"\d{10}")
 
 def run_folder(run: datetime) -> str:
     """The folder of a run's files under maps/: "2026121209"."""
-    return run.astimezone(timezone.utc).strftime("%Y%m%d%H")
+    return run.astimezone(UTC).strftime("%Y%m%d%H")
 
 
 def drop_old_runs(maps: Path, keep: int = KEEP_RUNS) -> list[str]:
@@ -331,6 +339,13 @@ class _Parts:
         return f"  maps parts: {parts}"
 
 
+def _pack(file: tuple[Path, list[np.ndarray]]) -> None:
+    """One map file: its layers packed as raw deflate (as Apple's .zlib reads it) and written."""
+    path, layers = file
+    packer = zlib.compressobj(PACK_LEVEL, zlib.DEFLATED, -15)
+    path.write_bytes(packer.compress(np.stack(layers).tobytes()) + packer.flush())
+
+
 def to_timing() -> None:
     """0 for the parts of a run without maps, so every run's CSV row has the same columns."""
     from .. import timing
@@ -346,7 +361,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
           last_run: datetime | None = None) -> datetime | None:
     """Writes the maps of the newest run for the tiles around `points`.
     Returns the run written, or None when there is nothing newer than `last_run`."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     parts = _Parts()
     tiles = tiles_around(points)
     with httpx.Client(headers={"User-Agent": "RowFrog/0.1 (+https://github.com/RowFrog/RowFrog)"},
@@ -380,7 +395,7 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     last_step = 0
     step_cuts = _cuts_of_steps(jobs, list(steps))
     parts.done("decode")
-    for step, tile_cuts in zip(steps, step_cuts):
+    for step, tile_cuts in zip(steps, step_cuts, strict=True):
         for tile in tiles:
             c = tile_cuts[tile.id]
             u, v = c["u_10m"], c["v_10m"]
@@ -411,13 +426,13 @@ def build(out: Path, points: list[tuple[float, float]], now: datetime | None = N
     del step_cuts
     parts.done("combine")
 
+    files = []
     for tile in tiles:
         folder = out / "maps" / run_folder(run) / tile.id
         folder.mkdir(parents=True, exist_ok=True)
-        for name, layers in cut[tile.id].items():
-            packer = zlib.compressobj(PACK_LEVEL, zlib.DEFLATED, -15)  # raw deflate, as Apple's .zlib reads it
-            body = packer.compress(np.stack(layers).tobytes()) + packer.flush()
-            (folder / name).write_bytes(body)
+        files += [(folder / name, layers) for name, layers in cut[tile.id].items()]
+    with ThreadPoolExecutor(pack_threads()) as pool:
+        list(pool.map(_pack, files))
     meta = {
         "run": run.isoformat().replace("+00:00", "Z"),
         "folder": run_folder(run),

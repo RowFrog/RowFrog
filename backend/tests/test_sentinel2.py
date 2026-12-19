@@ -81,8 +81,8 @@ def test_parts_the_pass_did_not_see_are_grey_and_counted():
         assert picture.mode == "RGB" and picture.size == (200, 150)
         r, g, b = picture.getpixel((190, 75))
         # Grey stripes, never black (JPEG moves colours a little).
-        assert all(abs(c - want) <= 12 for c, want in zip((r, g, b), sentinel2.GAP_COLOURS[0])) or all(
-            abs(c - want) <= 12 for c, want in zip((r, g, b), sentinel2.GAP_COLOURS[1])
+        assert all(abs(c - want) <= 12 for c, want in zip((r, g, b), sentinel2.GAP_COLOURS[0], strict=True)) or all(
+            abs(c - want) <= 12 for c, want in zip((r, g, b), sentinel2.GAP_COLOURS[1], strict=True)
         )
 
 

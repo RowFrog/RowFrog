@@ -1,9 +1,9 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from rowfrog import river
 from rowfrog.score import HourConditions, Light, assess
 
-NOW = datetime(2026, 10, 28, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 28, 15, tzinfo=UTC)
 # Like Köln on the Rhine: mean water 300 cm, mean high water 700, shipping stops at 830.
 KOELN = river.Gauge("koeln", "Köln", "Rhein", 688.0, 50.94, 6.96, 1.9, ("W", "Q"),
                     {"W": {"MW": 300, "MHW": 700, "HSW I": 830, "HSW II": 1000}, "Q": {"MQ": 2100}})
@@ -50,16 +50,16 @@ def test_speed_from_discharge_width_and_depth():
 
 
 def test_river_now_and_its_light():
-    now = river.now_at(KOELN, levels(840, 845, 850, 852, 855, 857, 860), levels(6000), [], 400, "Rhein", NOW)
+    now = river.now_at(KOELN, (levels(840, 845, 850, 852, 855, 857, 860), levels(6000), []), 400, "Rhein", NOW)
     assert (now.state, now.trend, now.speed_measured) == ("shipping_stopped", "rising", False)
     assert now.light == ("shipping_stopped", Light.RED)
-    high = river.now_at(KOELN, levels(720), levels(2100), [], 400, "Rhein", NOW)
+    high = river.now_at(KOELN, (levels(720), levels(2100), []), 400, "Rhein", NOW)
     assert high.light == ("high_water", Light.AMBER)
-    fast = river.now_at(KOELN, levels(300), [], levels(2.7), None, "Rhein", NOW)
+    fast = river.now_at(KOELN, (levels(300), [], levels(2.7)), None, "Rhein", NOW)
     assert fast.speed_measured and fast.light == ("current", Light.RED)
-    calm = river.now_at(KOELN, levels(300), levels(500), [], 400, "Rhein", NOW)
+    calm = river.now_at(KOELN, (levels(300), levels(500), []), 400, "Rhein", NOW)
     assert calm.light is None
-    assert river.now_at(KOELN, [river.Reading(NOW - timedelta(hours=7), 300)], [], [], 400, "Rhein", NOW) is None, "too old"
+    assert river.now_at(KOELN, ([river.Reading(NOW - timedelta(hours=7), 300)], [], []), 400, "Rhein", NOW) is None, "too old"
 
 
 def test_river_reason_in_the_verdict():
@@ -68,7 +68,7 @@ def test_river_reason_in_the_verdict():
 
 
 def test_json_block():
-    now = river.now_at(KOELN, levels(300, 301), levels(2000), [], 400, "Rhein", NOW)
+    now = river.now_at(KOELN, (levels(300, 301), levels(2000), []), 400, "Rhein", NOW)
     block = river.to_json(now, KOELN)
     assert block["gauge"]["shippingStopsCm"] == 830 and block["now"]["state"] == "normal"
     assert block["now"]["light"] == "green" and len(block["now"]["history"]) == 2
@@ -95,7 +95,7 @@ def test_river_clubs_forecast_carries_the_gauge(monkeypatch):
     async def no_warnings(client, club, now):
         return {"status": "ok", "lakeArea": None, "items": []}, []
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async def series(client, station, name, days=2):
         values = {"W": [840, 850, 860], "Q": [6000, 6100, 6200]}[name]

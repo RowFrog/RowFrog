@@ -123,14 +123,21 @@ def test_trace_items_carry_their_start_so_requests_can_be_matched_to_a_club(tmp_
     assert float(item[3]) <= float(request[3]) <= float(item[3]) + float(item[4])
 
 
-def test_an_old_upper_case_header_is_renamed_in_place(run, tmp_path):
-    timing.finish()
-    month = next((tmp_path / "timing").glob("publish_*.csv"))
-    head, _, rest = month.read_text().partition("\n")
-    month.write_text(head.replace("date,utc_offset", "Date,UTC_Offset", 1) + "\n" + rest)
-    timing.start("publish", tmp_path / "timing")
-    timing.finish()
-    files = sorted((tmp_path / "timing").glob("publish_*.csv"))
-    assert files == [month]
-    rows = list(csv.DictReader(month.open()))
-    assert len(rows) == 2 and all(r["date"] and r["utc_offset"] for r in rows)
+def test_a_step_line_names_helper_cpu_disk_writes_parts_and_bytes(run, monkeypatch):
+    """A step entered twice shows its parts; helper CPU, bytes written and the bytes a source
+    received appear once they are worth naming."""
+    from types import SimpleNamespace
+
+    from rowfrog import source_status
+
+    for _ in range(2):
+        with timing.step("lake views"):
+            pass
+    step = run.steps["lake views"]
+    step.cpu_helpers, step.write_bytes = 2.25, 3_400_000
+    run.request("openmeteo", time.monotonic() - 0.4, time.monotonic(), "ok")
+    monkeypatch.setattr(source_status, "RECORDER",
+                        SimpleNamespace(tallies={"openmeteo": SimpleNamespace(bytes_in=2_500_000, bytes_out=10)}))
+    text = "\n".join(timing.finish("all"))
+    assert " · helpers cpu 2.2 · wrote 3.4 MB (parts " in text
+    assert "  net: openmeteo 1 req 0.4 s 2.5 MB" in text

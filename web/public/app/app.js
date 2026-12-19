@@ -1962,7 +1962,7 @@ function laterWarningLine(headline) {
 }
 
 /** When the warnings were checked: earlier than the forecast file when the last check failed and the
- * one before stands in (up to 3 h, Warnings.checkedTime in the app). Older files lack `checkedAt`. */
+ * one before stands in (up to 3 h, Warnings.checkedTime in the app). The "unavailable" answer has no `checkedAt`. */
 function warningsCheckedAt(warnings, forecast) {
   return warnings?.checkedAt ?? forecast.generatedAt;
 }
@@ -2005,14 +2005,14 @@ function warningsCard(warnings, club, checkedAt, earlier = false) {
   return cardHtml(title, "triangle-alert", warningsBody(warnings, club, checkedAt, false, earlier), { cls: "warnings" });
 }
 
-/** False outside Germany, where DWD does not warn: then "no warning" must not be said. Older files lack `local`. */
+/** False outside Germany, where DWD does not warn: then "no warning" must not be said. */
 function localChecked(warnings) {
-  return warnings?.local?.checked !== false;
+  return !warnings || warnings.local.checked !== false;
 }
 
-/** True while the place's warnings are DWD's (Germany, and older files); else labels say "official". */
+/** True while the place's warnings are DWD's (Germany); else labels say "official". */
 function warningsIsDWD(warnings) {
-  return (warnings?.local?.source ?? "dwd") === "dwd";
+  return !warnings || warnings.local.source === "dwd";
 }
 
 function isDWD(w) {
@@ -2348,11 +2348,13 @@ function hourlyCard(forecast, now, stale) {
       lastDay = day;
     }
     const fog = lightFor(x, ["fog"]);
-    const halves = hourHalves(forecast, x, stale);
+    // The hour running now says "Now" (HourRow.isNow, decision 0039) and shows the light of this
+    // minute, as the top tile does, not the strictest minute of its hour (decision 0121).
+    const running = isRunning(x, now);
+    if (running) x = nowHour(forecast, now);
+    const halves = running ? null : hourHalves(forecast, x, stale);
     const coarser = coarserModel(forecast, x) ? "≈" : "";
     const sentence = hourSentence(x, stale, halves) + (coarser ? `, ${t("coarser model")}` : "");
-    // The hour running now says "Now" (HourRow.isNow, decision 0039).
-    const running = isRunning(x, now);
     const label = running ? t("Now, %@ to %@", time(x.time), time(new Date(new Date(x.time).getTime() + 3600e3))) + sentence.slice(time(x.time).length) : sentence;
     return `${header}<button class="hrow ${x.sunUp === false ? "night" : ""} ${later(x)}" data-hour="${h(x.time)}" aria-label="${h(label)}">
       <span>${h(running ? t("Now") : coarser + time(x.time))}</span><span>${dot(x.light, 12, stale, halves)}</span><span>${skySymbol(x)}</span>
@@ -2419,6 +2421,27 @@ function coarserText(from, part) {
   return `≈ ${t("from %@ coarser model: %@", time(from), `${part.model}, ${gridText(part.resolutionKm)}`)}`;
 }
 
+/**
+ * The six value columns share the row as the app's HStack does: each gets at least the room its widest value in
+ * sight needs, the rest is shared equally. Equal columns alone cut a gusty "12–19" on a phone ("6–…", screenshot set,
+ * 13 Dec 2026) while the temperatures had room to spare. At full size when that fits, else at the 80 % the font may
+ * shrink to (fitHourTimes); when even that doesn't fit, equal columns and the shrinking as before.
+ */
+function fitHourColumns(table) {
+  table.style.removeProperty("--hnums");
+  const rows = [...table.querySelectorAll(".hrow:not(.hhead)")].filter((r) => r.clientWidth);
+  if (!rows.length) return;
+  const nums = (r) => [...r.children].filter((c) => c.classList.contains("num"));
+  table.classList.add("measuring");
+  const need = Array(6).fill(0);
+  for (const r of rows) nums(r).forEach((c, i) => i < 6 && (need[i] = Math.max(need[i], c.getBoundingClientRect().width)));
+  table.classList.remove("measuring");
+  const room = nums(rows.find((r) => !r.classList.contains("nightline")) ?? rows[0]).slice(0, 6).reduce((sum, c) => sum + c.getBoundingClientRect().width, 0);
+  const fit = [1, 0.8].find((scale) => need.reduce((a, b) => a + b, 0) * scale <= room);
+  if (!fit) return;
+  table.style.setProperty("--hnums", need.map((w) => `minmax(${Math.ceil(w * fit)}px, 1fr)`).join(" "));
+}
+
 /** Opens or folds one night of the 48 hours. */
 /**
  * A time, a night's hours or a value too wide for its column (12-hour clocks: "10:00 AM", "5 PM–7 AM"; wind
@@ -2427,8 +2450,12 @@ function coarserText(from, part) {
  * then measured, then set, so the page is laid out once (weekly app vs website comparison, 29 Nov 2026).
  */
 function fitHourTimes(scope) {
-  const cells = [...(scope?.querySelectorAll(".hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num") ?? [])];
+  // The whole table: a night or the second day opening can widen a column for every row.
+  const table = scope?.closest?.(".hourly") ?? scope?.querySelector?.(".hourly");
+  if (!table) return;
+  const cells = [...table.querySelectorAll(".hrow:not(.hhead) > span:first-child, .hrow:not(.hhead) > .num")];
   cells.forEach((el) => (el.style.fontSize = ""));
+  fitHourColumns(table);
   const sizes = cells.map((el) => {
     if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 0.5) return null;
     const size = parseFloat(getComputedStyle(el).fontSize);

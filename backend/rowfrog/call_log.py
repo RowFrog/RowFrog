@@ -41,8 +41,9 @@ import tempfile
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 from . import source_status
 
@@ -174,6 +175,21 @@ class Line:
                 "bytes_in": self.bytes_in, "bytes_out": self.bytes_out}
 
 
+class Use(NamedTuple):
+    """What one request adds to its line: requests (0 for a share of another request's answer),
+    whether it failed and why, the forecast points and Open-Meteo calls it cost, its variables."""
+
+    requests: int = 1
+    failed: bool = False
+    points: int = 0
+    calls: float = 0.0
+    variables: tuple | list = ()
+    reason: str = ""
+
+
+ONE_REQUEST = Use()
+
+
 class Log:
     """One job run's lines, by (service, category, part)."""
 
@@ -181,8 +197,8 @@ class Log:
         self.lines: dict[tuple[str, str, str], Line] = {}
         self.lock = threading.Lock()
 
-    def add(self, service: str, category: str, part_: str, requests: int = 1, failed: bool = False,
-            points: int = 0, calls: float = 0.0, variables=(), reason: str = "") -> None:
+    def add(self, service: str, category: str, part_: str, use: Use = ONE_REQUEST) -> None:
+        requests, failed, points, calls, variables, reason = use
         with self.lock:
             line = self.lines.setdefault((service, category, part_), Line())
             line.requests += requests
@@ -260,12 +276,12 @@ def listen(source: str, request, response=None, error=None):
     host, path = request.url.host, request.url.path
     if source != "openmeteo":
         category = category_for(source, host, path)
-        log.add(service, category, where, failed=failed, reason=reason)
+        log.add(service, category, where, Use(failed=failed, reason=reason))
         return log.counter(service, category, where)
     params = _params(request)
     category = open_meteo_category(host, path, params)
     if category == "model-run-check":
-        log.add(service, category, where, failed=failed, reason=reason)
+        log.add(service, category, where, Use(failed=failed, reason=reason))
         return log.counter(service, category, where)
     from .sources import open_meteo  # here: open_meteo imports nothing from this module
 
@@ -278,10 +294,10 @@ def listen(source: str, request, response=None, error=None):
     if sleet and base:
         # The extra rain and snowfall are Schneeregen's: what the request costs above the same without them.
         without = open_meteo.params_weight({**params, "hourly": ",".join(base)}) * models
-        log.add(service, category, where, failed=failed, points=points, calls=without, variables=base, reason=reason)
-        log.add(service, "sleet", where, requests=0, points=points, calls=weight - without, variables=sleet)
+        log.add(service, category, where, Use(failed=failed, points=points, calls=without, variables=base, reason=reason))
+        log.add(service, "sleet", where, Use(requests=0, points=points, calls=weight - without, variables=sleet))
     else:
-        log.add(service, category, where, failed=failed, points=points, calls=weight, variables=names, reason=reason)
+        log.add(service, category, where, Use(failed=failed, points=points, calls=weight, variables=names, reason=reason))
     return log.counter(service, category, where)  # Schneeregen's extra variables ride in the same answer
 
 
@@ -313,7 +329,7 @@ def uploaded(names: list[str], sizes: dict[str, int], ok: bool, reason: str = ""
     where = _PART.get()
     for name in names:
         category = upload_kind(name)
-        log.add("r2", category, where, failed=not ok, reason=reason)
+        log.add("r2", category, where, Use(failed=not ok, reason=reason))
         if ok:
             log.counter("r2", category, where)(None, sizes.get(name, 0))
 
@@ -321,7 +337,7 @@ def uploaded(names: list[str], sizes: dict[str, int], ok: bool, reason: str = ""
 def limit_hit(service: str = "open-meteo") -> None:
     """An answer that says the day's limit is used up (Open-Meteo: "Daily API request limit exceeded")."""
     if LOG is not None:
-        LOG.add(service, "limit-exceeded", _PART.get(), calls=0.0)
+        LOG.add(service, "limit-exceeded", _PART.get(), Use(calls=0.0))
 
 
 def start(job: str, default_dir: Path | None = None) -> Log:
@@ -329,7 +345,7 @@ def start(job: str, default_dir: Path | None = None) -> Log:
     sources_status.json goes without SOURCES_STATUS (the publisher: next to its state)."""
     global LOG, JOB, _PID, _DEFAULT_DIR, _STARTED, _INFO
     LOG, JOB, _PID, _DEFAULT_DIR = Log(), job, os.getpid(), default_dir
-    _STARTED, _INFO = datetime.now(timezone.utc), {}
+    _STARTED, _INFO = datetime.now(UTC), {}
     source_status.hook_httpx()
     if listen not in source_status.LISTENERS:
         source_status.LISTENERS.append(listen)
@@ -370,13 +386,11 @@ def archive_folder(base: Path) -> Path:
 
 def services_state_path() -> Path:
     """The connection monitor's state file: SERVICES_STATE when set, else services_state.json in
-    ~/data/connection, or its old name services-state.json until the Pi project's rename (its step 3)."""
+    ~/data/connection."""
     configured = os.environ.get("SERVICES_STATE")
     if configured:
         return Path(configured).expanduser()
-    folder = Path("~/data/connection").expanduser()
-    new = folder / "services_state.json"
-    return new if new.exists() or not (folder / "services-state.json").exists() else folder / "services-state.json"
+    return Path("~/data/connection/services_state.json").expanduser()
 
 
 def net_state(now: datetime) -> str | None:
@@ -414,7 +428,7 @@ def services_state(now: datetime) -> str:
 def info_for(log: Log, now: datetime) -> dict:
     started = _STARTED or now
     return {
-        "start": started.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "start": started.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "seconds": max(0, round((now - started).total_seconds())),
         "status": _INFO.get("status", "unknown"),
         "net": services_state(now),
@@ -513,7 +527,7 @@ def finish(job: str | None = None, client=None, now: datetime | None = None) -> 
     if log is None or os.getpid() != _PID:
         return None
     try:
-        return _finish(job or JOB or "run", log, client, now or datetime.now(timezone.utc))
+        return _finish(job or JOB or "run", log, client, now or datetime.now(UTC))
     except Exception as e:  # bookkeeping must never stop a job
         print(f"  call log not sent: {e!r}", file=sys.stderr)
         return None
@@ -522,15 +536,15 @@ def finish(job: str | None = None, client=None, now: datetime | None = None) -> 
 def _finish(job: str, log: Log, client, now: datetime) -> dict | None:
     lines = log.rows()
     net = net_state(now)
-    day = now.astimezone(timezone.utc).date().isoformat()
-    stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    day = now.astimezone(UTC).date().isoformat()
+    stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     # A run without outside requests still sends its info (lines may then be empty).
     post = {"run": f"{job}-{stamp}-{os.getpid()}", "job": job, "day": day,
             "lines": [{**line, "offline": line["failed"] if net else 0} for line in lines],
             "info": info_for(log, now)}
     base = folder()
     if base is not None:
-        _append(base / f"{day}.jsonl", {"time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        _append(base / f"{day}.jsonl", {"time": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                                         "net": net or "ok", **post})
     from . import usage
 

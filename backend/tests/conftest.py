@@ -17,7 +17,7 @@ MACHINE_SETTINGS = (
     "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID",
     "CLUB_INPUTS_AT_ONCE", "CLUB_WORKERS", "GKD_AT_ONCE", "LAKE_INPUTS_AT_ONCE", "LAKE_VIEW_WORKERS", "MAP_WORKERS",
     "PICTURES_AT_ONCE",
-    "PUBLISHED_DIR", "PUBLISH_CLUBS_DONE", "PUBLISH_UPLOAD", "PUBLISH_UPLOAD_EVERY",
+    "PUBLISHED_DIR", "PUBLISH_UPLOAD", "PUBLISH_UPLOAD_EVERY",
     "RADAR_SOURCE", "ROWFROG_BUILD", "ROWFROG_COMMIT", "ROWFROG_ICE_MASK",
     "RW_APP_DIR", "RW_CONNECTION_STATE", "RW_DWD_DECODE_THREADS", "RW_DWD_LADDER",
     "RW_DWD_LADDER_BUDGET_S", "RW_DWD_STORE", "RW_DWD_STORE_DIR",
@@ -34,7 +34,7 @@ KEPT_SETTINGS = ("GDAL_DISABLE_READDIR_ON_OPEN", "GITHUB_OUTPUT", "GITHUB_STEP_S
 for _name in MACHINE_SETTINGS:
     os.environ.pop(_name, None)
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -44,7 +44,7 @@ from rowfrog import api
 @pytest.fixture(autouse=True)
 def fixed_clock(monkeypatch):
     """The endpoints show the forecast from the current hour on; the sample forecasts start on 18 Oct 2026."""
-    monkeypatch.setattr(api, "_now", lambda: datetime(2026, 10, 18, 6, tzinfo=timezone.utc))
+    monkeypatch.setattr(api, "_now", lambda: datetime(2026, 10, 18, 6, tzinfo=UTC))
 
 
 @pytest.fixture(autouse=True)

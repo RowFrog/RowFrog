@@ -22,6 +22,10 @@ enum StartTimes {
     /// The steps, each written once per start or return.
     enum Step: String {
         case codeBegins = "our code begins"
+        /// The end of RowFrogApp.init; the kept files are read ahead from its start (decision 0120).
+        case appSetUp = "app set up"
+        /// RootView's first init; the time before it is SwiftUI's own scene setup.
+        case rootView = "root view begins"
         case keptPageRead = "kept page read"
         case firstFrame = "first frame"
         case active

@@ -1,8 +1,8 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from rowfrog import model_check as mc
 
-UTC = timezone.utc
+UTC = UTC
 P = [mc.Point("a", "A", 47.9, 11.3, 1), mc.Point("b", "B", 48.0, 11.1, 1)]
 
 
@@ -76,7 +76,7 @@ def test_score_and_report():
     # Gusts differ by exactly 3 m/s, which is not more than the limit.
     assert dis == [{"issued": "2026-10-23T04:00Z", "point": "a", "valid": "2026-10-23T10:00Z", "wind": -3.0}]
 
-    text = mc.report(P, rows, obs, {"a": {"wind": {"station": "03739", "name": "Oberpfaffenhofen", "km": 20.5}}}, issued)
+    text = mc.report(mc.CheckData(P, rows, obs, {"a": {"wind": {"station": "03739", "name": "Oberpfaffenhofen", "km": 20.5}}}), issued)
     assert "**icon_d2** (app today)" in text
     assert "Oberpfaffenhofen (20.5 km)" in text
 
@@ -118,20 +118,21 @@ def test_summary_pools_the_app_rows_and_falls_back_to_the_model():
     obs = {"a": {"wind": {t10: 4.0, t11: 8.0}, "gust": {t10: 6.0, t11: 12.0}, "temp": {t10: 9.0}}}
     used = {"a": {"wind": {"station": "03739", "name": "Oberpfaffenhofen", "km": 20.5}}}
     now = datetime(2026, 10, 24, 4, 40, tzinfo=UTC)
-    data = mc.summary(P, rows, obs, used, now)
+    data = mc.summary(mc.CheckData(P, rows, obs, used), now)
     assert data["model"] == "icon_d2" and data["points"] == 2 and data["stations"] == 1 and data["hours"] == 2
     assert {e["key"]: e["mae"] for e in data["errors"]} == {"wind": 1.0, "gust": 0.0, "temperature": 1.0}
     assert data["light_wrong"] == 0.0 and data["gkd_readings"] == 0
 
     app = [dict(r, model="app") for r in mc.rows_from_payload(_payload([6.0, 8.0], [2.0, 2.0]), P, "icon_d2", issued)]
     gkd = {"a": {"water": {t10: 12.0, datetime(2026, 10, 1, tzinfo=UTC): 13.0}}}  # 1 Oct is older than 14 days
-    data = mc.summary(P, rows + app, obs, used, now, gkd)
+    data = mc.summary(mc.CheckData(P, rows + app, obs, used), now, gkd)
     assert data["model"] == "app" and {e["key"]: e["mae"] for e in data["errors"]}["wind"] == 1.0
     assert data["gkd_readings"] == 1
 
 
 def test_summary_history_keeps_14_days(tmp_path):
-    import importlib.util, json
+    import importlib.util
+    import json
     from pathlib import Path
     spec = importlib.util.spec_from_file_location("model_check_script", Path(__file__).resolve().parents[2] / "scripts" / "model_check.py")
     script = importlib.util.module_from_spec(spec)

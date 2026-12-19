@@ -28,15 +28,13 @@ import argparse
 import atexit
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 
-from rowfrog import app_check, file_names, timing
+from rowfrog import app_check, call_log, source_status, timing, usage
 from rowfrog import model_check as mc
-from rowfrog import call_log, source_status
-from rowfrog import usage
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -50,10 +48,6 @@ def main() -> None:
     parser.add_argument("--app-dir", type=Path, default=os.environ.get("RW_APP_DIR") or None)
     parser.add_argument("--gkd", choices=["run", "skip", "only"], default="run")
     args = parser.parse_args()
-    # The first run after the switch to the lower-case names moves the store's old files (decision 0100).
-    for line in file_names.migrate_store(args.data_dir):
-        print(line)
-
     # What the requests say about each service (sources_status.json, only where SOURCES_STATUS is set: the Pi).
     source_status.start("gkd-log" if args.gkd == "only" else "model-check")
     # The same requests by category, sent once at the end (decision 0069).
@@ -64,7 +58,7 @@ def main() -> None:
     recorder = source_status.RECORDER
     timing.start("gkd-log" if args.gkd == "only" else "model-check", recorder.path.parent / "timing" if recorder else None)
     atexit.register(timing.finish)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     points = mc.load_points(ROOT / "data" / "model-check" / "points.json", args.stage)
     if args.gkd == "only":
         with httpx.Client(follow_redirects=True) as client:
@@ -119,9 +113,9 @@ def main() -> None:
             obs.get(p.id, {}).pop("gust", None)
             used.get(p.id, {}).pop("gust", None)
     (args.data_dir / "stations.json").write_text(json.dumps(used, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    text = mc.report(points, stored, obs, used, now, land)
+    text = mc.report(mc.CheckData(points, stored, obs, used), now, land)
     (args.data_dir / "report.md").write_text(text + "\n", encoding="utf-8")
-    write_summary(args.data_dir, mc.summary(points, stored, obs, used, now, gkd), now)
+    write_summary(args.data_dir, mc.summary(mc.CheckData(points, stored, obs, used), now, gkd), now)
     call_log.run_info("ok", points=len(points), models=len(models), stored_hours=len(stored))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

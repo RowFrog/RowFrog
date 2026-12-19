@@ -7,13 +7,20 @@ name: PR rules
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, assigned, review_requested, ready_for_review]
+  # A data bot's PR (decision 0118): opened with the workflow's own token, it starts no
+  # pull_request run, so the bot starts this check itself and names its PR.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "PR number"
+        required: true
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: pr-rules-${{ github.event.pull_request.number }}
+  group: pr-rules-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +31,7 @@ jobs:
       - name: No personal data, project git identity
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
         run: |
           set -o pipefail
           gh api "repos/${{ github.repository }}/pulls/$PR" > "$RUNNER_TEMP/pr.json"

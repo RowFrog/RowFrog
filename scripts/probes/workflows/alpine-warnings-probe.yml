@@ -2,14 +2,10 @@ name: Austrian and Swiss warnings check
 
 # Research only: asks GeoSphere Austria, MeteoSwiss, MeteoAlarm and DWD what
 # warnings they publish for a few Austrian and Swiss club launch points
-# (scripts/alpine_warnings_probe.py). Runs when the script changes, or by hand
+# (scripts/probes/alpine_warnings_probe.py). Runs by hand
 # from the Actions tab. Nothing is stored.
 
 on:
-  push:
-    paths:
-      - scripts/alpine_warnings_probe.py
-      - .github/workflows/alpine-warnings-probe.yml
   workflow_dispatch:
 
 permissions:
@@ -26,4 +22,4 @@ jobs:
           python-version-file: .python-version
       - uses: ./.github/actions/backend-pins
       - run: pip install -c backend/requirements-publish.txt httpx
-      - run: python3 scripts/alpine_warnings_probe.py
+      - run: python3 scripts/probes/alpine_warnings_probe.py

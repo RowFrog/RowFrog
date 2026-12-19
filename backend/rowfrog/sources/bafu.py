@@ -14,7 +14,7 @@ Data: Bundesamt für Umwelt BAFU (source must be named), via api.existenz.ch.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
@@ -29,7 +29,7 @@ def parse(payload: list[dict]) -> list[WaterTemperature]:
     for v in payload:
         if v.get("par") != "temperature" or v.get("val") is None or v.get("timestamp") is None:
             continue
-        found[datetime.fromtimestamp(v["timestamp"], timezone.utc)] = float(v["val"])
+        found[datetime.fromtimestamp(v["timestamp"], UTC)] = float(v["val"])
     return [WaterTemperature(t, found[t]) for t in sorted(found, reverse=True)]
 
 

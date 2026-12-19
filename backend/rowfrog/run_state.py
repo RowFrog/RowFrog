@@ -9,7 +9,7 @@ or one of its fields cleared, instead of a dozen module-wide variables."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .sources import dwd_warnings, meteoalarm
 
@@ -44,7 +44,7 @@ class WaterCounts:
 
 
 def _utc_short(t: datetime) -> str:
-    return t.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
+    return t.astimezone(UTC).strftime("%d %b %H:%M UTC")
 
 
 def _fresh_water_counts() -> dict[str, WaterCounts]:

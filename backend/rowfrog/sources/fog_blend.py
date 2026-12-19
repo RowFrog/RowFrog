@@ -32,7 +32,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -86,7 +86,7 @@ async def fetch_ifs(
     """ECMWF IFS visibility (metres) per point and hour, one Open-Meteo request for all points."""
     if not points:
         return []
-    params = open_meteo.request_params(points[0][0], points[0][1], hours, past_hours, hourly=["visibility"], models=IFS_MODEL)
+    params = open_meteo.request_params(points[0], hours, past_hours, hourly=["visibility"], models=IFS_MODEL)
     params["latitude"] = ",".join(f"{lat:.4f}" for lat, _ in points)
     params["longitude"] = ",".join(f"{lon:.4f}" for _, lon in points)
     payload = await open_meteo._get(client, open_meteo.BASE_URL, params)
@@ -106,7 +106,7 @@ async def ifs_for(points: list[tuple[float, float]], now: datetime | None = None
     global requests_made
     if not ifs_on() or not points:
         return None
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     missing = list(dict.fromkeys(key(p) for p in points if key(p) not in CACHE or now - CACHE[key(p)][0] >= MAX_AGE))
     if missing:
         at = {key(p): p for p in points}
@@ -116,7 +116,7 @@ async def ifs_for(points: list[tuple[float, float]], now: datetime | None = None
                     part = missing[start : start + BATCH]
                     series = await fetch_ifs(client, [at[k] for k in part], HOURS_AHEAD, HOURS_BEFORE)
                     requests_made += 1
-                    for k, s in zip(part, series):
+                    for k, s in zip(part, series, strict=False):
                         CACHE[k] = (now, s)
             print(f"  visibility from ECMWF IFS: {len(missing)} points asked, the others kept")
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:

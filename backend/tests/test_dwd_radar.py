@@ -2,13 +2,13 @@
 
 import asyncio
 import ssl
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
 from rowfrog.sources import dwd_radar
 
-REFERENCE = datetime(2026, 10, 25, 9, 40, tzinfo=timezone.utc)
+REFERENCE = datetime(2026, 10, 25, 9, 40, tzinfo=UTC)
 
 
 def answer(time: datetime, value):

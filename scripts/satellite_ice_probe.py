@@ -251,10 +251,10 @@ def lie_winter(client: httpx.Client, locs) -> None:
                     say(f"  tags: {dict(list(ds.tags().items())[:12])}")
                     say(f"  band tags: {dict(list(ds.tags(1).items())[:12])}")
                 for lake_id, ring in rings.items():
-                    xs, ys = zip(*ring)
+                    xs, ys = zip(*ring, strict=True)
                     if str(ds.crs) != "EPSG:4326":
                         xs, ys = reproject("EPSG:4326", ds.crs, list(xs), list(ys))
-                    shore = list(zip(xs, ys))
+                    shore = list(zip(xs, ys, strict=True))
                     window = rasterio.windows.from_bounds(min(xs), min(ys), max(xs), max(ys), ds.transform)
                     window = window.round_offsets().round_lengths()
                     data = ds.read(1, window=window, boundless=True)

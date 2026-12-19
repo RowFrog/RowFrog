@@ -282,7 +282,7 @@ class Pass:
 
 def frame(ring: list[tuple[float, float]]) -> tuple[tuple[float, float, float, float], int, int]:
     """The picture's box around the lake (lon/lat) and its size in pixels."""
-    xs, ys = zip(*ring)
+    xs, ys = zip(*ring, strict=True)
     west, east, south, north = min(xs), max(xs), min(ys), max(ys)
     dx, dy = (east - west) * MARGIN, (north - south) * MARGIN
     west, east, south, north = west - dx, east + dx, south - dy, north + dy
@@ -393,7 +393,7 @@ def choose(passes: list[Pass]) -> tuple[Pass | None, Pass | None, Pass | None]:
 
 # The Process API ignores a JPEG quality and always sends 90, so the picture
 # comes as a lossless PNG and is saved as JPEG here. The owner kept 90 after
-# comparing 100 down to 70 (2026-10-29, scripts/jpeg_quality_probe.py and
+# comparing 100 down to 70 (2026-10-29, scripts/probes/jpeg_quality_probe.py and
 # rowerweather/satellite/jpeg-quality/analysis.md); to recheck later.
 JPEG_QUALITY = 90
 

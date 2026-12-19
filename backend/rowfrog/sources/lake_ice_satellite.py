@@ -33,9 +33,9 @@ import struct
 import tempfile
 import zipfile
 import zlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Iterable
 
 import httpx
 
@@ -286,7 +286,7 @@ def _read(path: str, day: date, shores: dict[str, list[tuple[float, float]]], ke
     found = {}
     with rasterio.open(path) as ds:
         for lake_id, ring in shores.items():
-            xs, ys = zip(*ring)
+            xs, ys = zip(*ring, strict=True)
             window = from_bounds(min(xs), min(ys), max(xs), max(ys), ds.transform).round_offsets().round_lengths()
             data = ds.read(1, window=window, boundless=True, fill_value=0)
             t = ds.window_transform(window)

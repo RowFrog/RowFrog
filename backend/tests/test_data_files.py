@@ -25,7 +25,7 @@ def _in_water(p: tuple[float, float], rings) -> bool:
     """Even-odd rule over all rings (lon, lat), so a point on an island counts as land."""
     inside = False
     for r in rings:
-        for (x1, y1), (x2, y2) in zip(r, list(r[1:]) + [r[0]]):
+        for (x1, y1), (x2, y2) in zip(r, list(r[1:]) + [r[0]], strict=True):
             if (y1 > p[1]) != (y2 > p[1]) and p[0] < x1 + (p[1] - y1) * (x2 - x1) / (y2 - y1):
                 inside = not inside
     return inside

@@ -23,11 +23,12 @@ import math
 import pickle
 import sys
 from bisect import bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Sequence
+from typing import NamedTuple
 
 try:  # only the publishing job has numpy (satellite extra); without it the plain loops are used
     import numpy as np
@@ -35,7 +36,16 @@ except ImportError:  # pragma: no cover
     np = None
 
 from . import interpolate
-from .forecast import CAPE_AMBER_JKG, CAPE_RED_JKG, CONVECTIVE_RAIN_MM, _daylight, _lake_warning, _thunderstorm, _weather_warning, weather_warning_topic
+from .forecast import (
+    CAPE_AMBER_JKG,
+    CAPE_RED_JKG,
+    CONVECTIVE_RAIN_MM,
+    _daylight,
+    _lake_warning,
+    _thunderstorm,
+    _weather_warning,
+    weather_warning_topic,
+)
 from .outlines import Rings
 from .score import HAIL_CODES, HourConditions, Light, Thresholds, assess
 from .sources.dwd_warnings import Warning
@@ -146,7 +156,7 @@ def _simplify(ring: list[tuple[float, float]], tolerance: float) -> list[tuple[f
             if worst > tolerance:
                 keep[index] = True
                 stack += [(a, index), (index, b)]
-        return [p for p, k in zip(pts, keep) if k]
+        return [p for p, k in zip(pts, keep, strict=True) if k]
 
     # Split the ring at its farthest point from the start so both halves are open lines.
     far = max(range(len(ring)), key=lambda i: math.dist(ring[0], ring[i]))
@@ -157,7 +167,7 @@ def _simplify(ring: list[tuple[float, float]], tolerance: float) -> list[tuple[f
 
 
 def _area_m2(ring: list[tuple[float, float]]) -> float:
-    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]))) / 2
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True))) / 2
 
 
 def _water_area_m2(rings: list[list[tuple[float, float]]]) -> float:
@@ -256,7 +266,7 @@ class _Edges:
         self.size = size
         self.buckets: dict[tuple[int, int], list[tuple[float, float, float, float]]] = {}
         for ring in rings:
-            for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+            for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
                 edge = (x1, y1, x2, y2)
                 for i in range(math.floor(min(x1, x2) / size), math.floor(max(x1, x2) / size) + 1):
                     for j in range(math.floor(min(y1, y2) / size), math.floor(max(y1, y2) / size) + 1):
@@ -402,7 +412,7 @@ def _spread(points_m: list[tuple[float, float]], count: int) -> list[tuple[float
     while len(found) < min(count, len(points_m)):
         i = max(range(len(points_m)), key=gap.__getitem__)
         found.append(points_m[i])
-        gap = [min(g, math.dist(p, points_m[i])) for g, p in zip(gap, points_m)]
+        gap = [min(g, math.dist(p, points_m[i])) for g, p in zip(gap, points_m, strict=True)]
     return found
 
 
@@ -584,6 +594,16 @@ class _HourColumns:
         )
 
 
+class Water(NamedTuple):
+    """The water's temperature (None when unknown) and the limits that cold water tightens."""
+
+    temp_c: float | None = None
+    thresholds: Thresholds = Thresholds()
+
+
+UNKNOWN_WATER = Water()  # temperature unknown, the default limits
+
+
 def lake_hours(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
@@ -596,7 +616,7 @@ def lake_hours(
     The cells are worked out for all hours at once with numpy (_cells_numpy); without numpy,
     hour by hour and cell by cell (_lake_hours_loop). Both give the very same numbers:
     tests/test_lake_view.py compares them."""
-    return _lake_hours(grid, weather, warnings, water_temp_c, thresholds, _cells_loop if np is None else _cells_numpy)
+    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop if np is None else _cells_numpy)
 
 
 def _lake_hours_loop(
@@ -607,10 +627,11 @@ def _lake_hours_loop(
     thresholds: Thresholds = Thresholds(),
 ) -> list[LakeHour]:
     """lake_hours without numpy: hour by hour, cell by cell."""
-    return _lake_hours(grid, weather, warnings, water_temp_c, thresholds, _cells_loop)
+    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop)
 
 
-def _lake_hours(grid, weather, warnings, water_temp_c, thresholds, cells) -> list[LakeHour]:
+def _lake_hours(grid, weather, warnings, water: Water, cells) -> list[LakeHour]:
+    water_temp_c, thresholds = water
     if not weather or not weather[0]:
         return []
     centre_lon = sum(p[0] for p in grid.samples) / len(grid.samples)
@@ -691,7 +712,7 @@ def _cells_loop(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thresh
             z = grid.zone_of[i]
             zone_lights[z] = max(zone_lights[z], light)
             zone_waves[z] = max(zone_waves[z], wave)
-        for part, value in zip(out, (lights, waves, zone_lights, zone_waves)):
+        for part, value in zip(out, (lights, waves, zone_lights, zone_waves), strict=True):
             part.append(value)
     return out
 
@@ -705,13 +726,27 @@ _LOG_MARGIN = 1e-6
 _WAVE_MARGIN = 1e-9
 
 
+def _split_cells(grid: Grid, n: int) -> tuple[list[tuple[int, int]], dict[int, list[tuple[int, list[tuple[int, float]]]]]]:
+    """Cells taking one point as it is (no weights, or one) as (cell, point), then the other cells
+    grouped by how many points they blend, as (cell, [(point, weight)])."""
+    single: list[tuple[int, int]] = []
+    groups: dict[int, list[tuple[int, list[tuple[int, float]]]]] = {}
+    for i in range(n):
+        weights = grid.weights[i] if i < len(grid.weights) else None
+        if not weights or len(weights) == 1:
+            single.append((i, next(iter(weights)) if weights else grid.nearest[i]))
+        else:
+            groups.setdefault(len(weights), []).append((i, list(weights.items())))
+    return single, groups
+
+
 def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thresholds):
     """_cells_loop for every hour at once, with numpy. The same numbers as the loop: sums in the
     same order with Python's rounding (_python_sum); atan2, exp and the wave formula with math."""
     hours = len(weather[0])
     nan = math.nan
 
-    def table(get) -> "np.ndarray":  # points × hours, None as NaN
+    def table(get) -> np.ndarray:  # points × hours, None as NaN
         return np.array([[nan if (v := get(w[h])) is None else v for h in range(hours)] for w in weather], dtype=float)
 
     rows = [[w[h] for h in range(hours)] for w in weather]
@@ -737,15 +772,7 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
     c_dir = np.full((n, hours), nan)  # NaN: no direction, so no waves
     fog_limit = math.log(max(t.visibility_amber_m, 1.0)) + _LOG_MARGIN
 
-    # Cells taking one point as it is (no weights, or one), then cells grouped by how many they blend.
-    single: list[tuple[int, int]] = []
-    groups: dict[int, list[tuple[int, list[tuple[int, float]]]]] = {}
-    for i in range(n):
-        weights = grid.weights[i] if i < len(grid.weights) else None
-        if not weights or len(weights) == 1:
-            single.append((i, next(iter(weights)) if weights else grid.nearest[i]))
-        else:
-            groups.setdefault(len(weights), []).append((i, list(weights.items())))
+    single, groups = _split_cells(grid, n)
     if single:
         cells = np.array([i for i, _ in single])
         src = np.array([j for _, j in single])
@@ -759,12 +786,12 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
         near = np.array([grid.nearest[i] for i, _ in group])
 
         def missing(values):  # cells × hours: a point of the cell has no value
-            return np.isnan(values[idx]).any(axis=1)
+            return np.isnan(values[idx]).any(axis=1)  # noqa: B023
 
         def mix(values):  # as _HourColumns.cell's mix(): the nearest point's value where one is missing
-            picked = values[idx]  # cells × k × hours
-            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])
-            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)
+            picked = values[idx]  # cells × k × hours  # noqa: B023
+            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])  # noqa: B023
+            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)  # noqa: B023
 
         c_speed[cells], c_gust[cells], c_rain[cells] = mix(speed), mix(gust), mix(rain)
         c_cape[cells], c_hail[cells] = cape[near], hail[near]
@@ -776,12 +803,12 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
         calm = (np.abs(u) < 1e-9) & (np.abs(v) < 1e-9)
         out = np.where(no_dir, dirs[near], np.where(calm, dirs[top], nan))
         arrows = ~(calm | no_dir)
-        out[arrows] = [math.degrees(math.atan2(a, b)) % 360 for a, b in zip(u[arrows].tolist(), v[arrows].tolist())]
+        out[arrows] = [math.degrees(math.atan2(a, b)) % 360 for a, b in zip(u[arrows].tolist(), v[arrows].tolist(), strict=True)]
         c_dir[cells] = out
         no_vis = missing(vis)
         lv = _python_sum([wts[:, m, None] * log_vis[idx[:, m]] for m in range(k)])
         blended = np.full(lv.shape, np.inf)
-        for r, h in zip(*np.nonzero(~no_vis & (lv <= fog_limit))):
+        for r, h in zip(*np.nonzero(~no_vis & (lv <= fog_limit)), strict=True):
             blended[r, h] = math.exp(lv[r, h])
         c_vis[cells] = np.where(no_vis, np.where(np.isnan(vis[near]), np.inf, vis[near]), blended)
 
@@ -800,7 +827,7 @@ def _cells_numpy(grid: Grid, weather: Sequence[Sequence[ForecastHour]], t: Thres
     developed = 0.2433 * (s * s) / G
     calm = ~has_dir | (s <= 0) | (f <= 0)
     wave = np.where(calm, 0.0, limited)
-    for r, h in zip(*np.nonzero(~calm & (developed <= limited * (1 + _WAVE_MARGIN)))):
+    for r, h in zip(*np.nonzero(~calm & (developed <= limited * (1 + _WAVE_MARGIN))), strict=True):
         wave[r, h] = significant_wave_height(float(s[r, h]), float(f[r, h]))
 
     def rising(value, amber, red):
@@ -852,7 +879,7 @@ def nearby_cells(grid: Grid, lat: float, lon: float, radius_m: float = NEARBY_M)
     return [i for i, (plon, plat) in enumerate(grid.points) if math.dist((0.0, 0.0), _local(plon, plat, lon, lat)) <= radius_m]
 
 
-def _python_sum(terms: list) -> "np.ndarray":
+def _python_sum(terms: list) -> np.ndarray:
     """sum() of these arrays, element by element, exactly as Python 3.12 and later add floats from 0:
     the first added as it is, then with Neumaier's compensation (so the result is bit-identical)."""
     f = 0.0 + terms[0]
@@ -867,10 +894,8 @@ def _python_sum(terms: list) -> "np.ndarray":
 def nearby_water(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    lat: float,
-    lon: float,
-    water_temp_c: float | None = None,
-    thresholds: Thresholds = Thresholds(),
+    point: tuple[float, float],
+    water: Water = UNKNOWN_WATER,
     radius_m: float = NEARBY_M,
 ) -> dict:
     """Per forecast time, the worst of the water within `radius_m` (blended as on the lake map).
@@ -878,11 +903,12 @@ def nearby_water(
     The same values as _nearby_water_loop (kept for the test), worked out for all hours at
     once per cell with numpy instead of hour by hour; None is NaN inside."""
     if np is None:
-        return _nearby_water_loop(grid, weather, lat, lon, water_temp_c, thresholds, radius_m)
+        return _nearby_water_loop(grid, weather, point, water, radius_m)
+    lat, lon = point
     cells = nearby_cells(grid, lat, lon, radius_m)
     if not cells or not weather or not weather[0]:
         return {}
-    t = thresholds.for_water(water_temp_c)
+    t = water.thresholds.for_water(water.temp_c)
     hours = len(weather[0])
     nan = math.nan
 
@@ -894,10 +920,10 @@ def nearby_water(
     dir_at = [[p.wind_from_deg for p in r] for r in rows]
     speed = table(speed_at)
     gust = table([[p.wind_gust_ms for p in r] for r in rows])
-    u_at = table([[(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(sr, dr)]
-                  for sr, dr in zip(speed_at, dir_at)])
-    v_at = table([[(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(sr, dr)]
-                  for sr, dr in zip(speed_at, dir_at)])
+    u_at = table([[(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(sr, dr, strict=True)]
+                  for sr, dr in zip(speed_at, dir_at, strict=True)])
+    v_at = table([[(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(sr, dr, strict=True)]
+                  for sr, dr in zip(speed_at, dir_at, strict=True)])
     log_vis = table([[math.log(max(p.visibility_m, 1.0)) if p.visibility_m is not None else None for p in r] for r in rows])
     rain_at = table([[p.precipitation_mm for p in r] for r in rows])
     storm_at = [[_thunderstorm(p) for p in r] for r in rows]
@@ -921,9 +947,9 @@ def nearby_water(
         nears.update(near.tolist())
 
         def mix(values: np.ndarray) -> np.ndarray:  # cells × hours; as mix() in _nearby_water_loop
-            picked = values[idx]  # cells × k × hours
-            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])
-            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)
+            picked = values[idx]  # cells × k × hours  # noqa: B023
+            mixed = _python_sum([wts[:, m, None] * picked[:, m] for m in range(k)])  # noqa: B023
+            return np.where(np.isnan(picked).any(axis=1), values[near], mixed)  # noqa: B023
 
         cell_speed = np.nan_to_num(mix(speed), nan=0.0)  # `or 0.0`: no value counts as calm
         wind = np.maximum(wind, cell_speed.max(axis=0))
@@ -931,51 +957,83 @@ def nearby_water(
         low_vis = np.fmin(low_vis, np.fmin.reduce(mix(log_vis), axis=0))
         rain = np.fmax(rain, np.fmax.reduce(mix(rain_at), axis=0))
         us, vs = mix(u_at).tolist(), mix(v_at).tolist()
-        for (_, n, fetch), sp, ur, vr in zip(group, cell_speed.tolist(), us, vs):
-            dirs = dir_at[n]
-            for h, (s, u, v) in enumerate(zip(sp, ur, vr)):
-                if u != u or v != v:  # NaN: no wind direction here
-                    continue
-                direction = math.degrees(math.atan2(u, v)) % 360 if abs(u) > 1e-9 or abs(v) > 1e-9 else dirs[h]
-                if direction is not None:
-                    wave = significant_wave_height(s, _interpolated_fetch(fetch, direction))
-                    if wave > waves[h]:
-                        waves[h] = wave
+        for (_, n, fetch), sp, ur, vr in zip(group, cell_speed.tolist(), us, vs, strict=True):
+            _raise_waves(waves, fetch, dir_at[n], zip(sp, ur, vr, strict=True))
     out = {}
     for h in range(hours):
-        vis = math.exp(low_vis[h]) if low_vis[h] != np.inf else None
-        r = float(rain[h]) if rain[h] != -np.inf else None
-        storm = max([Light.GREEN, *(storm_at[n][h] for n in nears)])
-        hail = any(hail_at[n][h] for n in nears)
-        code = HAIL_CODES[0] if hail else None
-        w, g, wave = float(wind[h]), float(gusts[h]), waves[h]
-        full = assess(HourConditions(wind_speed_ms=w, wind_gust_ms=g, wave_height_m=wave, visibility_m=vis,
-                                     thunderstorm=storm, precipitation_mm=r, weather_code=code), t)
-        other = assess(HourConditions(wind_speed_ms=0.0, wind_gust_ms=0.0, visibility_m=vis, thunderstorm=storm,
-                                      precipitation_mm=r, weather_code=code), t)
-        values = {"wind_ms": w, "gust_ms": g, "wave_m": wave, "vis_m": vis, "rain_mm": r}
-        cause = full.reasons[0][0] if full.reasons else None
-        out[rows[0][h].time] = Nearby(
-            full.light, cause, values.get(_NEARBY_VALUE.get(cause or "", ""), None),
-            w, g, wave, vis, r, other.light, other.reasons[0][0] if other.reasons else None,
-        )
+        out[rows[0][h].time] = _WaterWorst(
+            float(wind[h]), float(gusts[h]), waves[h],
+            math.exp(low_vis[h]) if low_vis[h] != np.inf else None,
+            float(rain[h]) if rain[h] != -np.inf else None,
+            max([Light.GREEN, *(storm_at[n][h] for n in nears)]),
+            any(hail_at[n][h] for n in nears),
+        ).nearby(t)
     return out
+
+
+def _cell_wave(speed: float, u: float | None, v: float | None, direction_here: float | None, fetch: Sequence[float]) -> float:
+    """The wave height of one cell in one hour from its blended wind (u, v); 0.0 without a direction."""
+    if u is None or v is None:
+        return 0.0
+    direction = math.degrees(math.atan2(u, v)) % 360 if abs(u) > 1e-9 or abs(v) > 1e-9 else direction_here
+    if direction is None:
+        return 0.0
+    return significant_wave_height(speed, _interpolated_fetch(fetch, direction))
+
+
+def _raise_waves(waves: list[float], fetch: Sequence[float], dirs: Sequence[float | None], hours) -> None:
+    """Raises each hour's highest wave to this cell's where it is higher; `hours` gives the cell's
+    (speed, u, v) per hour, u and v NaN where it has no wind direction."""
+    for h, (s, u, v) in enumerate(hours):
+        if u != u or v != v:  # NaN: no wind direction here
+            continue
+        direction = math.degrees(math.atan2(u, v)) % 360 if abs(u) > 1e-9 or abs(v) > 1e-9 else dirs[h]
+        if direction is not None:
+            wave = significant_wave_height(s, _interpolated_fetch(fetch, direction))
+            if wave > waves[h]:
+                waves[h] = wave
+
+
+class _WaterWorst(NamedTuple):
+    """The worst of the water near a launch point in one hour, before it is assessed."""
+
+    wind: float
+    gust: float
+    wave: float
+    vis: float | None
+    rain: float | None
+    storm: Light
+    hail: bool
+
+    def nearby(self, t: Thresholds) -> Nearby:
+        """The light with the app's limits, its cause and worst value, and the light without wind and waves."""
+        code = HAIL_CODES[0] if self.hail else None
+        full = assess(HourConditions(wind_speed_ms=self.wind, wind_gust_ms=self.gust, wave_height_m=self.wave,
+                                     visibility_m=self.vis, thunderstorm=self.storm, precipitation_mm=self.rain,
+                                     weather_code=code), t)
+        other = assess(HourConditions(wind_speed_ms=0.0, wind_gust_ms=0.0, visibility_m=self.vis, thunderstorm=self.storm,
+                                      precipitation_mm=self.rain, weather_code=code), t)
+        values = {"wind_ms": self.wind, "gust_ms": self.gust, "wave_m": self.wave, "vis_m": self.vis, "rain_mm": self.rain}
+        cause = full.reasons[0][0] if full.reasons else None
+        return Nearby(
+            full.light, cause, values.get(_NEARBY_VALUE.get(cause or "", "")),
+            self.wind, self.gust, self.wave, self.vis, self.rain, other.light, other.reasons[0][0] if other.reasons else None,
+        )
 
 
 def _nearby_water_loop(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    lat: float,
-    lon: float,
-    water_temp_c: float | None = None,
-    thresholds: Thresholds = Thresholds(),
+    point: tuple[float, float],
+    water: Water = UNKNOWN_WATER,
     radius_m: float = NEARBY_M,
 ) -> dict:
     """Per forecast time, the worst of the water within `radius_m` (blended as on the lake map)."""
+    lat, lon = point
     cells = nearby_cells(grid, lat, lon, radius_m)
     if not cells or not weather or not weather[0]:
         return {}
-    t = thresholds.for_water(water_temp_c)
+    t = water.thresholds.for_water(water.temp_c)
     # Each cell's weights and fetch table, worked out once; per hour only sums.
     plan = []
     for i in cells:
@@ -989,8 +1047,8 @@ def _nearby_water_loop(
         dir_at = [p.wind_from_deg for p in at_points]
         vis_at = [p.visibility_m for p in at_points]
         rain_at = [p.precipitation_mm for p in at_points]
-        u_at = [(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at)]
-        v_at = [(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at)]
+        u_at = [(s or 0.0) * math.sin(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at, strict=True)]
+        v_at = [(s or 0.0) * math.cos(math.radians(d)) if d is not None else None for s, d in zip(speed_at, dir_at, strict=True)]
         log_vis = [math.log(max(v, 1.0)) if v is not None else None for v in vis_at]
         storm_at = [_thunderstorm(p) for p in at_points]
         hail_at = [p.weather_code in HAIL_CODES for p in at_points]
@@ -1007,11 +1065,7 @@ def _nearby_water_loop(
             speed = mix(speed_at, weights, near) or 0.0
             wind = max(wind, speed)
             gust = max(gust, mix(gust_at, weights, near) or 0.0)
-            u, v = mix(u_at, weights, near), mix(v_at, weights, near)
-            if u is not None and v is not None:
-                direction = math.degrees(math.atan2(u, v)) % 360 if abs(u) > 1e-9 or abs(v) > 1e-9 else dir_at[near]
-                if direction is not None:
-                    wave = max(wave, significant_wave_height(speed, _interpolated_fetch(fetch, direction)))
+            wave = max(wave, _cell_wave(speed, mix(u_at, weights, near), mix(v_at, weights, near), dir_at[near], fetch))
             lv = mix(log_vis, weights, near)
             if lv is not None:
                 cell_vis = math.exp(lv)
@@ -1021,15 +1075,5 @@ def _nearby_water_loop(
                 rain = r if rain is None else max(rain, r)
             storm = max(storm, storm_at[near])
             hail = hail or hail_at[near]
-        code = HAIL_CODES[0] if hail else None
-        full = assess(HourConditions(wind_speed_ms=wind, wind_gust_ms=gust, wave_height_m=wave, visibility_m=vis,
-                                     thunderstorm=storm, precipitation_mm=rain, weather_code=code), t)
-        other = assess(HourConditions(wind_speed_ms=0.0, wind_gust_ms=0.0, visibility_m=vis, thunderstorm=storm,
-                                      precipitation_mm=rain, weather_code=code), t)
-        values = {"wind_ms": wind, "gust_ms": gust, "wave_m": wave, "vis_m": vis, "rain_mm": rain}
-        cause = full.reasons[0][0] if full.reasons else None
-        out[at_points[0].time] = Nearby(
-            full.light, cause, values.get(_NEARBY_VALUE.get(cause or "", ""), None),
-            wind, gust, wave, vis, rain, other.light, other.reasons[0][0] if other.reasons else None,
-        )
+        out[at_points[0].time] = _WaterWorst(wind, gust, wave, vis, rain, storm, hail).nearby(t)
     return out

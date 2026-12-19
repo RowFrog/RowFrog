@@ -1,6 +1,6 @@
 """The DWD ladder (decision 0096): hourly club forecasts from ICON-D2-RUC, ICON-D2, ICON-EU and ICON global."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -10,7 +10,7 @@ np = pytest.importorskip("numpy")
 from rowfrog.sources import dwd_ladder as dl  # noqa: E402
 from rowfrog.sources.open_meteo import ForecastHour  # noqa: E402
 
-NOW = datetime(2026, 12, 5, 10, 20, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 5, 10, 20, tzinfo=UTC)
 
 
 def flat(model: dl.Model, n: int, **over):
@@ -58,20 +58,20 @@ class FakeStore:
     def newest_complete(self, model, vars, steps):
         return self.runs.get(model)
 
-    def get(self, model, run, var, step, cells):
-        return flat(dl.BY_NAME[model], len(cells), **self.over.get(model, {}))[var][step]
+    def get(self, file, cells):
+        return flat(dl.BY_NAME[file.model], len(cells), **self.over.get(file.model, {}))[file.var][file.step]
 
-    def fill(self, model, run, vars, steps, client, budget_s=None):
-        self.filled.append((model, run))
-        self.runs[model] = run
-        return {"requests": len(vars) * len(steps)}
+    def fill(self, files, client, budget_s=None):
+        self.filled.append((files.model, files.run))
+        self.runs[files.model] = files.run
+        return {"requests": len(files.vars) * len(files.steps)}
 
 
 RUNS = {
-    "icon-d2-ruc": datetime(2026, 12, 5, 9, tzinfo=timezone.utc),
-    "icon-d2": datetime(2026, 12, 5, 6, tzinfo=timezone.utc),
-    "icon-eu": datetime(2026, 12, 5, 0, tzinfo=timezone.utc),
-    "icon": datetime(2026, 12, 5, 0, tzinfo=timezone.utc),
+    "icon-d2-ruc": datetime(2026, 12, 5, 9, tzinfo=UTC),
+    "icon-d2": datetime(2026, 12, 5, 6, tzinfo=UTC),
+    "icon-eu": datetime(2026, 12, 5, 0, tzinfo=UTC),
+    "icon": datetime(2026, 12, 5, 0, tzinfo=UTC),
 }
 
 
@@ -107,8 +107,8 @@ def test_the_current_hour_once_the_new_ruc_run_is_there():
     store = FakeStore(runs, **{"icon-d2-ruc": {"VMAX_10M": lambda s: 0.0 if s == 0 else 6.0}})
     store.NOT_PUBLISHED = {("icon-d2-ruc", "WW", 0)}
     real_get = store.get
-    store.get = lambda m, r, v, s, c: (
-        pytest.fail("asked for WW at step 0") if (m, v, s) == ("icon-d2-ruc", "WW", 0) else real_get(m, r, v, s, c)
+    store.get = lambda f, c: (
+        pytest.fail("asked for WW at step 0") if (f.model, f.var, f.step) == ("icon-d2-ruc", "WW", 0) else real_get(f, c)
     )
     ladder, _ = dl.build(store, [(47.8, 11.3)])
     [(hours, sources)] = dl.forecasts(ladder, 1, NOW.replace(minute=0), 30)
@@ -299,7 +299,7 @@ def test_switched_on_the_clubs_take_the_ladder_and_ask_open_meteo_nothing(monkey
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
     monkeypatch.setattr(publish, "_batched", lambda *a, **k: pytest.fail("asked Open-Meteo"))
     state = publish.State(None)
     publish.club_weather(state, [club], {"mrc"}, True, NOW)
@@ -314,7 +314,7 @@ def test_a_gap_in_the_ladder_sends_the_club_to_open_meteo(monkeypatch):
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3), gap_at=5))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3), gap_at=5))
     asked = []
 
     async def batched(points, hourly):
@@ -334,7 +334,7 @@ def test_switched_on_the_outlook_is_the_ladder_with_uv_and_yesterday_kept(monkey
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
     start = NOW.replace(minute=0)
 
     async def uv(client, lat, lon):

@@ -3,7 +3,7 @@ name: OSM club places
 # Finds each club's own place in OpenStreetMap (scripts/osm_club_places.py):
 # where the map draws the club's name, so the website's pin can move onto it
 # once zoomed in. Writes data/catalogs/osm-places.json. On main the file is
-# committed back; on any other branch it is kept as the run's artifact
+# handed in as a pull request (decision 0118); on any other branch it is kept as the run's artifact
 # "osm-places", so a pull request branch gets no bot commit (which would hold
 # its checks for approval). Runs by hand from the Actions tab, on the 12th of
 # each month as clubs get mapped, and when the script changes (on main that
@@ -20,6 +20,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 jobs:
   places:
@@ -42,16 +45,12 @@ jobs:
         with:
           name: osm-places
           path: data/catalogs/osm-places.json
-      - name: Commit the places
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
         if: github.ref == 'refs/heads/main'
-        run: |
-          git add data/catalogs/osm-places.json
-          if git diff --cached --quiet; then
-            echo "No changes."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "Update the clubs' places from OpenStreetMap"
-            git pull --rebase
-            git push
-          fi
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/catalogs/osm-places.json
+          name: osm-club-places
+          title: "Update the clubs' places from OpenStreetMap"

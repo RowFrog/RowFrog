@@ -17,7 +17,7 @@ outage doc (27-29 Nov 2026):
 3. While down, one test request goes out after TEST_AFTER[0] s, then TEST_AFTER[1] s,
    then every TEST_AFTER[-1] s; when it answers, the source is up again.
 4. At the first failed connect the network itself is checked (at most once every
-   TEST_AFTER[0] s): the Pi connection monitor's services_state.json (services-state.json until it is renamed) when it says
+   TEST_AFTER[0] s): the Pi connection monitor's services_state.json when it says
    down or lan and is under HINT_MAX_AGE old, else an own check within
    NETWORK_CHECK_SECONDS: the router, one DNS lookup, one TCP connect to two large
    hosts. Network down: every outside request fails at once until a check passes.
@@ -25,6 +25,9 @@ outage doc (27-29 Nov 2026):
    its first failure takes it down at once.
 6. A dropped connection (not a timeout) of a GET is tried once more after RETRY_AFTER s.
 7. One "outage:" line at the end of the run.
+8. A request sent with the extension BUSY_IS_NOT_DOWN (only the forecast run's model run check,
+   13 Dec 2026) does not count a 5xx answer toward "down": Open-Meteo's meta.json answers 503
+   when busy at the full hour, and the weather calls right after still count as before.
 
 Only active in jobs that call start() (the forecast run). Never makes a request of its
 own except the network check, which runs only after a failed connect.
@@ -38,7 +41,7 @@ import socket
 import struct
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -48,16 +51,15 @@ DOWN_AFTER_CONNECT = 3  # was 2
 DOWN_AFTER_TIMEOUT = 3
 TEST_AFTER = (30.0, 60.0, 120.0)
 RETRY_AFTER = 0.5
+# Request extension (httpx extensions={BUSY_IS_NOT_DOWN: True}): a 5xx answer to it is not counted (point 8).
+BUSY_IS_NOT_DOWN = "rowfrog_busy_is_not_down"
 HINT_MAX_AGE = 6 * 60
 NETWORK_CHECK_SECONDS = 3.0
 # Large hosts for the network check, by address (no DNS needed): Cloudflare and Quad9.
 CHECK_HOSTS = (("1.1.1.1", 443), ("9.9.9.9", 443))
 CHECK_NAME = "one.one.one.one"
-# The connection monitor's state file: services_state.json, or services-state.json until the Pi project renames it.
-_CONNECTION = Path("~/data/connection").expanduser()
-SERVICES_STATE = Path(os.environ.get("RW_CONNECTION_STATE", "")).expanduser() if os.environ.get("RW_CONNECTION_STATE") else (
-    _CONNECTION / "services-state.json" if (_CONNECTION / "services-state.json").exists()
-    and not (_CONNECTION / "services_state.json").exists() else _CONNECTION / "services_state.json")
+# The connection monitor's state file.
+SERVICES_STATE = Path(os.environ.get("RW_CONNECTION_STATE") or "~/data/connection/services_state.json").expanduser()
 
 
 class SourceDown(httpx.ConnectError):
@@ -171,41 +173,62 @@ class Guard:
         kind = kind_of(response, error)
         if kind == "skipped":
             return
-        check = False
+        if kind == "timeout" and response is not None and request.extensions.get(BUSY_IS_NOT_DOWN):
+            kind = "busy"  # a 5xx answer to a request that asked for it: neither counted nor a reset
         with self.lock:
-            s = self._source(source)
-            was_test, s.testing = s.testing, False
-            if kind in ("ok", "other") or (kind == "dropped" and not was_test):
-                if kind == "ok" and s.down_since is not None:
-                    s.go_up()
-                elif kind == "ok":
-                    s.connects = s.timeouts = 0
-                    s.on_trial = False
-                return
-            now = time.monotonic()
-            if kind == "connect":
-                s.connects += 1
-                check = self.network_down_since is None and now - self.last_check >= TEST_AFTER[0]
-            else:
-                s.timeouts += 1
-            if s.down_since is not None:
-                s.next_test = now + _test_delay(s.tests)
-            elif s.on_trial or s.connects >= DOWN_AFTER_CONNECT or s.timeouts >= DOWN_AFTER_TIMEOUT:
-                what = (f"{s.connects} failed connect{'s' if s.connects != 1 else ''}" if kind == "connect"
-                        else f"{s.timeouts} timeout{'s' if s.timeouts != 1 else ''} or 5xx")
-                s.go_down(now, what + (", failed in the last run" if s.on_trial else ""))
+            check = self._note_answer(self._source(source), kind)
         if check:
-            self.last_check = time.monotonic()
-            self.checks += 1
-            up, reason = self.checker()
-            if not up:
-                with self.lock:
-                    if self.network_down_since is None:
-                        self.network_down_since = time.monotonic()
-                        self.network_tests = 0
-                        self.network_next_test = self.network_down_since + TEST_AFTER[0]
-                        self.network_reason = reason
-                        self.network_spells.append([_clock(), None, reason])
+            self._check_network()
+
+    def _note_answer(self, s: Source, kind: str) -> bool:
+        """Notes one answer of source `s` (under the lock); True when the network should be checked."""
+        was_test, s.testing = s.testing, False
+        if kind == "busy":
+            if s.down_since is not None:
+                s.next_test = time.monotonic() + _test_delay(s.tests)
+            return False
+        if kind == "ok" and s.down_since is not None:
+            s.go_up()
+            return False
+        if kind == "ok":
+            s.connects = s.timeouts = 0
+            s.on_trial = False
+            return False
+        if kind == "other" or (kind == "dropped" and not was_test):
+            return False
+        return self._note_failure(s, kind)
+
+    def _note_failure(self, s: Source, kind: str) -> bool:
+        """Counts a failed call (under the lock) and takes the source down when it is time."""
+        now = time.monotonic()
+        check = False
+        if kind == "connect":
+            s.connects += 1
+            check = self.network_down_since is None and now - self.last_check >= TEST_AFTER[0]
+        else:
+            s.timeouts += 1
+        if s.down_since is not None:
+            s.next_test = now + _test_delay(s.tests)
+        elif s.on_trial or s.connects >= DOWN_AFTER_CONNECT or s.timeouts >= DOWN_AFTER_TIMEOUT:
+            what = (f"{s.connects} failed connect{'s' if s.connects != 1 else ''}" if kind == "connect"
+                    else f"{s.timeouts} timeout{'s' if s.timeouts != 1 else ''} or 5xx")
+            s.go_down(now, what + (", failed in the last run" if s.on_trial else ""))
+        return check
+
+    def _check_network(self) -> None:
+        """After a failed connect: asks the checker whether the network itself is down."""
+        self.last_check = time.monotonic()
+        self.checks += 1
+        up, reason = self.checker()
+        if up:
+            return
+        with self.lock:
+            if self.network_down_since is None:
+                self.network_down_since = time.monotonic()
+                self.network_tests = 0
+                self.network_next_test = self.network_down_since + TEST_AFTER[0]
+                self.network_reason = reason
+                self.network_spells.append([_clock(), None, reason])
 
     def retry(self, source: str, request, error) -> bool:
         """Once more after RETRY_AFTER for a dropped connection of a GET; never for a timeout."""
@@ -278,7 +301,7 @@ def monitor_hint(path: Path = SERVICES_STATE, now: datetime | None = None) -> st
         at = datetime.fromisoformat(str(body["time"]).replace("Z", "+00:00"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    age = ((now or datetime.now(timezone.utc)) - at).total_seconds()
+    age = ((now or datetime.now(UTC)) - at).total_seconds()
     return state if state in ("down", "lan") and 0 <= age < HINT_MAX_AGE else None
 
 

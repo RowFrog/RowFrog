@@ -27,7 +27,7 @@ final class LocationStore {
     private(set) var savedCountries: Set<String>
 
     private let defaults: UserDefaults
-    private static let savedKey = "RWSavedClubs"
+    static let savedKey = "RWSavedClubs"
     private static let homeKey = DefaultsKey.homeClub
 
     /// The mark of the page's club on every map: a house for the home base,
@@ -39,7 +39,7 @@ final class LocationStore {
     /// Where the home base is kept: the screenshots' demo list has its own.
     private static var homeDefaults: UserDefaults = .standard
     private static let ownPlacesKey = "RWOwnPlaces"
-    private static let savedCountriesKey = "RWSavedCountries"
+    static let savedCountriesKey = "RWSavedCountries"
     /// Countries whose clubs lie this close to the user load at start too, for places near a border.
     static let nearbyKm = 50.0
 

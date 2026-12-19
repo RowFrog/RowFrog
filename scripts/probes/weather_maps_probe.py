@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check which free sources could feed weather maps like the rain radar.
 
-Usage: python3 scripts/weather_maps_probe.py   (from the repository root)
+Usage: python3 scripts/probes/weather_maps_probe.py   (from the repository root)
 
 Looks for map layers and grids for wind, gusts, temperature, feels like,
 humidity, air pressure, UV, lightning and fog/low cloud:

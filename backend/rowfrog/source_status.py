@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import contextlib
 import fcntl
 import json
 import os
@@ -58,8 +59,9 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 VERSION = 1
 FILE_NAME = "sources_status.json"
@@ -123,7 +125,7 @@ FIELDS = ("job", "last_try", "last_ok", "last_fail", "reason", "tries", "failed"
 
 
 def utc_text(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return t.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def source_for(host: str | None) -> str | None:
@@ -201,7 +203,7 @@ class Tally:
         """One try. `request` names the request (method and URL), so that a later try of it
         that succeeds turns its earlier failed tries into retried ones."""
         self.tries += 1
-        self.last = when or datetime.now(timezone.utc)
+        self.last = when or datetime.now(UTC)
         if not ok:
             self.failed += 1
             reason = reason or "error"
@@ -237,64 +239,88 @@ def _parse(text) -> datetime | None:
         return None
 
 
-def merge(old: dict | None, job: str, tallies: dict[str, Tally], now: datetime,
-          expect: dict[str, int | None] | None = None, before: dict[str, str | None] | None = None) -> dict:
-    """The new file contents: `old` with the sources of `tallies` updated, everything else kept.
+class JobRun(NamedTuple):
+    """What one job reports: its name, a tally per source, how often it expects to fetch each source
+    (minutes, else EXPECT) and, in `before`, each source's last_ok from before its first write."""
+
+    job: str
+    tallies: dict[str, Tally]
+    expect: dict[str, int | None] | None = None
+    before: dict[str, str | None] | None = None
+
+
+def merge(old: dict | None, run: JobRun, now: datetime) -> dict:
+    """The new file contents: `old` with the sources of the run's tallies updated, everything else kept.
 
     `before` keeps each source's last_ok from before this run's first write: a run that
     writes part way (the publisher, once the club forecasts are online) and fails later
     goes back to it, so last_ok always names a run without a failure."""
+    job, tallies, expect, before = run
     sources = dict((old or {}).get("sources") or {}) if isinstance(old, dict) and old.get("version") == VERSION else {}
     for key, tally in sorted(tallies.items()):
         if tally.tries == 0:
             continue
         entry = dict(sources.get(key) or {})
         old_min, old_try = entry.get("expect_min"), _parse(entry.get("last_try"))
-        if before is not None and key not in before:
-            before[key] = entry.get("last_ok")
         when = utc_text(tally.last or now)
+        _note_result(entry, key, tally, when, before)
         entry["job"] = job
         entry["last_try"] = when
-        entry.setdefault("last_ok", None)
-        entry.setdefault("last_fail", None)
-        entry.setdefault("reason", "")
-        if tally.failed == 0:
-            entry["last_ok"] = when
-            if before is not None:
-                before[key + " (ours)"] = when
-        else:
-            # Only our own part-way last_ok goes back; one another job wrote since stays.
-            if before is not None and key + " (ours)" in before and entry.get("last_ok") == before[key + " (ours)"]:
-                entry["last_ok"] = before[key]
-            entry["last_fail"] = when
-            entry["reason"] = tally.reason
         entry["tries"] = tally.tries
         entry["failed"] = tally.failed
         entry["retried"] = tally.retried
-        minutes = (expect or {}).get(key, EXPECT.get(job, {}).get(key))
-        if isinstance(old_min, int) and (minutes is None or old_min < minutes) and old_try is not None \
-                and (now - old_try).total_seconds() < 1.5 * 60 * old_min:
-            minutes = old_min  # a job that fetches it more often is still at it
-        entry["expect_min"] = minutes
-        entry["bytes_in"] = tally.bytes_in
-        entry["bytes_out"] = tally.bytes_out
-        for name, run, added in (("in", tally.bytes_in, tally.added_in), ("out", tally.bytes_out, tally.added_out)):
-            total = entry.get(f"bytes_{name}_total")
-            total = total if isinstance(total, int) and total >= 0 else None
-            if run is not None:
-                total = (total or 0) + max(run - added, 0)
-            entry[f"bytes_{name}_total"] = total
+        entry["expect_min"] = _expect_minutes((expect or {}).get(key, EXPECT.get(job, {}).get(key)), old_min, old_try, now)
+        _add_bytes(entry, tally)
         if not entry.get("bytes_since"):
             entry["bytes_since"] = when
         sources[key] = {k: entry.get(k) for k in FIELDS}
     return {"version": VERSION, "updated": utc_text(now), "sources": dict(sorted(sources.items()))}
 
 
-def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None = None,
-          expect: dict[str, int | None] | None = None, before: dict[str, str | None] | None = None) -> dict:
+def _note_result(entry: dict, key: str, tally: Tally, when: str, before: dict[str, str | None] | None) -> None:
+    """Sets last_ok, last_fail and reason of one source's entry from this run's tally."""
+    if before is not None and key not in before:
+        before[key] = entry.get("last_ok")
+    entry.setdefault("last_ok", None)
+    entry.setdefault("last_fail", None)
+    entry.setdefault("reason", "")
+    if tally.failed == 0:
+        entry["last_ok"] = when
+        if before is not None:
+            before[key + " (ours)"] = when
+        return
+    # Only our own part-way last_ok goes back; one another job wrote since stays.
+    if before is not None and key + " (ours)" in before and entry.get("last_ok") == before[key + " (ours)"]:
+        entry["last_ok"] = before[key]
+    entry["last_fail"] = when
+    entry["reason"] = tally.reason
+
+
+def _expect_minutes(minutes: int | None, old_min, old_try: datetime | None, now: datetime) -> int | None:
+    """How often the source is expected to be fetched: this job's minutes, or the old entry's
+    shorter ones while the job that fetches it more often is still at it."""
+    if isinstance(old_min, int) and (minutes is None or old_min < minutes) and old_try is not None \
+            and (now - old_try).total_seconds() < 1.5 * 60 * old_min:
+        return old_min
+    return minutes
+
+
+def _add_bytes(entry: dict, tally: Tally) -> None:
+    """This run's bytes in and out, and the totals with only what came since the last write added."""
+    entry["bytes_in"] = tally.bytes_in
+    entry["bytes_out"] = tally.bytes_out
+    for name, run, added in (("in", tally.bytes_in, tally.added_in), ("out", tally.bytes_out, tally.added_out)):
+        total = entry.get(f"bytes_{name}_total")
+        total = total if isinstance(total, int) and total >= 0 else None
+        if run is not None:
+            total = (total or 0) + max(run - added, 0)
+        entry[f"bytes_{name}_total"] = total
+
+
+def write(path: Path, run: JobRun, now: datetime | None = None) -> dict:
     """Reads the file, merges this job's sources and replaces it atomically, under the lock."""
     path = Path(path)
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -302,7 +328,7 @@ def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None 
             old = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             old = None
-        body = merge(old, job, tallies, now, expect, before)
+        body = merge(old, run, now)
         fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -312,13 +338,11 @@ def write(path: Path, job: str, tallies: dict[str, Tally], now: datetime | None 
                 os.fsync(f.fileno())
             os.chmod(tmp, 0o644)
             os.replace(tmp, path)
-            for tally in tallies.values():
+            for tally in run.tallies.values():
                 tally.mark_added()  # a later write in the same run adds only what came since
         except BaseException:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp)
-            except OSError:
-                pass
             raise
     return body
 
@@ -359,7 +383,7 @@ class Recorder:
         if not tallies:
             return
         try:
-            write(self.path, self.job, tallies, expect=self.expect, before=self.before)
+            write(self.path, JobRun(self.job, tallies, self.expect, self.before))
         except OSError as e:  # bookkeeping must never stop a job
             print(f"  sources status not written: {e!r}", file=sys.stderr)
 
@@ -384,11 +408,6 @@ def start(job: str, default_dir: Path | None = None, expect: dict[str, int | Non
     path = status_path(default_dir)
     if path is None:
         return None
-    # The first run after the switch to the lower-case names moves the old files (decision 0100).
-    from rowfrog import file_names
-
-    for line in file_names.migrate_state(path.parent, path):
-        print(line, file=sys.stderr)
     RECORDER = Recorder(job, path, expect)
     _hook_httpx()
     atexit.register(flush)
@@ -433,8 +452,7 @@ _HOOKED = False
 # (the request and the answer's headers at once, the body as it arrives), counted as for
 # bytes_in / bytes_out above.
 LISTENERS: list = []
-# Functions called with (source, request, response, error, start, end) (time.monotonic()
-# seconds; the end is when the answer's headers arrived); timing.py adds one.
+# Functions called with one Exchange (below); timing.py adds one.
 TIMERS: list = []
 # The outage rule (outage.py), when a job started it: GUARD.before(source, request) may
 # raise instead of sending (a source or the network is down), GUARD.after(...) sees every
@@ -450,119 +468,161 @@ def hook_httpx() -> None:
 def _hook_httpx() -> None:
     """Wraps httpx's real transports once, so every request any client makes is counted.
     Mock transports (tests) are other classes and stay untouched."""
-    global _HOOKED
+    global _HOOKED, _COUNTED_STREAM
     if _HOOKED:
         return
     import httpx
 
-    counted_stream = _counted_stream_class(httpx)
+    _COUNTED_STREAM = _counted_stream_class(httpx)
     sync_send = httpx.HTTPTransport.handle_request
     async_send = httpx.AsyncHTTPTransport.handle_async_request
 
-    def counted(request, response=None, error=None):
-        source = source_for(request.url.host)
-        if source is None:
-            return
-        counters = []  # each takes (received, sent) bytes of this request
-        for listener in list(LISTENERS):  # call_log.py: the same request by category
-            try:
-                counter = listener(source, request, response, error)
-            except Exception as e:  # bookkeeping must never stop a job
-                print(f"  request listener: {e!r}", file=sys.stderr)
-                continue
-            if callable(counter):
-                counters.append(counter)
-        recorder = RECORDER
-        if recorder is not None:
-            name = f"{request.method} {request.url}"  # kept in memory only, never written
-            if error is not None:
-                recorder.note(source, False, reason_for_error(error), name)
-            elif status_failed(response.status_code):
-                recorder.note(source, False, reason_for_status(response.status_code), name)
-            else:
-                recorder.note(source, True, request=name)
-            counters.append(lambda received=None, sent=None: recorder.add_bytes(source, received, sent))
-        if not counters:
-            return
-
-        def count(received=None, sent=None):
-            for counter in counters:
-                try:
-                    counter(received, sent)
-                except Exception as e:  # bookkeeping must never stop a job
-                    print(f"  byte counter: {e!r}", file=sys.stderr)
-
-        count(None if response is None else _head_bytes(response), _request_bytes(request))
-        if response is not None:
-            try:
-                count(len(response.content))  # already read (mock answers)
-            except httpx.ResponseNotRead:
-                response.stream = counted_stream(response.stream, count)
-
-    def timed(request, response, error, start):
-        end = time.monotonic()
-        source = source_for(request.url.host)
-        if source is None:
-            return
-        guard = GUARD
-        if guard is not None:
-            try:
-                guard.after(source, request, response, error)
-            except Exception as e:  # bookkeeping must never stop a job
-                print(f"  outage rule: {e!r}", file=sys.stderr)
-        for timer in list(TIMERS):
-            try:
-                timer(source, request, response, error, start, end)
-            except Exception as e:
-                print(f"  request timer: {e!r}", file=sys.stderr)
-
-    def guarded(request):
-        """The outage rule's say before a request; raises when it must not go out."""
-        guard = GUARD
-        source = source_for(request.url.host)
-        if guard is not None and source is not None:
-            guard.before(source, request)
-        return guard, source
-
     def handle_request(self, request):
-        guard, source = guarded(request)
+        guard, source = _guarded(request)
         for attempt in range(2):
             start = time.monotonic()
             try:
                 response = sync_send(self, request)
             except Exception as e:
-                counted(request, error=e)
-                timed(request, None, e, start)
-                if attempt == 0 and guard is not None and source is not None and guard.retry(source, request, e):
+                _counted(request, error=e)
+                _timed(request, None, e, start)
+                if _send_again(guard, source, request, attempt, e):
                     time.sleep(guard.RETRY_AFTER)
                     continue
                 raise
-            counted(request, response)
-            timed(request, response, None, start)
+            _counted(request, response)
+            _timed(request, response, None, start)
             return response
 
     async def handle_async_request(self, request):
         import asyncio
 
-        guard, source = guarded(request)
+        guard, source = _guarded(request)
         for attempt in range(2):
             start = time.monotonic()
             try:
                 response = await async_send(self, request)
             except Exception as e:
-                counted(request, error=e)
-                timed(request, None, e, start)
-                if attempt == 0 and guard is not None and source is not None and guard.retry(source, request, e):
+                _counted(request, error=e)
+                _timed(request, None, e, start)
+                if _send_again(guard, source, request, attempt, e):
                     await asyncio.sleep(guard.RETRY_AFTER)
                     continue
                 raise
-            counted(request, response)
-            timed(request, response, None, start)
+            _counted(request, response)
+            _timed(request, response, None, start)
             return response
 
     httpx.HTTPTransport.handle_request = handle_request
     httpx.AsyncHTTPTransport.handle_async_request = handle_async_request
     _HOOKED = True
+
+
+# The stream class that counts a streamed answer's bytes as they are read (set when hooked).
+_COUNTED_STREAM = None
+
+
+def _counted(request, response=None, error=None) -> None:
+    """Hands one request's outcome to the listeners and the status recorder, and counts its bytes."""
+    source = source_for(request.url.host)
+    if source is None:
+        return
+    counters = _listener_counters(source, request, response, error)  # each takes (received, sent) bytes
+    recorder = RECORDER
+    if recorder is not None:
+        _note_outcome(recorder, source, request, response, error)
+        counters.append(lambda received=None, sent=None: recorder.add_bytes(source, received, sent))
+    if counters:
+        _count_bytes(counters, request, response)
+
+
+def _listener_counters(source: str, request, response, error) -> list:
+    """Tells every listener (call_log.py: the same request by category) and returns their byte counters."""
+    counters = []
+    for listener in list(LISTENERS):
+        try:
+            counter = listener(source, request, response, error)
+        except Exception as e:  # bookkeeping must never stop a job
+            print(f"  request listener: {e!r}", file=sys.stderr)
+            continue
+        if callable(counter):
+            counters.append(counter)
+    return counters
+
+
+def _note_outcome(recorder, source: str, request, response, error) -> None:
+    name = f"{request.method} {request.url}"  # kept in memory only, never written
+    if error is not None:
+        recorder.note(source, False, reason_for_error(error), name)
+    elif status_failed(response.status_code):
+        recorder.note(source, False, reason_for_status(response.status_code), name)
+    else:
+        recorder.note(source, True, request=name)
+
+
+def _count_bytes(counters: list, request, response) -> None:
+    """Counts the request's and the answer's head bytes now, the body when it has been read."""
+    import httpx
+
+    def count(received=None, sent=None):
+        for counter in counters:
+            try:
+                counter(received, sent)
+            except Exception as e:  # bookkeeping must never stop a job
+                print(f"  byte counter: {e!r}", file=sys.stderr)
+
+    count(None if response is None else _head_bytes(response), _request_bytes(request))
+    if response is not None:
+        try:
+            count(len(response.content))  # already read (mock answers)
+        except httpx.ResponseNotRead:
+            response.stream = _COUNTED_STREAM(response.stream, count)
+
+
+class Exchange(NamedTuple):
+    """One request to a source and its outcome: the response, or the error; start and end
+    in time.monotonic() seconds, the end when the answer's headers arrived."""
+
+    source: str
+    request: object
+    response: object
+    error: BaseException | None
+    start: float
+    end: float
+
+
+def _timed(request, response, error, start: float) -> None:
+    """Hands one request's outcome and times to the outage rule and the TIMERS."""
+    end = time.monotonic()
+    source = source_for(request.url.host)
+    if source is None:
+        return
+    guard = GUARD
+    if guard is not None:
+        try:
+            guard.after(source, request, response, error)
+        except Exception as e:  # bookkeeping must never stop a job
+            print(f"  outage rule: {e!r}", file=sys.stderr)
+    exchange = Exchange(source, request, response, error, start, end)
+    for timer in list(TIMERS):
+        try:
+            timer(exchange)
+        except Exception as e:
+            print(f"  request timer: {e!r}", file=sys.stderr)
+
+
+def _guarded(request):
+    """The outage rule's say before a request; raises when it must not go out."""
+    guard = GUARD
+    source = source_for(request.url.host)
+    if guard is not None and source is not None:
+        guard.before(source, request)
+    return guard, source
+
+
+def _send_again(guard, source, request, attempt: int, error) -> bool:
+    """Whether the outage rule wants a failed first attempt sent once more."""
+    return attempt == 0 and guard is not None and source is not None and guard.retry(source, request, error)
 
 
 def _head_bytes(response) -> int:
@@ -637,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
         tally.add(i >= args.failed, args.reason or "error")
     tally.add_bytes(args.bytes_in, args.bytes_out)
     try:
-        write(path, args.job, {args.source: tally})
+        write(path, JobRun(args.job, {args.source: tally}))
     except OSError as e:
         print(f"sources status not written: {e!r}", file=sys.stderr)
     return 0  # bookkeeping never fails a job

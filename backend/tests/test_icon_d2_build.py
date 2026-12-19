@@ -5,7 +5,7 @@ code only reads their values and the CLAT/CLON centres, as on the native grid.""
 
 import json
 import zlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -84,9 +84,9 @@ def layers(path, name):
 
 
 def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd):
-    now = datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 3, 13, 5, tzinfo=UTC)
     run = maps.build(tmp_path, [CLUB], now)
-    assert run == datetime(2026, 11, 3, 9, tzinfo=timezone.utc)
+    assert run == datetime(2026, 11, 3, 9, tzinfo=UTC)
     # The 12 UTC run was asked for and passed over; every value of every step came from the 09 UTC run.
     assert any("2026-11-03T12" in path for _, path in dwd)
     gets = [path for method, path in dwd if method == "GET"]
@@ -108,7 +108,7 @@ def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd):
 def test_map_files_unpack_to_the_same_bytes_as_at_level_9(tmp_path, dwd):
     """Level 6 (PACK_LEVEL) only changes how hard zlib tries; the app reads the same values."""
     assert maps.PACK_LEVEL == 6
-    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=UTC))
     files = sorted((tmp_path / "maps").glob("*/*/*"))
     assert files
     for path in files:
@@ -120,7 +120,7 @@ def test_map_files_unpack_to_the_same_bytes_as_at_level_9(tmp_path, dwd):
 
 
 def test_the_values_at_the_club_decode_to_the_models_numbers(tmp_path, dwd):
-    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=UTC))
     tile = maps.tile_for(*CLUB)
     folder = tmp_path / "maps" / "2026110309" / tile.id
     row, col = maps.ROWS // 2, maps.COLS // 2  # the tile's middle, inside the fake grid
@@ -139,7 +139,7 @@ def test_the_values_at_the_club_decode_to_the_models_numbers(tmp_path, dwd):
 
 
 def test_wind_direction_is_kept_only_where_the_app_draws_an_arrow(tmp_path, dwd):
-    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=UTC))
     raw = layers(tmp_path / "maps" / "2026110309" / maps.tile_for(*CLUB).id / "windDirection", "windDirection")
     per_step = len(range(maps.ARROW_STEP // 2, maps.ROWS, maps.ARROW_STEP)) * len(range(maps.ARROW_STEP // 2, maps.COLS, maps.ARROW_STEP))
     assert len(raw) == per_step * len(maps.STEPS)
@@ -148,7 +148,7 @@ def test_wind_direction_is_kept_only_where_the_app_draws_an_arrow(tmp_path, dwd)
 
 
 def test_outside_the_model_stays_missing(tmp_path, dwd):
-    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=UTC))
     # The tile to the west reaches past 8 °E, where the fake grid ends.
     west = maps.tile_for(CLUB[0], CLUB[1] - maps.STEP_LON)
     assert west.west < 8.0
@@ -158,20 +158,20 @@ def test_outside_the_model_stays_missing(tmp_path, dwd):
 
 
 def test_nothing_is_written_when_no_newer_run_is_there(tmp_path, dwd):
-    now = datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc)
-    assert maps.build(tmp_path, [CLUB], now, last_run=datetime(2026, 11, 3, 9, tzinfo=timezone.utc)) is None
+    now = datetime(2026, 11, 3, 13, 5, tzinfo=UTC)
+    assert maps.build(tmp_path, [CLUB], now, last_run=datetime(2026, 11, 3, 9, tzinfo=UTC)) is None
     assert not (tmp_path / "maps").exists()
     assert not [path for method, path in dwd if method == "GET"]
 
 
 def test_a_url_names_the_run_step_and_value():
-    run = datetime(2026, 11, 3, 9, tzinfo=timezone.utc)
+    run = datetime(2026, 11, 3, 9, tzinfo=UTC)
     assert maps._url(run, "t_2m", 7) == "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/T_2M/r/2026-11-03T09:00/s/PT007H00M.grib2"
 
 
 def test_visibility_is_estimated_from_humidity_for_all_hours(tmp_path, dwd, monkeypatch):
     monkeypatch.setitem(VALUES, "RELHUM_2M", 99.0)
-    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=UTC))
     data = layers(tmp_path / "maps" / "2026110309" / maps.tile_for(*CLUB).id / "visibility", "visibility")
     row, col = maps.ROWS // 2, maps.COLS // 2
     assert list(data[:, row, col]) == [21] * len(maps.STEPS), "99 % humidity = 2.06 km (0.1 km steps), every hour"
@@ -195,14 +195,14 @@ def test_a_download_is_tried_three_times():
     with httpx.Client(transport=httpx.MockTransport(flaky)) as client:
         assert maps._fetch(client, "https://example.org/x") == b"ok"
     calls.clear()
-    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as client:
-        with pytest.raises(httpx.HTTPError):
-            maps._fetch(client, "https://example.org/x")
+    with (httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503))) as client,
+          pytest.raises(httpx.HTTPError)):
+        maps._fetch(client, "https://example.org/x")
 
 
 def test_steps_decoded_on_several_processes_write_the_same_files(tmp_path, dwd, monkeypatch):
     # Pi speed-up, Nov 2026: each step is decoded in a worker process; the files must not change.
-    now = datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 3, 13, 5, tzinfo=UTC)
 
     def files(folder):
         return {p.relative_to(folder): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -247,7 +247,7 @@ def test_each_part_of_the_map_step_is_measured(tmp_path, dwd, capsys, monkeypatc
     monkeypatch.setattr(timing, "TIMING", None)
     values = {}
     monkeypatch.setattr(timing, "value", lambda name, number: values.__setitem__(name, number))
-    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=timezone.utc))
+    maps.build(tmp_path, [CLUB], datetime(2026, 11, 3, 13, 5, tzinfo=UTC))
     line = [x for x in capsys.readouterr().out.splitlines() if x.startswith("  maps parts: ")]
     assert len(line) == 1
     assert [p.split(" ")[0] for p in line[0][len("  maps parts: "):].split(", ")] == [
@@ -278,4 +278,25 @@ def test_the_run_before_stays_and_older_runs_and_the_old_layout_go(tmp_path):
     (root / "index").write_text("{}")
     assert maps.drop_old_runs(root) == ["2026121203", "t1"]
     assert sorted(p.name for p in root.iterdir()) == ["2026121206", "2026121209", "index"]
-    assert maps.run_folder(datetime(2026, 12, 12, 9, tzinfo=timezone.utc)) == "2026121209"
+    assert maps.run_folder(datetime(2026, 12, 12, 9, tzinfo=UTC)) == "2026121209"
+
+
+def test_map_files_packed_side_by_side_are_the_same_as_one_after_another(tmp_path, dwd, monkeypatch):
+    """Decision 0123: the files are packed on one thread per core; the bytes do not depend on it."""
+    when = datetime(2026, 11, 3, 13, 5, tzinfo=UTC)
+    monkeypatch.setattr(maps, "pack_threads", lambda: 1)
+    maps.build(tmp_path / "one", [CLUB], when)
+    monkeypatch.setattr(maps, "pack_threads", lambda: 4)
+    maps.build(tmp_path / "four", [CLUB], when)
+    one = sorted(p.relative_to(tmp_path / "one") for p in (tmp_path / "one" / "maps").rglob("*") if p.is_file())
+    four = sorted(p.relative_to(tmp_path / "four") for p in (tmp_path / "four" / "maps").rglob("*") if p.is_file())
+    assert one == four and len(one) > len(maps.VALUES)
+    for rel in one:
+        assert (tmp_path / "one" / rel).read_bytes() == (tmp_path / "four" / rel).read_bytes(), rel
+
+
+def test_pack_threads_is_one_per_usable_core(monkeypatch):
+    monkeypatch.setattr(maps.os, "process_cpu_count", lambda: 4)
+    assert maps.pack_threads() == 4
+    monkeypatch.setattr(maps.os, "process_cpu_count", lambda: None)
+    assert maps.pack_threads() == 1

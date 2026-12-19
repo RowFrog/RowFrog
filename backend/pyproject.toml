@@ -50,12 +50,18 @@ omit = [
 [tool.ruff]
 line-length = 140
 # The jobs run Python 3.14 (.python-version). The target stays at 3.12 on purpose:
-# the Pi runs backend/rowfrog/source_status.py and its issue job on Debian's
-# Python 3.13, so no syntax newer than that may slip in.
+# the Pi runs backend/rowfrog/source_status.py on Debian's Python 3.13, so no syntax newer than that may slip in.
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["F", "E9"]
+# B (likely bugs) since plan row 21. Each zip says whether its lengths must match
+# (strict=True) or one side may be shorter on purpose (strict=False).
+# UP (newer Python spellings, e.g. datetime.UTC) and I (sorted imports) since plan row 21 part 3.
+select = ["F", "E9", "B", "UP", "I"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclass: one shared default is safe.
+extend-immutable-calls = ["rowfrog.score.Thresholds"]
 
 # One lock for every system (uv.lock): GitHub's Linux x86_64 runners, the Pi
 # (Linux aarch64) and the Mac (macOS arm64). `uv lock` fails if a locked

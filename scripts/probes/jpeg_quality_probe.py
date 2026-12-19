@@ -5,7 +5,7 @@ Fetches each lake's clearest picture (and the middle 10 m tile for big lakes)
 as PNG, saves it as JPEG at 100 down to 70, and prints size and loss: PSNR
 and SSIM against the PNG (higher is closer; SSIM 1 = identical).
 
-Usage: CDSE_CLIENT_ID=... CDSE_CLIENT_SECRET=... python3 scripts/jpeg_quality_probe.py [save-dir]
+Usage: CDSE_CLIENT_ID=... CDSE_CLIENT_SECRET=... python3 scripts/probes/jpeg_quality_probe.py [save-dir]
 
 With a directory, the lossless originals are saved there as PNG too.
 """
@@ -15,8 +15,8 @@ from __future__ import annotations
 import io
 import math
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from PIL import Image
@@ -55,7 +55,7 @@ def main() -> int:
     save = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     if save:
         save.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     totals = {q: [0, 0.0, 0.0, 0] for q in QUALITIES}  # bytes, squared error, ssim sum, pixels
     png_total = 0
     count = 0

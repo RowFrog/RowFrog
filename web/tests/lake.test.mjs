@@ -305,13 +305,6 @@ test("cells exactly on a limit blend to it, without green dots", () => {
   assert.deepEqual(green, []);
 });
 
-// Lakes kept from before the millimetres keep their whole centimetres until the next all-clubs run rewrites them.
-test("a view in whole centimetres still reads as millimetres", () => {
-  const view = sampleView();
-  const raw = { ...view, hours: view.hours.map(({ wavesMm, ...h }) => ({ ...h, lights: "000", wavesCm: wavesMm.map((mm) => mm / 10) })) };
-  assert.deepEqual(decodeView(raw).hours[0].wavesMm, [50, 100, 200]);
-});
-
 // Starnberger See, 11 Dec 2026 13:00 (owner's shots): gusts of exactly 7.0 m/s at a forecast point, the cold-water
 // gust limit (8 − 1 m/s), made the cell on that point amber on the backend. The file gives the point to 5 decimals,
 // 0.7 m off the cell's middle; blended there the gusts came to 6.9999, so the cell looked greener than the backend

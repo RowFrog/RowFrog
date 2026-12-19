@@ -8,7 +8,7 @@ import gzip
 import io
 import json
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -18,7 +18,7 @@ from rowfrog import model_check as mc
 from rowfrog import outlines
 from rowfrog.sources import pegelonline
 
-UTC = timezone.utc
+UTC = UTC
 # conftest.py swaps PEGELONLINE's fetch for a quiet one in every test; these tests
 # call the real one, kept here before that swap.
 _fetch_recent = pegelonline.fetch_recent

@@ -40,7 +40,7 @@ HISTORY: dict[str, dict[str, list[float]]] = {"items": {}, "start": {}}
 # What this run is, for the kind: "all clubs" or "used clubs", and "ladder on" or "ladder off".
 RUN_KIND = ""
 # This run's choices, by pool (the one with the most items when a pool runs more than once).
-CHOSEN: dict[str, "Choice"] = {}
+CHOSEN: dict[str, Choice] = {}
 
 
 @dataclass

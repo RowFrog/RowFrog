@@ -9,15 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from . import ice, lake_level, lake_view, locations, outlines, river, water_estimate, water_stations, weather_models
 from .errors import Unavailable
-from .forecast import LOCAL, RowingHour, rowing_forecast
+from .forecast import LOCAL, Around, RowingHour, rowing_forecast
 from .score import Light
 from .sources import gkd
 from .sun import sun_days
-
 
 # Hours of forecast the app gets, from the current hour.
 FORECAST_HOURS = 48
@@ -104,7 +103,7 @@ def _section_width_m(lake: locations.Lake, rings) -> float | None:
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    return t.astimezone(UTC).replace(microsecond=0).isoformat()
 
 
 def _reasons_json(reasons: list[tuple[str, Light]], warning_topic: str | None) -> list[dict]:
@@ -311,7 +310,7 @@ class ClubForecasts:
         rings = outlines.load(club.lake_id)
         river_now = None
         if gauge and readings:
-            river_now = river.now_at(gauge, *readings, _section_width_m(lake, rings), lake.name, now)
+            river_now = river.now_at(gauge, readings, _section_width_m(lake, rings), lake.name, now)
         river_reason = river_now.light if river_now else None
         river_until = now + timedelta(hours=river.GAUGE_HOURS)
         level_now = lake_level.now_at(level_lake, levels, now) if level_lake and levels else None
@@ -325,12 +324,11 @@ class ClubForecasts:
         if water_c is not None and air_days:
             water_forecast = water_estimate.forecast(water_c, air_days, now.astimezone(LOCAL).date())
             water_by_day = dict(water_forecast)
-        hours = rowing_forecast(club, weather, rings, water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day,
-                                river=river_reason, river_until=river_until)
+        around = Around(water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day, river=river_reason, river_until=river_until)
+        hours = rowing_forecast(club, weather, rings, around)
         hours = finish_night(hours, club.launch_point.lat, club.launch_point.lon)
         outlook_hours = (
-            rowing_forecast(club, outlook, rings, water_c, warnings, ice_by_day=ice_by_day, water_by_day=water_by_day,
-                            river=river_reason, river_until=river_until)
+            rowing_forecast(club, outlook, rings, around)
             if outlook
             else None
         )
@@ -345,7 +343,7 @@ class ClubForecasts:
             if water is None
             else {
                 "celsius": water.celsius,
-                "measuredAt": water.time.astimezone(timezone.utc).isoformat(),
+                "measuredAt": water.time.astimezone(UTC).isoformat(),
                 # The station page's history, one value per hour, for the water temperature chart.
                 "history": [{"time": _utc(r.time), "celsius": r.celsius} for r in water_history],
                 "station": _water_station_json(station, lake, club),

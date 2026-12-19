@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from rowfrog import locations
 from rowfrog.forecast import rowing_forecast
@@ -33,7 +33,7 @@ def test_polar_night_has_no_sunrise():
 
 def _hour(h: int, m: int = 0) -> ForecastHour:
     return ForecastHour(
-        time=datetime(2026, 10, 18, h, m, tzinfo=timezone.utc),
+        time=datetime(2026, 10, 18, h, m, tzinfo=UTC),
         temperature_c=10,
         wind_speed_ms=1,
         wind_gust_ms=2,
@@ -72,7 +72,7 @@ def test_rowing_only_advised_while_the_sun_is_up():
 def _days(sunrise: tuple[int, int], sunset: tuple[int, int]) -> list:
     from rowfrog.sun import SunDay
 
-    on = lambda hm: datetime(2026, 10, 18, *hm, tzinfo=timezone.utc)  # noqa: E731
+    on = lambda hm: datetime(2026, 10, 18, *hm, tzinfo=UTC)  # noqa: E731
     return [SunDay(day=on(sunrise).date(), sunrise=on(sunrise), sunset=on(sunset))]
 
 
@@ -100,7 +100,7 @@ def test_daylight_light_at_a_moment():
     from rowfrog.forecast import daylight_light_at
 
     days = _days((6, 0), (17, 1))
-    at = lambda h, m: daylight_light_at(datetime(2026, 10, 18, h, m, tzinfo=timezone.utc), days)  # noqa: E731
+    at = lambda h, m: daylight_light_at(datetime(2026, 10, 18, h, m, tzinfo=UTC), days)  # noqa: E731
     assert at(5, 59) == Light.RED and at(6, 0) == Light.GREEN
     assert at(16, 0) == Light.GREEN and at(16, 1) == Light.AMBER
     assert at(17, 0) == Light.AMBER and at(17, 1) == Light.RED

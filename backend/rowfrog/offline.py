@@ -51,7 +51,7 @@ class FrozenDatetime(_dt.datetime):
 
     @classmethod
     def utcnow(cls):  # noqa: D102 - same as datetime.utcnow
-        return cls.frozen.astimezone(_dt.timezone.utc).replace(tzinfo=None)
+        return cls.frozen.astimezone(_dt.UTC).replace(tzinfo=None)
 
 
 def load_handler(spec: str):

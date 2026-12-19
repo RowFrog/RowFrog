@@ -1,12 +1,12 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from rowfrog import app_check as ac
 from rowfrog import model_check as mc
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def _club_body():
@@ -83,7 +83,7 @@ def test_gkd_table_is_german_time_and_the_log_only_grows(tmp_path):
 
 
 def test_buoy_wind_is_lifted_to_10_m_and_only_full_hours_count(tmp_path):
-    assert ac.BUOY_TO_10M == pytest.approx(1.19, abs=0.01)
+    assert abs(ac.BUOY_TO_10M - 1.19) <= 0.01
     ac.merge_log(ac.log_path(tmp_path, "wind", "boje"), ac.parse_table(GKD_PAGE))
     ac.merge_log(ac.log_path(tmp_path, "water", "boje"), ac.parse_table(GKD_PAGE))
     p = mc.Point("buoy", "Buoy", 48.0, 11.125, 1, gkd={"wind": "boje", "water": "boje"})
@@ -117,7 +117,7 @@ def test_report_scores_the_app_and_keeps_lake_points_out_of_all_points():
     assert ("all", "app", "day 1") not in scores  # the app's rows stay out of the model ranking
     assert scores[("all", "icon_d2", "day 1")].wind_err == [2.0]  # the buoy is not in "all"
 
-    text = mc.report(points, rows, obs, {}, t, land)
+    text = mc.report(mc.CheckData(points, rows, obs, {}), t, land)
     assert "## App vs measured" in text and "| MRC | day 1 | 1 | 1.0 | 2.0 | +1.0 |" in text
     assert "## On the lake vs on land" in text and "| Buoy | 1 | 6.0 | 3.0 | 2.00 | 1 | 2.00 |" in text
     assert "**app** (what Row Frog showed)" in text

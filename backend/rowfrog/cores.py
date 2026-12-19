@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 
+
 def usable() -> int:
     """Cores this process may use (respects CPU affinity), at least 1."""
     return os.process_cpu_count() or 1
