@@ -64,29 +64,24 @@ def test_empty_visibility_and_rain_fit_but_are_counted():
     assert checker.result() == "ok"
 
 
-def test_empty_outlook_sky_feels_like_and_instruction_fit_but_are_counted():
-    """Week 2 (19 Dec 2026): Open-Meteo leaves the outlook's weather code and feels-like empty for
-    some hours and a warning can come without an instruction; the app reads all three as optional."""
+def test_a_warning_without_instruction_fits_but_is_counted():
+    """Week 2 (19 Dec 2026): a DWD warning can come without an instruction; the app reads it as optional."""
     import copy
     body = copy.deepcopy(SAMPLE)
-    body["outlook"][0]["weatherCode"] = None
-    body["outlook"][1]["apparentTemperatureC"] = None
     body["warnings"]["items"][0]["instruction"] = None
     checker = file_schema.Checker(file_schema.load())
     assert checker.check("clubs/mrc-1880/forecast", body) == []
-    outlook = len(body["outlook"])
-    assert checker.nulls["$.outlook[].weatherCode"] == [1, outlook]
-    assert checker.nulls["$.outlook[].apparentTemperatureC"] == [1, outlook]
     assert checker.nulls["$.warnings.items[].instruction"] == [1, len(body["warnings"]["items"])]
     assert checker.result() == "ok"
 
 
-def test_hourly_sky_must_still_be_a_number():
-    """Only the outlook may leave it empty: the hours never did, so null there stays a problem."""
+def test_an_empty_outlook_feels_like_is_still_a_problem():
+    """Those came from empty hours at the outlook's end, now cut off (open_meteo.without_empty_end)."""
     import copy
     body = copy.deepcopy(SAMPLE)
-    body["hours"][0]["weatherCode"] = None
-    assert file_schema.Checker(file_schema.load()).check("clubs/mrc-1880/forecast", body) != []
+    body["outlook"][-1]["apparentTemperatureC"] = None
+    body["outlook"][-1]["weatherCode"] = None
+    assert len(file_schema.Checker(file_schema.load()).check("clubs/mrc-1880/forecast", body)) == 2
 
 
 def test_a_text_where_a_number_belongs_is_still_a_problem():

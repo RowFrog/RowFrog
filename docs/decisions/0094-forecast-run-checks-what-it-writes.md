@@ -22,7 +22,12 @@ After one to two weeks of runs, the owner sees the results (runs with "ok" vs "D
 
 ## Second week (12-19 Dec 2026, owner 19 Dec)
 
-97 of 314 runs said ok, 217 DIFF, again all from null in fields the app (Models.swift `Int?`, `Double?`, `String?`) and the website read as optional: `outlook[].weatherCode` (128 runs) and `outlook[].apparentTemperatureC` (87 runs), which Open-Meteo leaves empty for some outlook hours, and once `warnings.items[].instruction`. The schema now allows null for these three, counted in `schema_nulls` like the others (frozen.json `widened`, widening only). The hours' weather code and feels-like stay non-null: they were never empty. The counted null shares stayed steady (outlook rain about 1.7 %, visibility 0.3 %, hours 0 %). The all-club runs (~994 files) hit the 30 s limit 39 times and skipped up to 318 files; checking all takes about 42 s, so the limit is 60 s. Other runs take a median of 0.7 s. One more report-only week, then keep-last-good is decided.
+97 of 314 runs said ok, 217 DIFF. The check names only a file's first problem; reading the positions and one file on the Pi showed two of the causes are bugs of ours, not data to allow:
+
+- `outlook[191].weatherCode` null (123 runs): the outlook's last hour never has rain, since `rain_to_hour_start` takes it from the next hour (decision 0043), and a rain symbol there turns to null with it.
+- `outlook[176..189].apparentTemperatureC` null (87 runs, "+47 more" problems in the file): only in outlooks loaded at 04 and 16 UTC, while Open-Meteo is still loading DWD's newest global run and the run before ends a few hours short of the 168. Those hours came back empty; files from other hours had no null there.
+
+Both are fixed at the source: the outlook now ends at its last hour with temperature and rain (`open_meteo.without_empty_end`), so the schema stays as it was for these fields. Only `warnings.items[].instruction` may now be null (a DWD warning can come without one; the app reads it as `String?`), counted in `schema_nulls` (frozen.json `widened`). The all-club runs (~994 files) still hit the 30 s limit after the faster checker (#1007) and skipped 181 to 267 files each, so the limit is 60 s: about 7 to 12 s more on four runs a day, and keep-last-good needs every file checked. One more report-only week, then keep-last-good is decided.
 
 ## Why
 

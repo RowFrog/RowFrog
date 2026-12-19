@@ -401,11 +401,7 @@
         "type": "object",
         "properties": {
           "apparentTemperatureC": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "x-count-null": true
+            "type": "number"
           },
           "capeJkg": {
             "type": "number"
@@ -485,11 +481,7 @@
             "type": "number"
           },
           "weatherCode": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-count-null": true
+            "type": "integer"
           },
           "windFromDeg": {
             "type": "number"
