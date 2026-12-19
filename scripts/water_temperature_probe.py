@@ -281,12 +281,14 @@ def swaths(client: httpx.Client, token: str | None, rings: dict, gkd_days: dict)
         # Prefer the processed (NT) over the near-real-time (NR) files, newest first, and daytime and night.
         for p in products[:4]:
             try:
-                read_swath(client, token, p, kind, rings, gkd_days)
+                read_swath((client, token), p, kind, rings, gkd_days)
             except Exception as e:  # noqa: BLE001
                 say(f"  {p['Name']}: {e}")
 
 
-def read_swath(client, token, product, kind, rings, gkd_days) -> None:
+def read_swath(cdse, product, kind, rings, gkd_days) -> None:
+    """Reads one satellite swath; `cdse` is the (client, token) of the Copernicus session."""
+    client, token = cdse
     import netCDF4
     import numpy as np
 
