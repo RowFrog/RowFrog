@@ -33,7 +33,8 @@ META_URL = "https://api.open-meteo.com/data/{model}/static/meta.json"
 # How long one ask of meta.json waits for an answer.
 META_TIMEOUT_S = 20
 # Dew point and feels-like temperature are worked out from these (derive()),
-# and daylight comes from the sun times, which keeps a club at 14 variables.
+# and daylight comes from the sun times. Sunshine (shortwave_radiation) is only
+# for feels-like (decision 0129).
 HOURLY = [
     "temperature_2m",
     "wind_speed_10m",
@@ -49,6 +50,7 @@ HOURLY = [
     "relative_humidity_2m",
     "pressure_msl",
     "cape",
+    "shortwave_radiation",
 ]
 # What the lake view needs at its forecast points: wind for the waves, fog and thunderstorms.
 LAKE_HOURLY = [
@@ -63,8 +65,43 @@ LAKE_HOURLY = [
 ]
 
 
-# Open-Meteo allows 600 calls a minute; staying at half leaves room for other users of GitHub's runners.
-MAX_CALLS_PER_MINUTE = 300
+# Open-Meteo allows 600 calls a minute and 5,000 an hour (decision 0128, 20 Dec 2026: 450 = 75 %).
+# Until then 300, half of 600, to leave room for other users of GitHub's runners; the GitHub backup
+# workflow now uses 450 too. If it ever runs into 429 answers there, 300 is the value to go back to.
+MAX_CALLS_PER_MINUTE = 450
+# Any 60 minutes (decision 0128): above HOUR_SOFT only requests for places in use still go out
+# (call_log part "used", or "all" where the run does not tell them apart); above HOUR_HARD none.
+HOUR_SOFT = 4_000
+HOUR_HARD = 4_500
+
+
+class HourLimit(httpx.HTTPError):
+    """A request not sent because the last 60 minutes are at the hourly limit (decision 0128)."""
+
+
+# Calls of other runs in the 60 minutes before this process started (the publish run reads them
+# from the Pi's call log), and the requests held back by the hourly limit: {"soft": n, "hard": n}.
+hour_before = 0.0
+held_back = {"soft": 0, "hard": 0}
+
+
+def _check_hour(weight: float) -> None:
+    """Raises HourLimit when the request would take the last 60 minutes past the hourly limit."""
+    total = hour_before + calls_counted + weight
+    if total > HOUR_HARD:
+        held_back["hard"] += 1
+        raise HourLimit(f"Open-Meteo: {total:,.0f} calls in 60 minutes would pass the hard limit {HOUR_HARD:,}")
+    if total > HOUR_SOFT and call_log.current_part() == "other":
+        held_back["soft"] += 1
+        raise HourLimit(f"Open-Meteo: {total:,.0f} calls in 60 minutes; above {HOUR_SOFT:,} only places in use load")
+
+
+def hour_line() -> str | None:
+    """The run log line when the hourly limit held requests back, else None."""
+    if not any(held_back.values()):
+        return None
+    return (f"Open-Meteo hour limit: {held_back['soft']} requests for places not in use held back above {HOUR_SOFT:,}, "
+            f"{held_back['hard']} held back above {HOUR_HARD:,}; {hour_before:,.0f} calls in the 60 minutes before this run")
 
 
 def call_weight(variables: int, points: int = 1, days: float = 2) -> float:
@@ -92,13 +129,15 @@ _recent: deque[tuple[float, float]] = deque()
 
 
 async def _pace(weight: float) -> None:
-    """Waits until the request fits into the last minute's allowance."""
+    """Waits until the request fits into the last minute's allowance; raises HourLimit when the hour
+    is used up (checked right before the request counts, so requests waiting together never pass it)."""
     while True:
         now = time.monotonic()
         while _recent and now - _recent[0][0] > 60:
             _recent.popleft()
         used = sum(w for _, w in _recent)
         if not _recent or used + weight <= MAX_CALLS_PER_MINUTE:
+            _check_hour(weight)
             _recent.append((now, weight))
             return
         await timing.asleep("open-meteo pacing", 60 - (now - _recent[0][0]) + 0.5)
@@ -129,6 +168,9 @@ class ForecastHour:
     cloud_cover_high_pct: float | None = None
     # WHO UV index; only filled in the outlook (see fetch_outlook).
     uv_index: float | None = None
+    # Sunshine reaching the ground (direct and diffuse), W/m², the mean of the hour before the time
+    # stamp as Open-Meteo sends it; only used for feels-like (apparent_temperature).
+    shortwave_wm2: float | None = None
 
 
 def request_params(
@@ -159,11 +201,16 @@ def dew_point(temperature_c: float, humidity_pct: float) -> float:
     return round(243.12 * gamma / (17.62 - gamma), 1)
 
 
-def apparent_temperature(temperature_c: float, humidity_pct: float, wind_ms: float) -> float:
-    """Steadman's apparent temperature without sunshine (as used by the Australian
-    Bureau of Meteorology), the formula Open-Meteo's own value is based on."""
+def apparent_temperature(temperature_c: float, humidity_pct: float, wind_ms: float, shortwave_wm2: float | None = None) -> float:
+    """Feels-like temperature exactly as Open-Meteo works it out (Meteorology.apparentTemperature in
+    its source, read 20 Dec 2026): Steadman's formula with the wind brought down to 2 m (x 0.75) and
+    the sunshine above 550 W/m² warming the body; without sunshine that term is 0. Until 20 Dec 2026
+    this app used the Australian Bureau of Meteorology's shaded form (10 m wind, no sun), up to
+    about 1.6 °C colder in wind than Open-Meteo (decision 0129)."""
+    wind_2m = wind_ms * 0.75
     vapour_hpa = humidity_pct / 100 * 6.105 * math.exp(17.27 * temperature_c / (237.7 + temperature_c))
-    return round(temperature_c + 0.33 * vapour_hpa - 0.70 * wind_ms - 4.0, 1)
+    absorbed = max(0.0, 0.1 * ((550.0 if shortwave_wm2 is None else shortwave_wm2) - 550.0))
+    return round(temperature_c + 0.348 * vapour_hpa - 0.70 * wind_2m + 0.70 * absorbed / (wind_2m + 10) - 4.25, 1)
 
 
 def derive(h: ForecastHour) -> ForecastHour:
@@ -176,7 +223,7 @@ def derive(h: ForecastHour) -> ForecastHour:
         dew_point_c=h.dew_point_c if h.dew_point_c is not None else dew_point(t, rh),
         apparent_temperature_c=h.apparent_temperature_c
         if h.apparent_temperature_c is not None
-        else apparent_temperature(t, rh, h.wind_speed_ms or 0.0),
+        else apparent_temperature(t, rh, h.wind_speed_ms or 0.0, h.shortwave_wm2),
     )
 
 
@@ -213,7 +260,8 @@ def parse(payload: dict) -> list[ForecastHour]:
         col("pressure_msl"),
         col("cloud_cover_mid"),
         col("cloud_cover_high"),
-        col("uv_index"), strict=False,
+        col("uv_index"),
+        col("shortwave_radiation"), strict=False,
     )
     hours = [
         ForecastHour(
@@ -236,8 +284,9 @@ def parse(payload: dict) -> list[ForecastHour]:
             cloud_cover_mid_pct=ccm,
             cloud_cover_high_pct=cch,
             uv_index=uv,
+            shortwave_wm2=sw,
         )
-        for t, temp, ws, wg, wd, cc, ccl, vis, pr, cape, day, code, feels, rh, dew, hpa, ccm, cch, uv in rows
+        for t, temp, ws, wg, wd, cc, ccl, vis, pr, cape, day, code, feels, rh, dew, hpa, ccm, cch, uv, sw in rows
     ]
     return [derive(h) for h in rain_to_hour_start(hours)]
 

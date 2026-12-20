@@ -78,6 +78,7 @@ from rowfrog import (
     helper_plan,
     ice,
     lake_view,
+    limits,
     locations,
     outage,
     outlines,
@@ -668,6 +669,8 @@ def batch_retry_wait(error: Exception, attempt: int) -> float | None:
     while Open-Meteo counts as down (outage rule, or its own count in open_meteo), and none after the last."""
     if attempt >= len(RETRY_WAITS) or outage.is_down(error) or open_meteo.resting():
         return None
+    if isinstance(error, open_meteo.HourLimit):  # the hour does not free up within these waits
+        return None
     too_many = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429
     return (RETRY_WAITS if too_many else BUSY_RETRY_WAITS)[attempt]
 
@@ -1112,7 +1115,8 @@ def _fog_inputs(step) -> list[str]:
 
 
 def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | None:
-    """Downloads what is new (run store, time budget) and builds every club point's 168 hours.
+    """Tops up the files the download job still misses (run store, time budget; all that is new with
+    RW_DWD_PUBLISH_DOWNLOADS=full) and builds every club point's 168 hours.
     None when the ladder is off, not installed or failed; never raises."""
     try:
         from rowfrog.sources import dwd_ladder, dwd_store, fog_inputs
@@ -1128,8 +1132,14 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
         _dwd_lakes_register(dwd_store)
         _fog_inputs(lambda: fog_inputs.register(dwd_store))
         with httpx.Client(follow_redirects=True) as client:
-            lines = dwd_ladder.refresh(dwd_store, client, now)
-            lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
+            if dwd_ladder.publish_downloads() == "full":
+                lines = dwd_ladder.refresh(dwd_store, client, now)
+                lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
+            else:  # the download job starts new runs (decision 0126, step 4); here only what it still misses
+                topped = time.monotonic()
+                lines = dwd_ladder.top_up(dwd_store, client)
+                left = max(0.0, dwd_ladder.TOP_UP_BUDGET_S - (time.monotonic() - topped))
+                lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client, left))
         ladder, _ = dwd_ladder.build(dwd_store, points)
         lines += _fog_inputs(lambda: fog_inputs.log(dwd_store, now))
         start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
@@ -2941,6 +2951,7 @@ def main() -> int:
     source_status.start("publish", args.state.parent if args.state else None, expect=every)
     # The same requests by category, sent to the usage counter at the end (decision 0069).
     call_log.start("publish", args.state.parent if args.state else None)
+    open_meteo.hour_before = open_meteo_last_hour(now)
     place_log.start()
     # The outage rule (outage.py): a source or the network that is down is not waited for.
     # Sources that failed in the last run (sources_status.json) start on trial.
@@ -3193,6 +3204,12 @@ def publish_place_pictures(plan: RunPlan) -> None:
     remove_gone_places(out, every)
 
 
+def open_meteo_last_hour(now: datetime) -> float:
+    """Open-Meteo calls of the runs in the Pi's call log that ended in the last 60 minutes (decision 0128)."""
+    entries = call_log.recent_entries(call_log.folder(), now.astimezone(UTC).date(), days=2)
+    return limits.calls_since(entries, "open-meteo", now - timedelta(hours=1))
+
+
 def report_run_calls() -> None:
     """Prints the run's Open-Meteo and Copernicus calls and reports them to the usage counter.
     The Schneeregen values are reported as their own job, so their cost can be read apart (decision 0042)."""
@@ -3202,6 +3219,8 @@ def report_run_calls() -> None:
     # Processing units: only Sentinel Hub (sentinel2) spends them; lake_ice_satellite downloads files.
     copernicus_units = round(sentinel2.units_spent, 2)
     print(sleet_line())
+    if line := open_meteo.hour_line():
+        print(line)
     print(f"Open-Meteo calls: {calls} + {sleet_calls} for Schneeregen, Copernicus requests: {copernicus}, units: {copernicus_units}")
     if usage:
         usage.report_calls("open-meteo", calls, "publish")

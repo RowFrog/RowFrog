@@ -358,8 +358,8 @@ def test_club_cloud_measured_once_per_pass(monkeypatch):
 
 
 def test_club_requests_stay_small():
-    # 14 variables count as 1.4 calls per club, a lake point as one.
-    assert open_meteo.params_weight(open_meteo.request_params((48, 11), 60)) == 1.4
+    # 15 variables (14 plus sunshine for feels-like, decision 0129) count as 1.5 calls per club, a lake point as one.
+    assert open_meteo.params_weight(open_meteo.request_params((48, 11), 60)) == 1.5
     assert open_meteo.call_weight(len(open_meteo.LAKE_HOURLY), 15) == 15
 
 
@@ -367,7 +367,27 @@ def test_dew_point_and_feels_like_are_worked_out():
     payload = {"hourly": {"time": ["2026-10-18T06:00"], "temperature_2m": [10.0], "relative_humidity_2m": [70], "wind_speed_10m": [3.0]}}
     hour = open_meteo.parse(payload)[0]
     assert hour.dew_point_c == 4.8
-    assert hour.apparent_temperature_c == 6.7
+    # Open-Meteo's formula (decision 0129): 10 + 0.348 x 8.59 hPa - 0.70 x 2.25 m/s - 4.25; no sunshine given.
+    assert hour.apparent_temperature_c == 7.2
+
+
+def test_feels_like_matches_open_meteo_with_and_without_sun():
+    """Open-Meteo's Meteorology.apparentTemperature (read 20 Dec 2026): sunshine counts only above 550 W/m²."""
+    assert open_meteo.apparent_temperature(10.0, 70, 3.0) == 7.2
+    assert open_meteo.apparent_temperature(10.0, 70, 3.0, 400.0) == 7.2
+    # 800 W/m²: 0.1 x 250 = 25 absorbed, + 0.70 x 25 / 12.25 = +1.4 °C
+    assert open_meteo.apparent_temperature(10.0, 70, 3.0, 800.0) == 8.6
+    # Stronger wind cools more, at 2 m height: 10 m/s at 10 m -> 7.5 m/s
+    assert open_meteo.apparent_temperature(10.0, 70, 10.0) == 3.5
+
+
+def test_the_maps_feels_like_is_the_forecasts_without_sun():
+    np = pytest.importorskip("numpy")
+    from rowfrog.sources import icon_d2_maps
+
+    got = icon_d2_maps.feels_like(np.array([10.0, -3.0]), np.array([70.0, 95.0]), np.array([3.0, 8.0]))
+    want = [open_meteo.apparent_temperature(10.0, 70, 3.0), open_meteo.apparent_temperature(-3.0, 95, 8.0)]
+    assert np.round(got, 1).tolist() == want
 
 
 def test_old_forecast_hours_are_left_out():
@@ -1848,6 +1868,21 @@ def test_a_busy_batch_is_tried_again_after_seconds_and_a_rate_limited_one_past_t
     assert publish.batch_retry_wait(_status_error(429), 0) == 65
     assert publish.batch_retry_wait(_status_error(429), 1) == 120
     assert publish.batch_retry_wait(_status_error(503), 2) is None  # three attempts in all
+
+
+def test_a_batch_held_back_by_the_hourly_limit_is_not_tried_again():
+    assert publish.batch_retry_wait(open_meteo.HourLimit("hour used up"), 0) is None
+
+
+def test_the_run_starts_with_the_open_meteo_calls_of_the_last_hour(tmp_path, monkeypatch):
+    import json
+
+    day = tmp_path / "2026-12-20.jsonl"
+    runs = [("20:00:05", "20:11:00", 1300), ("20:30:05", "20:41:00", 2500)]
+    day.write_text("".join(json.dumps({"time": f"2026-12-20T{end}Z", "day": "2026-12-20", "info": {"start": f"2026-12-20T{start}Z"},
+                                       "lines": [{"service": "open-meteo", "calls": calls}]}) + "\n" for start, end, calls in runs))
+    monkeypatch.setattr(publish.call_log, "folder", lambda: tmp_path)
+    assert publish.open_meteo_last_hour(datetime(2026, 12, 20, 21, 30, tzinfo=UTC)) == 2500
 
 
 def test_a_batch_is_not_tried_again_while_open_meteo_counts_as_down(monkeypatch):

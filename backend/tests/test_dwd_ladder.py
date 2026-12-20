@@ -9,6 +9,7 @@ import pytest
 np = pytest.importorskip("numpy")
 
 from rowfrog.sources import dwd_ladder as dl  # noqa: E402
+from rowfrog.sources import dwd_store  # noqa: E402
 from rowfrog.sources.open_meteo import ForecastHour  # noqa: E402
 
 NOW = datetime(2026, 12, 5, 10, 20, tzinfo=UTC)
@@ -34,6 +35,10 @@ def flat(model: dl.Model, n: int, **over):
                 "RELHUM_2M": 90.0,
                 "PMSL": 101300.0,
                 "CAPE_ML": 0.0,
+                "TD_2M": 281.65,
+                # Averages since the run began: 100 W/m² direct and 50 diffuse in every hour.
+                "ASWDIR_S": 100.0,
+                "ASWDIFD_S": 50.0,
                 "VIS": 800.0,
                 "RAIN_GSP": 0.5 * s,
                 "SNOW_GSP": 0.0,
@@ -98,6 +103,48 @@ def test_rows_in_open_meteos_meaning():
     start = part.rows[run]
     assert start["temperature_2m"][0] == pytest.approx(10.0), "the run's own hour has a row"
     assert "precipitation" not in start, "no rain of the hour before the run"
+
+
+def test_dew_point_and_sunshine_come_from_dwd():
+    """Decision 0129: TD_2M is the model's own dew point; ASWDIR_S + ASWDIFD_S are averages since the run
+    began, so the hour between steps k-1 and k gets k x A(k) - (k-1) x A(k-1)."""
+    model = dl.BY_NAME["icon-d2-ruc"]
+    run = RUNS["icon-d2-ruc"]
+    # Averages since the run began for an hourly sunshine of 0, 300, 600, 0 W/m² (direct, diffuse split 2:1).
+    hourly = {1: 0.0, 2: 300.0, 3: 600.0, 4: 0.0}
+    def average(share):
+        def at(s):
+            done = sum(hourly.get(h, 0.0) for h in range(1, s + 1))
+            return share * done / s if s else 0.0
+        return at
+    part = dl.model_hours(model, run, flat(model, 1, ASWDIR_S=average(2 / 3), ASWDIFD_S=average(1 / 3)))
+    for h, want in hourly.items():
+        assert part.rows[run + timedelta(hours=h)]["shortwave_radiation"][0] == pytest.approx(want)
+    assert part.rows[run + timedelta(hours=2)]["dew_point_2m"][0] == pytest.approx(8.5)
+    assert part.rows[run]["dew_point_2m"][0] == pytest.approx(8.5), "the run's own hour too"
+    assert "shortwave_radiation" not in part.rows[run], "no sunshine of the hour before the run"
+
+
+def test_three_hourly_sunshine_is_the_stretchs_mean():
+    model = dl.BY_NAME["icon-eu"]
+    run = RUNS["icon-eu"]
+    # 240 W/m² on average since the run began at step 78, 260 at step 81: the 3 hours had (260 x 81 - 240 x 78) / 3.
+    over = {"ASWDIR_S": lambda s: 240.0 if s <= 78 else 260.0, "ASWDIFD_S": 0.0}
+    part = dl.model_hours(model, run, flat(model, 1, **over))
+    want = (260.0 * 81 - 240.0 * 78) / 3
+    for h in (79, 80, 81):
+        assert part.rows[run + timedelta(hours=h)]["shortwave_radiation"][0] == pytest.approx(want)
+
+
+def test_the_ladder_forecast_uses_dwd_dew_point_and_sun_for_feels_like():
+    from rowfrog.sources import open_meteo
+
+    ladder = dl.Ladder([dl.model_hours(dl.BY_NAME["icon-d2-ruc"], RUNS["icon-d2-ruc"], flat(dl.BY_NAME["icon-d2-ruc"], 1))])
+    hours, _ = dl.forecasts(ladder, 1, RUNS["icon-d2-ruc"] + timedelta(hours=1), 3)[0]
+    h = hours[0]
+    assert h.dew_point_c == 8.5, "DWD's TD_2M, not worked out from humidity"
+    assert h.shortwave_wm2 == 150.0
+    assert h.apparent_temperature_c == open_meteo.apparent_temperature(10.0, 90.0, 3.0, 150.0)
 
 
 def test_the_current_hour_once_the_new_ruc_run_is_there():
@@ -227,6 +274,71 @@ def test_the_time_budget_stops_further_models():
     assert store.filled == [] and all("time budget" in line for line in lines)
 
 
+class StartedRuns:
+    """A store where the download job has started some runs: complete[model] is served, begun[model] lists
+    the runs with a folder (newest first); fill completes a run unless its model is in `failing`."""
+
+    def __init__(self, complete, begun, failing=()):
+        self.complete, self.begun, self.failing = dict(complete), {m: list(r) for m, r in begun.items()}, set(failing)
+        self.filled = []
+
+    def newest_complete(self, model, vars, steps):
+        return self.complete.get(model)
+
+    def runs(self, model):
+        return self.begun.get(model, [])
+
+    def fill(self, files, client, budget_s=None):
+        self.filled.append((files.model, files.run, budget_s))
+        if files.model not in self.failing:
+            self.complete[files.model] = files.run
+        return dwd_store.Stats(requests=3)
+
+
+def test_top_up_fetches_only_what_a_started_run_misses_and_never_a_newer_run():
+    ruc, d2 = RUNS["icon-d2-ruc"], RUNS["icon-d2"]
+    store = StartedRuns(
+        complete={"icon-d2-ruc": ruc - timedelta(hours=1), "icon-d2": d2, "icon-eu": RUNS["icon-eu"]},
+        begun={"icon-d2-ruc": [ruc, ruc - timedelta(hours=1)], "icon-d2": [d2], "icon-eu": [RUNS["icon-eu"]]},
+        failing={"icon-d2-ruc"},
+    )
+    with httpx.Client(transport=httpx.MockTransport(lambda r: pytest.fail(f"asked DWD: {r.url}"))) as client:
+        lines = dl.top_up(store, client, budget_s=60)
+    assert [(m, r) for m, r, _ in store.filled] == [("icon-d2-ruc", ruc)], "only the run the job began"
+    assert lines[0].startswith(f"ICON-D2-RUC: {ruc:%d %H} UTC topped up, not complete yet; dwd store:")
+    assert lines[1] == f"ICON-D2: {d2:%d %H} UTC kept"
+    assert lines[3] == "ICON global: no run kept", "nothing begun, nothing asked"
+
+
+def test_top_up_keeps_to_its_time_budget():
+    ruc = RUNS["icon-d2-ruc"]
+    store = StartedRuns(complete={}, begun={"icon-d2-ruc": [ruc]})
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))) as client:
+        lines = dl.top_up(store, client, budget_s=0)
+    assert store.filled == [] and lines[0] == f"ICON-D2-RUC: {ruc:%d %H} UTC not topped up (time budget used)"
+
+
+def test_publish_tops_up_by_default_and_downloads_in_full_when_set(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    publish = _publish()
+    store = FakeStore(dict(RUNS))
+    monkeypatch.setitem(sys.modules, "rowfrog.sources.dwd_store", store)
+    import rowfrog.sources as sources
+
+    monkeypatch.setattr(sources, "dwd_store", store, raising=False)
+    monkeypatch.setenv("RW_DWD_LADDER", "on")
+    called = []
+    monkeypatch.setattr(dl, "top_up", lambda store, client: called.append("top-up") or [])
+    monkeypatch.setattr(dl, "refresh", lambda store, client, now: called.append("full") or [])
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    publish.build_ladder([club], NOW)
+    monkeypatch.setenv("RW_DWD_PUBLISH_DOWNLOADS", "full")
+    publish.build_ladder([club], NOW)
+    assert called == ["top-up", "full"]
+
+
 def _publish():
     import importlib.util
     import sys
@@ -254,7 +366,7 @@ def test_the_shadow_step_compares_and_keeps_a_line(monkeypatch, tmp_path, capsys
     monkeypatch.setattr(sources, "dwd_store", store, raising=False)
     monkeypatch.setenv("RW_DWD_LADDER", "shadow")
     # Offline and clock-free: asking DWD for its newest runs would make the runs depend on the real time.
-    monkeypatch.setattr(dl, "refresh", lambda store, client, now: ["refresh skipped (test)"])
+    monkeypatch.setattr(dl, "top_up", lambda store, client: ["top-up skipped (test)"])
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
     state = publish.State(None)
     start = NOW.replace(minute=0)

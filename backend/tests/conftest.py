@@ -20,8 +20,8 @@ MACHINE_SETTINGS = (
     "PUBLISHED_DIR", "PUBLISH_UPLOAD", "PUBLISH_UPLOAD_EVERY",
     "RADAR_SOURCE", "ROWFROG_BUILD", "ROWFROG_COMMIT", "ROWFROG_ICE_MASK",
     "RW_APP_DIR", "RW_CONNECTION_STATE", "RW_DWD_DECODE_THREADS", "RW_DWD_DOWNLOAD_BUDGET_S", "RW_DWD_LADDER",
-    "RW_DWD_LADDER_BUDGET_S", "RW_DWD_LAKES", "RW_DWD_LAKES_LIGHTS", "RW_DWD_STORE", "RW_DWD_STORE_DIR",
-    "RW_DWD_STORE_RESERVE_MB",
+    "RW_DWD_LADDER_BUDGET_S", "RW_DWD_LAKES", "RW_DWD_LAKES_LIGHTS", "RW_DWD_PUBLISH_DOWNLOADS", "RW_DWD_STORE",
+    "RW_DWD_STORE_DIR", "RW_DWD_STORE_RESERVE_MB", "RW_DWD_TOP_UP_BUDGET_S",
     "RW_FOG_IFS", "RW_FOG_INPUTS", "RW_FOG_INPUTS_BUDGET_S", "RW_FOG_INPUTS_DIR", "RW_FROZEN_NOW", "RW_HELPERS", "RW_OPEN_METEO_TAPE", "RW_OPEN_METEO_TAPE_MODE",
     "RW_SAMPLE_FROST_CLUBS", "RW_SAMPLE_LAKE_WIND", "RW_SAMPLE_SATELLITE_WATER",
     "RW_SAMPLE_WARNING_CLUBS", "RW_SLEET", "RW_SLEET_MAX_C", "RW_SLEET_MIN_C", "RW_TIMING",
@@ -86,6 +86,16 @@ def quick_radar_retries(monkeypatch):
     from rowfrog.sources import dwd_radar
 
     monkeypatch.setattr(dwd_radar, "RETRY_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def fresh_open_meteo_hour(monkeypatch):
+    """Each test starts with an empty Open-Meteo hour (decision 0128); the calls of earlier tests do not count."""
+    from rowfrog.sources import open_meteo
+
+    monkeypatch.setattr(open_meteo, "hour_before", 0.0)
+    monkeypatch.setattr(open_meteo, "held_back", {"soft": 0, "hard": 0})
+    monkeypatch.setattr(open_meteo, "calls_counted", 0.0)
 
 
 @pytest.fixture(autouse=True)
