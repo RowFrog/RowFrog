@@ -1014,7 +1014,8 @@ def _fog_inputs(step) -> list[str]:
 
 
 def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | None:
-    """Downloads what is new (run store, time budget) and builds every club point's 168 hours.
+    """Tops up the files the download job still misses (run store, time budget; all that is new with
+    RW_DWD_PUBLISH_DOWNLOADS=full) and builds every club point's 168 hours.
     None when the ladder is off, not installed or failed; never raises."""
     try:
         from rowfrog.sources import dwd_ladder, dwd_store, fog_inputs
@@ -1029,8 +1030,14 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
         dwd_ladder.register(dwd_store, points)
         _fog_inputs(lambda: fog_inputs.register(dwd_store))
         with httpx.Client(follow_redirects=True) as client:
-            lines = dwd_ladder.refresh(dwd_store, client, now)
-            lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
+            if dwd_ladder.publish_downloads() == "full":
+                lines = dwd_ladder.refresh(dwd_store, client, now)
+                lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
+            else:  # the download job starts new runs (decision 0126, step 4); here only what it still misses
+                topped = time.monotonic()
+                lines = dwd_ladder.top_up(dwd_store, client)
+                left = max(0.0, dwd_ladder.TOP_UP_BUDGET_S - (time.monotonic() - topped))
+                lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client, left))
         ladder, _ = dwd_ladder.build(dwd_store, points)
         lines += _fog_inputs(lambda: fog_inputs.log(dwd_store, now))
         start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)

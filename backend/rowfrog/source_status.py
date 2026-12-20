@@ -96,7 +96,7 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "testserver")
 EXPECT: dict[str, dict[str, int | None]] = {
     "publish": {
         "openmeteo": 30,      # the newest model run is asked in every run
-        "dwd": 30,            # warnings and radar in every run
+        "dwd": 30,            # warnings and radar in every run (the ladder's files: dwd-download, decision 0126)
         "gkd": 30,            # water temperatures of the used clubs
         "pegelonline": 30,
         "bafu": 30,
