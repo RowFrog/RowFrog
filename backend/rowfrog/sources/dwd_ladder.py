@@ -40,7 +40,9 @@ from . import dwd_store, open_meteo
 
 # Every model: DWD's value names. Rain and snow of the convection scheme are separate in
 # ICON-D2, ICON-EU and ICON global; ICON-D2-RUC has none (it resolves convection).
-COMMON = ["T_2M", "U_10M", "V_10M", "VMAX_10M", "CLCT", "CLCL", "CLCM", "CLCH", "TOT_PREC", "WW", "RELHUM_2M", "PMSL", "CAPE_ML"]
+COMMON = ["T_2M", "U_10M", "V_10M", "VMAX_10M", "CLCT", "CLCL", "CLCM", "CLCH", "TOT_PREC", "WW", "RELHUM_2M", "PMSL", "CAPE_ML",
+          # The model's own dew point, and the sunshine (direct + diffuse) for feels-like (decision 0128).
+          "TD_2M", "ASWDIR_S", "ASWDIFD_S"]
 SLEET = ["RAIN_GSP", "SNOW_GSP"]
 SLEET_CON = ["RAIN_CON", "SNOW_CON"]
 
@@ -199,6 +201,50 @@ def _no_rain_without_rain(ww: np.ndarray, precip: np.ndarray, cloud: np.ndarray)
     return np.where((ww >= FALLING_FROM) & (precip < DRY_MM), cloud_code, ww)
 
 
+SUN = ("ASWDIR_S", "ASWDIFD_S")
+
+
+def _sunshine(values: dict[str, dict[int, np.ndarray]], prev: int, step: int) -> np.ndarray | None:
+    """Mean sunshine (W/m²) between two steps. DWD's ASWDIR_S and ASWDIFD_S are averages since the run
+    began (checked on the ICON-D2-RUC 06 UTC run of 20 Dec 2026: step k times its value, minus step k-1
+    times its value, is about 0 after dark), so each hour of the gap gets that stretch's mean, as Open-Meteo's
+    shortwave_radiation holds the hour before its time stamp. Small negatives from packing become 0."""
+    if any(n not in values or prev not in values[n] or step not in values[n] for n in SUN):
+        return None
+    now = sum(values[n][step] for n in SUN)
+    before = sum(values[n][prev] for n in SUN)
+    return np.maximum(now * step - before * prev, 0) / (step - prev)
+
+
+def _run_hour(values: dict[str, dict[int, np.ndarray]]) -> dict[str, np.ndarray]:
+    """The row of the run's own hour (step 0)."""
+    # The run's own hour: the newest RUC run is the current hour's from about :40 on. It has no
+    # rain of the hour before (parse takes the hour's rain from the next row anyway) and, at step
+    # 0, no WW file (DWD publishes none); everything else is the step-0 value.
+    speed, direction = _wind(values["U_10M"][0], values["V_10M"][0])
+    row = {
+        "temperature_2m": values["T_2M"][0] - 273.15,
+        "wind_speed_10m": speed,
+        "wind_direction_10m": direction,
+        # VMAX_10M is the maximum since the last step, 0 at step 0: the gust of the hour that starts here.
+        "wind_gusts_10m": values["VMAX_10M"][1] if 1 in values["VMAX_10M"] else values["VMAX_10M"][0],
+        "cloud_cover": values["CLCT"][0],
+        "cloud_cover_low": values["CLCL"][0],
+        "cloud_cover_mid": values["CLCM"][0],
+        "cloud_cover_high": values["CLCH"][0],
+        "relative_humidity_2m": values["RELHUM_2M"][0],
+        "pressure_msl": values["PMSL"][0] / 100.0,
+        "cape": values["CAPE_ML"][0],
+    }
+    if 0 in values.get("TD_2M", {}):
+        row["dew_point_2m"] = values["TD_2M"][0] - 273.15
+    if 0 in values.get("WW", {}):
+        row["weather_code"] = values["WW"][0]
+    if "VIS" in values:
+        row["visibility"] = values["VIS"][0]
+    return row
+
+
 def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndarray]]) -> ModelHours:
     """Rows in Open-Meteo's meaning from one run's values (DWD name -> step -> value per point).
 
@@ -215,6 +261,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
         snow_a, snow_b = _acc(values, snow_names, step), _acc(values, snow_names, prev)
         rain = None if rain_a is None or rain_b is None else np.maximum(rain_a - rain_b, 0) / gap
         snow = None if snow_a is None or snow_b is None else np.maximum(snow_a - snow_b, 0) / gap * SNOW_CM_PER_MM
+        sun = _sunshine(values, prev, step)
         for k in range(1, gap + 1):
             w = k / gap  # weight of `step`
 
@@ -237,6 +284,10 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
                 "pressure_msl": lin("PMSL") / 100.0,
                 "cape": lin("CAPE_ML"),
             }
+            if "TD_2M" in values:
+                row["dew_point_2m"] = lin("TD_2M") - 273.15
+            if sun is not None:
+                row["shortwave_radiation"] = sun
             row["weather_code"] = _no_rain_without_rain(row["weather_code"], precip, row["cloud_cover"])
             if "VIS" in values and gap == 1:
                 row["visibility"] = values["VIS"][step]
@@ -244,29 +295,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
                 row["rain"], row["snowfall"] = rain, snow
             rows[run + timedelta(hours=prev + k)] = row
     if model.first == 0 and kept and kept[0] == 0:
-        # The run's own hour: the newest RUC run is the current hour's from about :40 on. It has no
-        # rain of the hour before (parse takes the hour's rain from the next row anyway) and, at step
-        # 0, no WW file (DWD publishes none); everything else is the step-0 value.
-        speed, direction = _wind(values["U_10M"][0], values["V_10M"][0])
-        row = {
-            "temperature_2m": values["T_2M"][0] - 273.15,
-            "wind_speed_10m": speed,
-            "wind_direction_10m": direction,
-            # VMAX_10M is the maximum since the last step, 0 at step 0: the gust of the hour that starts here.
-            "wind_gusts_10m": values["VMAX_10M"][1] if 1 in values["VMAX_10M"] else values["VMAX_10M"][0],
-            "cloud_cover": values["CLCT"][0],
-            "cloud_cover_low": values["CLCL"][0],
-            "cloud_cover_mid": values["CLCM"][0],
-            "cloud_cover_high": values["CLCH"][0],
-            "relative_humidity_2m": values["RELHUM_2M"][0],
-            "pressure_msl": values["PMSL"][0] / 100.0,
-            "cape": values["CAPE_ML"][0],
-        }
-        if 0 in values.get("WW", {}):
-            row["weather_code"] = values["WW"][0]
-        if "VIS" in values:
-            row["visibility"] = values["VIS"][0]
-        rows[run] = row
+        rows[run] = _run_hour(values)
     return ModelHours(model, run, rows)
 
 
@@ -324,6 +353,8 @@ NAMES = [
     "relative_humidity_2m",
     "pressure_msl",
     "cape",
+    "dew_point_2m",
+    "shortwave_radiation",
     "rain",
     "snowfall",
 ]

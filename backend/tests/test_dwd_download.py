@@ -39,7 +39,7 @@ class FakeStore:
         return self.runs.get(model)
 
     def fill(self, files, client, budget_s=None):
-        self.filled.append((files.model, files.run, len(files.vars)))
+        self.filled.append((files.model, files.run, tuple(files.vars)))
         self.runs[files.model] = files.run
         return dwd_store.Stats(requests=len(files.vars) * len(files.steps))
 
@@ -63,7 +63,7 @@ def test_download_registers_every_point_then_fills_the_newest_runs(every_run_pub
     # The club points for all four models, the fog-inputs test's points for its two.
     assert store.wanted["icon-d2-ruc"] == [len(POINTS), len(fog_inputs.POINTS)]
     assert store.wanted["icon-eu"] == [len(POINTS)]
-    ladder = [(m, r) for m, r, n in store.filled if n != len(fog_inputs.FIELDS)]
+    ladder = [(m, r) for m, r, names in store.filled if names != tuple(fog_inputs.FIELDS)]
     assert ladder == [(m.name, dwd_ladder.runs_to_try(m, NOW)[0]) for m in dwd_ladder.MODELS]
     assert [line.split(":")[0] for line in lines[:4]] == [f"ladder {m.label}" for m in dwd_ladder.MODELS]
     assert all(line.startswith("fog inputs ") for line in lines[4:]) and len(lines) == 6

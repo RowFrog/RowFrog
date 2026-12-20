@@ -33,7 +33,8 @@ META_URL = "https://api.open-meteo.com/data/{model}/static/meta.json"
 # How long one ask of meta.json waits for an answer.
 META_TIMEOUT_S = 20
 # Dew point and feels-like temperature are worked out from these (derive()),
-# and daylight comes from the sun times, which keeps a club at 14 variables.
+# and daylight comes from the sun times. Sunshine (shortwave_radiation) is only
+# for feels-like (decision 0128).
 HOURLY = [
     "temperature_2m",
     "wind_speed_10m",
@@ -49,6 +50,7 @@ HOURLY = [
     "relative_humidity_2m",
     "pressure_msl",
     "cape",
+    "shortwave_radiation",
 ]
 # What the lake view needs at its forecast points: wind for the waves, fog and thunderstorms.
 LAKE_HOURLY = [
@@ -129,6 +131,9 @@ class ForecastHour:
     cloud_cover_high_pct: float | None = None
     # WHO UV index; only filled in the outlook (see fetch_outlook).
     uv_index: float | None = None
+    # Sunshine reaching the ground (direct and diffuse), W/m², the mean of the hour before the time
+    # stamp as Open-Meteo sends it; only used for feels-like (apparent_temperature).
+    shortwave_wm2: float | None = None
 
 
 def request_params(
@@ -159,11 +164,16 @@ def dew_point(temperature_c: float, humidity_pct: float) -> float:
     return round(243.12 * gamma / (17.62 - gamma), 1)
 
 
-def apparent_temperature(temperature_c: float, humidity_pct: float, wind_ms: float) -> float:
-    """Steadman's apparent temperature without sunshine (as used by the Australian
-    Bureau of Meteorology), the formula Open-Meteo's own value is based on."""
+def apparent_temperature(temperature_c: float, humidity_pct: float, wind_ms: float, shortwave_wm2: float | None = None) -> float:
+    """Feels-like temperature exactly as Open-Meteo works it out (Meteorology.apparentTemperature in
+    its source, read 20 Dec 2026): Steadman's formula with the wind brought down to 2 m (x 0.75) and
+    the sunshine above 550 W/m² warming the body; without sunshine that term is 0. Until 20 Dec 2026
+    this app used the Australian Bureau of Meteorology's shaded form (10 m wind, no sun), up to
+    about 1.6 °C colder in wind than Open-Meteo (decision 0128)."""
+    wind_2m = wind_ms * 0.75
     vapour_hpa = humidity_pct / 100 * 6.105 * math.exp(17.27 * temperature_c / (237.7 + temperature_c))
-    return round(temperature_c + 0.33 * vapour_hpa - 0.70 * wind_ms - 4.0, 1)
+    absorbed = max(0.0, 0.1 * ((550.0 if shortwave_wm2 is None else shortwave_wm2) - 550.0))
+    return round(temperature_c + 0.348 * vapour_hpa - 0.70 * wind_2m + 0.70 * absorbed / (wind_2m + 10) - 4.25, 1)
 
 
 def derive(h: ForecastHour) -> ForecastHour:
@@ -176,7 +186,7 @@ def derive(h: ForecastHour) -> ForecastHour:
         dew_point_c=h.dew_point_c if h.dew_point_c is not None else dew_point(t, rh),
         apparent_temperature_c=h.apparent_temperature_c
         if h.apparent_temperature_c is not None
-        else apparent_temperature(t, rh, h.wind_speed_ms or 0.0),
+        else apparent_temperature(t, rh, h.wind_speed_ms or 0.0, h.shortwave_wm2),
     )
 
 
@@ -213,7 +223,8 @@ def parse(payload: dict) -> list[ForecastHour]:
         col("pressure_msl"),
         col("cloud_cover_mid"),
         col("cloud_cover_high"),
-        col("uv_index"), strict=False,
+        col("uv_index"),
+        col("shortwave_radiation"), strict=False,
     )
     hours = [
         ForecastHour(
@@ -236,8 +247,9 @@ def parse(payload: dict) -> list[ForecastHour]:
             cloud_cover_mid_pct=ccm,
             cloud_cover_high_pct=cch,
             uv_index=uv,
+            shortwave_wm2=sw,
         )
-        for t, temp, ws, wg, wd, cc, ccl, vis, pr, cape, day, code, feels, rh, dew, hpa, ccm, cch, uv in rows
+        for t, temp, ws, wg, wd, cc, ccl, vis, pr, cape, day, code, feels, rh, dew, hpa, ccm, cch, uv, sw in rows
     ]
     return [derive(h) for h in rain_to_hour_start(hours)]
 
