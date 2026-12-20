@@ -66,7 +66,7 @@ def test_the_owner_can_give_another_point():
 
 
 def test_accepting_writes_the_hand_checked_list_and_moves_the_catalog_point(root):
-    name = accept.accept("ruderclub-musterstadt", 47.912346, 11.3, 42, date(2026, 11, 6), root)
+    name = accept.accept("ruderclub-musterstadt", (47.912346, 11.3), 42, date(2026, 11, 6), root)
     assert name == "Ruderclub Musterstadt"
     hand = json.loads((root / "data" / "catalogs" / "hand-checked.json").read_text())
     assert hand["de"]["ruderclub-musterstadt"] == {
@@ -86,7 +86,7 @@ def test_clubs_it_cannot_change(root, club):
         catalog["clubs"].append({"id": "school", "name": "School", "lakeId": "see", "launchPoint": {}})
         (root / "data" / "catalogs" / "de-drv.json").write_text(json.dumps(catalog))
     with pytest.raises(ValueError):
-        accept.accept(club, 47.9, 11.3, 1, date(2026, 11, 6), root)
+        accept.accept(club, (47.9, 11.3), 1, date(2026, 11, 6), root)
 
 
 def test_the_real_files_keep_their_layout(tmp_path):
@@ -96,7 +96,7 @@ def test_the_real_files_keep_their_layout(tmp_path):
     shutil.copytree(real / "data", tmp_path / "data", ignore=shutil.ignore_patterns("outlines", "*.geojson"))
     hand = json.loads((real / "data" / "catalogs" / "hand-checked.json").read_text())
     club_id, entry = next((k, v) for k, v in hand["de"].items() if "launchPoint" in v)
-    accept.accept(club_id, *entry["launchPoint"], 7, date.fromisoformat(entry["checked"]), tmp_path)
+    accept.accept(club_id, tuple(entry["launchPoint"]), 7, date.fromisoformat(entry["checked"]), tmp_path)
     after = json.loads((tmp_path / "data" / "catalogs" / "hand-checked.json").read_text())
     assert after["de"][club_id]["suggestion"] == "#7"
     del after["de"][club_id]["suggestion"]
