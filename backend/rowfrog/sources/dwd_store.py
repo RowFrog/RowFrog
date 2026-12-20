@@ -24,6 +24,11 @@ A full disk (or a full folder in RAM) never stops a run: the file that does not 
 not kept (its values are still used), its temporary file is deleted, the fill starts no
 more downloads, old runs are pruned and stray temporary files from killed processes are
 removed, and the store's log line says "dwd store full". The next run tries again.
+Before that, the store gives up its reserve: a placeholder file of RW_DWD_STORE_RESERVE_MB
+(default 200, 0 = none) at <root>/.reserve. When a file does not fit, the reserve is
+deleted and the file saved again, so new runs keep coming while someone frees space;
+the log line then says "dwd store reserve used". The reserve comes back by itself once
+the disk has twice its size free again.
 
 RW_DWD_STORE_DIR sets the root (default ~/data/rowfrog/state/dwd).
 RW_DWD_STORE=off keeps nothing: every `get` downloads (tests and benches).
@@ -40,7 +45,7 @@ import os
 import shutil
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -101,16 +106,73 @@ def _is_full(e: BaseException) -> bool:
     return isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT)
 
 
-def _keep(path: Path, array: np.ndarray) -> bool:
-    """_save, but a full disk only marks the store full (False) instead of stopping the run."""
+def reserve_bytes() -> int:
+    return int(float(os.environ.get("RW_DWD_STORE_RESERVE_MB") or 200) * 1e6)
+
+
+def _reserve_path() -> Path:
+    return root() / ".reserve"
+
+
+def _ensure_reserve() -> None:
+    """Puts the reserve file back when it is missing and the disk has twice its size free."""
+    size, path = reserve_bytes(), _reserve_path()
+    if size <= 0 or path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(path.parent).free < 2 * size:
+        return
+    tmp = path.with_name(f".reserve.{os.getpid()}.tmp")
     try:
-        _save(path, array)
+        with open(tmp, "wb") as f:
+            _allocate(f, size)
+        os.replace(tmp, path)
     except OSError as e:
+        tmp.unlink(missing_ok=True)
         if not _is_full(e):
             raise
-        totals.full = True
-        return False
-    return True
+
+
+def _allocate(f, size: int) -> None:
+    """Takes the space for real (a sparse file would hold none of it)."""
+    try:
+        os.posix_fallocate(f.fileno(), 0, size)
+    except (AttributeError, OSError) as e:
+        if isinstance(e, OSError) and e.errno not in (errno.EOPNOTSUPP, errno.EINVAL):
+            raise  # a full disk too; only a file system without fallocate gets the zeros below
+        block = b"\0" * (1 << 20)
+        for start in range(0, size, len(block)):
+            f.write(block[: size - start])
+
+
+def _use_reserve() -> bool:
+    """Deletes the reserve file; True if this process has used the reserve (now or before)."""
+    try:
+        _reserve_path().unlink()
+        totals.reserve_used = True
+    except FileNotFoundError:
+        pass
+    return totals.reserve_used
+
+
+def _fit[T](write: Callable[[], T]) -> T | None:
+    """write(), but a full disk first uses the reserve and tries once more, and then only marks
+    the store full (None) instead of stopping the run."""
+    for attempt in range(2):
+        try:
+            return write()
+        except OSError as e:
+            if not _is_full(e):
+                raise
+            if attempt or not _use_reserve():
+                break
+    totals.full = True
+    return None
+
+
+def _keep(path: Path, array: np.ndarray) -> bool:
+    """_save unless the disk is full (False)."""
+    return _fit(lambda: _save(path, array) or True) is not None
 
 
 # Temporary files older than this belong to a process that was killed; younger ones may still be written.
@@ -158,6 +220,7 @@ class Stats:
     kept: int = 0  # files already in the store
     missing: int = 0  # files still missing when fill stopped (budget or failures)
     full: bool = False  # a file did not fit on the disk
+    reserve_used: bool = False  # the reserve file was deleted to make room
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def add(self, model: str, requests: int = 0, nbytes: int = 0, failed: int = 0) -> None:
@@ -171,8 +234,13 @@ class Stats:
 
     def line(self) -> str:
         parts = [f"{m} {int(v['requests'])} req {v['bytes'] / 1e6:.1f} MB {int(v['failed'])} failed" for m, v in self.by_model.items()]
+        return f"dwd store: {'; '.join(parts) or 'nothing fetched'}; kept {self.kept}, missing {self.missing}, {self.seconds:.1f} s{self.alarm()}"
+
+    def alarm(self) -> str:
+        """The warning the log lines end with when the disk ran full, or ""."""
+        reserve = "; dwd store reserve used: disk nearly full, free space" if self.reserve_used else ""
         full = "; dwd store full: no space left, files not kept" if self.full else ""
-        return f"dwd store: {'; '.join(parts) or 'nothing fetched'}; kept {self.kept}, missing {self.missing}, {self.seconds:.1f} s{full}"
+        return reserve + full
 
 
 # Everything this process fetched through the store (for the run's log line).
@@ -246,15 +314,17 @@ def grid(model: str, client: httpx.Client | None = None, now: datetime | None = 
 def _keep_grid(path: Path, g: Grid) -> None:
     """Writes grid.npz like _keep: on a full disk the grid stays in memory and the next process builds it again."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    _fit(lambda: _save_grid(path, g))
+
+
+def _save_grid(path: Path, g: Grid) -> None:
     tmp = path.with_name(f".grid.{os.getpid()}.tmp.npz")
     try:
         np.savez(tmp, lat=g.lat.astype(np.float32), lon=g.lon.astype(np.float32))
         os.replace(tmp, path)
-    except OSError as e:
+    except BaseException:
         tmp.unlink(missing_ok=True)
-        if not _is_full(e):
-            raise
-        totals.full = True
+        raise
 
 
 _sizes: dict[str, int] = {}
@@ -336,13 +406,7 @@ def _prepare_run(model: str, run: datetime) -> np.ndarray:
 
 def _prepare_unless_full(model: str, run: datetime) -> np.ndarray | None:
     """_prepare_run, or None (and the store marked full) when the disk is full."""
-    try:
-        return _prepare_run(model, run)
-    except OSError as e:
-        if not _is_full(e):
-            raise
-        totals.full = True
-        return None
+    return _fit(lambda: _prepare_run(model, run))
 
 
 def _pick(stored_cells: np.ndarray, values: np.ndarray, cell_ids: np.ndarray) -> np.ndarray:
@@ -517,6 +581,7 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
     own = client is None
     client = client or httpx.Client(follow_redirects=True)
     try:
+        _ensure_reserve()
         todo = missing(model, run, vars, steps)
         stats.kept = len(vars) * len(steps) - len(todo)
         if todo:
@@ -566,3 +631,4 @@ def _tidy(model: str, vars: list[str], steps: list[int], stats: Stats, full: boo
         _remove_stray_tmp(model)
     elif stats.missing == 0:
         prune(model, vars, steps)
+    stats.reserve_used = totals.reserve_used

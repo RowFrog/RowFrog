@@ -323,6 +323,71 @@ def test_a_full_disk_removes_old_temporary_files_of_killed_processes(store, monk
     assert fresh.exists(), "younger than an hour: another process may still be writing it"
 
 
+def full_until_reserve_is_gone(monkeypatch):
+    """np.save fails like a full disk while the reserve file is there; deleting it frees the space."""
+    import errno
+
+    real = np.save
+
+    def save(f, array):
+        if ds._reserve_path().exists():
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(f, array)
+
+    monkeypatch.setattr(ds.np, "save", save)
+
+
+def test_a_full_disk_uses_the_reserve_and_keeps_every_file(store, monkeypatch):
+    monkeypatch.setenv("RW_DWD_STORE_RESERVE_MB", "0.01")
+    with client(FakeDWD(T0)) as c:
+        register(c)
+        ds.fill(ds.Files("icon-d2", T0 - timedelta(hours=3), ["T_2M"], range(3)), client=c)
+        assert (store / ".reserve").stat().st_size == 10_000, "the first fill puts the reserve in place"
+        full_until_reserve_is_gone(monkeypatch)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert not (store / ".reserve").exists()
+    assert stats.reserve_used and not stats.full
+    assert (stats.missing, stats.failed) == (0, 0)
+    assert ds.newest_complete("icon-d2", ["T_2M"], range(3)) == T0, "the new run still comes in"
+    assert "dwd store reserve used" in stats.line() and "dwd store full" not in stats.line()
+
+
+def test_when_the_reserve_is_not_enough_the_store_is_full(store, monkeypatch):
+    monkeypatch.setenv("RW_DWD_STORE_RESERVE_MB", "0.01")
+    with client(FakeDWD(T0)) as c:
+        register(c)
+        ds._ensure_reserve()
+        disk_full_after(0, monkeypatch)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert stats.reserve_used and stats.full
+    assert tmp_files(store) == []
+
+
+def test_the_reserve_comes_back_only_with_twice_its_size_free(store, monkeypatch):
+    import collections
+
+    monkeypatch.setenv("RW_DWD_STORE_RESERVE_MB", "0.01")
+    usage = collections.namedtuple("usage", "total used free")
+    monkeypatch.setattr(ds.shutil, "disk_usage", lambda path: usage(10**9, 10**9 - 19_999, 19_999))
+    ds._ensure_reserve()
+    assert not (store / ".reserve").exists(), "it would fill the disk again at once"
+    monkeypatch.setattr(ds.shutil, "disk_usage", lambda path: usage(10**9, 0, 20_000))
+    ds._ensure_reserve()
+    assert (store / ".reserve").stat().st_size == 10_000
+
+
+def test_the_reserve_is_written_where_fallocate_is_not_supported(store, monkeypatch):
+    import errno
+
+    def no_fallocate(fd, offset, size):
+        raise OSError(errno.EOPNOTSUPP, "Operation not supported")
+
+    monkeypatch.setenv("RW_DWD_STORE_RESERVE_MB", "3")
+    monkeypatch.setattr(ds.os, "posix_fallocate", no_fallocate)
+    ds._ensure_reserve()
+    assert (store / ".reserve").stat().st_size == 3_000_000
+
+
 def test_get_still_answers_when_the_file_does_not_fit(store, monkeypatch):
     with client(FakeDWD(T0)) as c:
         ids = register(c)
