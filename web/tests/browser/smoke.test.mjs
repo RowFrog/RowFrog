@@ -313,7 +313,7 @@ test("gusty two-digit winds fit the 48 hours on a phone, as in the app (screensh
   }
 });
 
-test("the glass buttons are as frosted as the app's Liquid Glass, light and dark (decision 0130)", async () => {
+test("the glass buttons are as frosted as the app's Liquid Glass, light and dark (decision 0131)", async () => {
   for (const scheme of ["light", "dark"]) {
     const { page, errors, context } = await open(visitor());
     await page.emulateMedia({ colorScheme: scheme });

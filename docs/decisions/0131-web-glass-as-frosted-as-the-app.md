@@ -1,4 +1,4 @@
-# 0130. The website's glass is as frosted as the app's
+# 0131. The website's glass is as frosted as the app's
 
 - Date: 2026-12-20
 - Status: accepted (owner, 20 Dec 2026, project thread "Mac, RasPi setup": "Glass: yes, by the general rule the website should follow the app")
