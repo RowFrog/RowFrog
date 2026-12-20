@@ -349,3 +349,30 @@ def test_switched_on_the_outlook_is_the_ladder_with_uv_and_yesterday_kept(monkey
     _, hours = state.outlooks["mrc"]
     assert len(hours) == 24 + 168, "the 24 hours before now kept from the last outlook"
     assert hours[24].time == start and hours[24].temperature_c == 7.0 and hours[24].uv_index == 1.5
+
+
+def test_switched_on_a_short_global_run_ends_the_outlook_early(monkeypatch):
+    from types import SimpleNamespace
+
+    publish = _publish()
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3), gap_at=166))
+
+    async def uv(client, lat, lon):
+        return {}
+
+    monkeypatch.setattr(publish.open_meteo, "fetch_uv", uv)
+    monkeypatch.setattr(publish.open_meteo, "fetch_outlook", lambda *a, **k: pytest.fail("Open-Meteo backup asked"))
+    state = publish.State(None)
+    publish.club_outlooks(state, [club], {"mrc"}, NOW)
+    assert len(state.outlooks["mrc"][1]) == 166, "the outlook ends where the ladder ends"
+
+
+def test_the_ladder_outlook_needs_all_but_the_last_few_hours():
+    publish = _publish()
+    point = (47.9, 11.3)
+    assert len(_ladder_weather(publish, point).outlook(point)) == 168
+    assert len(_ladder_weather(publish, point, gap_at=165).outlook(point)) == 165
+    assert _ladder_weather(publish, point, gap_at=164).outlook(point) is None
+    assert _ladder_weather(publish, point, gap_at=10).outlook(point) is None
+    assert _ladder_weather(publish, (1.0, 2.0)).outlook(point) is None
