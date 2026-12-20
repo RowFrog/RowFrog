@@ -402,6 +402,7 @@
     "string"
    ],
    "$.warnings.items[].instruction": [
+    "null",
     "string"
    ],
    "$.warnings.items[].kind": [
@@ -964,6 +965,7 @@
   }
  },
  "widened": {
-  "2026-12-12": "club-forecast hours[].precipitationMm, hours[].visibilityM, outlook[].precipitationMm: number -> number or null (owner decision, plan row 12). Widening only: the app (Models.swift, Double?) and website already read them as optional, so no /v2 path is needed. Nulls are counted per run in the run info (schema_nulls)."
+  "2026-12-12": "club-forecast hours[].precipitationMm, hours[].visibilityM, outlook[].precipitationMm: number -> number or null (owner decision, plan row 12). Widening only: the app (Models.swift, Double?) and website already read them as optional, so no /v2 path is needed. Nulls are counted per run in the run info (schema_nulls).",
+  "2026-12-19": "club-forecast warnings.items[].instruction: string -> string or null (plan row 12, week 2: a DWD warning can come without an instruction). Widening only: the app (Models.swift, String?) and website already read it as optional. Counted per run in schema_nulls."
  }
 }

@@ -480,6 +480,45 @@ def test_lake_warn_cells_are_kept_and_their_warnings_read_in_bulk(monkeypatch):
     api.prepared.lake_cell_warnings.clear()
 
 
+def test_lake_views_get_their_warnings_in_the_bulk_query(monkeypatch):
+    """A lake reload asked DWD once per lake (about 314 requests); now the lakes' first clubs go into one query."""
+    from rowfrog import api, locations
+    from rowfrog.sources import dwd_warnings
+
+    bulk, alone = [], []
+
+    async def fake_cell(client, lon, lat):
+        return 800000000 + round(lat * 10)
+
+    async def fake_bulk(client, cells):
+        bulk.append(sorted(cells))
+        return {c: [] for c in cells}
+
+    async def fake_alone(client, lon, lat):
+        alone.append((lon, lat))
+        return []
+
+    monkeypatch.setattr(dwd_warnings, "fetch_warn_cell", fake_cell)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings", fake_alone)
+    catalog = locations.load()
+    lakes = [i for i in catalog.lakes if any(c.country == "de" for c in catalog.clubs_on(i)[:1])][:12]
+    firsts = [catalog.clubs_on(i)[0] for i in lakes]
+    state = publish.State(None)
+    api.prepared.local_warnings.clear()
+    publish.local_warnings(state, firsts[:2], utc(25, 12))  # two of them belong to the run's own clubs
+    bulk.clear()
+    publish.lake_warnings(state, lakes, utc(25, 12, 10))
+    assert len(bulk) == 1, "one query for all lakes"
+    assert {c.id for c in firsts} <= set(api.prepared.local_warnings)
+    on_lakes = {c.id for i in lakes for c in catalog.clubs_on(i) if c.country == "de"}
+    assert on_lakes <= set(api.prepared.local_warnings), "every German club on the lakes (decision 0128)"
+    publish.lake_warnings(state, lakes, utc(25, 12, 11))
+    assert len(bulk) == 1, "nothing asked again for clubs already loaded"
+    assert alone == []
+    api.prepared.local_warnings.clear()
+
+
 def test_a_club_whose_launch_point_moved_gets_its_new_towns_warn_cell(monkeypatch):
     """Stale copies audit #9: the cell is kept with the point it was looked up for."""
     import dataclasses

@@ -20,6 +20,16 @@ deleted, and so are incomplete runs older than MAX_AGE.
 Every write goes to a temporary file that is then renamed, so the helper
 processes can read while another process writes.
 
+A full disk (or a full folder in RAM) never stops a run: the file that does not fit is
+not kept (its values are still used), its temporary file is deleted, the fill starts no
+more downloads, old runs are pruned and stray temporary files from killed processes are
+removed, and the store's log line says "dwd store full". The next run tries again.
+Before that, the store gives up its reserve: a placeholder file of RW_DWD_STORE_RESERVE_MB
+(default 200, 0 = none) at <root>/.reserve. When a file does not fit, the reserve is
+deleted and the file saved again, so new runs keep coming while someone frees space;
+the log line then says "dwd store reserve used". The reserve comes back by itself once
+the disk has twice its size free again.
+
 RW_DWD_STORE_DIR sets the root (default ~/data/rowfrog/state/dwd).
 RW_DWD_STORE=off keeps nothing: every `get` downloads (tests and benches).
 
@@ -28,13 +38,14 @@ Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import os
 import shutil
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -77,12 +88,109 @@ def _file(model: str, run: datetime, var: str, step: int) -> Path:
 
 
 def _save(path: Path, array: np.ndarray) -> None:
-    """Write via a temporary file and a rename, so a reader never sees half a file."""
+    """Write via a temporary file and a rename, so a reader never sees half a file.
+    A write that fails leaves no temporary file behind."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "wb") as f:
-        np.save(f, array)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            np.save(f, array)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _is_full(e: BaseException) -> bool:
+    """The disk or the folder's size limit is reached (no space left, quota)."""
+    return isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT)
+
+
+def reserve_bytes() -> int:
+    return int(float(os.environ.get("RW_DWD_STORE_RESERVE_MB") or 200) * 1e6)
+
+
+def _reserve_path() -> Path:
+    return root() / ".reserve"
+
+
+def _ensure_reserve() -> None:
+    """Puts the reserve file back when it is missing and the disk has twice its size free."""
+    size, path = reserve_bytes(), _reserve_path()
+    if size <= 0 or path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(path.parent).free < 2 * size:
+        return
+    tmp = path.with_name(f".reserve.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            _allocate(f, size)
+        os.replace(tmp, path)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        if not _is_full(e):
+            raise
+
+
+def _allocate(f, size: int) -> None:
+    """Takes the space for real (a sparse file would hold none of it)."""
+    try:
+        os.posix_fallocate(f.fileno(), 0, size)
+    except (AttributeError, OSError) as e:
+        if isinstance(e, OSError) and e.errno not in (errno.EOPNOTSUPP, errno.EINVAL):
+            raise  # a full disk too; only a file system without fallocate gets the zeros below
+        block = b"\0" * (1 << 20)
+        for start in range(0, size, len(block)):
+            f.write(block[: size - start])
+
+
+def _use_reserve() -> bool:
+    """Deletes the reserve file; True if this process has used the reserve (now or before)."""
+    try:
+        _reserve_path().unlink()
+        totals.reserve_used = True
+    except FileNotFoundError:
+        pass
+    return totals.reserve_used
+
+
+def _fit[T](write: Callable[[], T]) -> T | None:
+    """write(), but a full disk first uses the reserve and tries once more, and then only marks
+    the store full (None) instead of stopping the run."""
+    for attempt in range(2):
+        try:
+            return write()
+        except OSError as e:
+            if not _is_full(e):
+                raise
+            if attempt or not _use_reserve():
+                break
+    totals.full = True
+    return None
+
+
+def _keep(path: Path, array: np.ndarray) -> bool:
+    """_save unless the disk is full (False)."""
+    return _fit(lambda: _save(path, array) or True) is not None
+
+
+# Temporary files older than this belong to a process that was killed; younger ones may still be written.
+STRAY_TMP_AGE_S = 3600
+
+
+def _remove_stray_tmp(model: str) -> int:
+    """Deletes the model's temporary files left by killed processes; returns how many."""
+    cutoff = time.time() - STRAY_TMP_AGE_S
+    gone = 0
+    for p in _model_dir(model).rglob(".*.tmp*"):
+        try:
+            if p.is_file() and p.stat().st_mtime < cutoff:
+                p.unlink()
+                gone += 1
+        except OSError:
+            continue
+    return gone
 
 
 @contextmanager
@@ -111,6 +219,8 @@ class Stats:
     seconds: float = 0.0
     kept: int = 0  # files already in the store
     missing: int = 0  # files still missing when fill stopped (budget or failures)
+    full: bool = False  # a file did not fit on the disk
+    reserve_used: bool = False  # the reserve file was deleted to make room
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def add(self, model: str, requests: int = 0, nbytes: int = 0, failed: int = 0) -> None:
@@ -124,7 +234,13 @@ class Stats:
 
     def line(self) -> str:
         parts = [f"{m} {int(v['requests'])} req {v['bytes'] / 1e6:.1f} MB {int(v['failed'])} failed" for m, v in self.by_model.items()]
-        return f"dwd store: {'; '.join(parts) or 'nothing fetched'}; kept {self.kept}, missing {self.missing}, {self.seconds:.1f} s"
+        return f"dwd store: {'; '.join(parts) or 'nothing fetched'}; kept {self.kept}, missing {self.missing}, {self.seconds:.1f} s{self.alarm()}"
+
+    def alarm(self) -> str:
+        """The warning the log lines end with when the disk ran full, or ""."""
+        reserve = "; dwd store reserve used: disk nearly full, free space" if self.reserve_used else ""
+        full = "; dwd store full: no space left, files not kept" if self.full else ""
+        return reserve + full
 
 
 # Everything this process fetched through the store (for the run's log line).
@@ -190,12 +306,25 @@ def grid(model: str, client: httpx.Client | None = None, now: datetime | None = 
             if own:
                 client.close()
         if keeping():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(f".grid.{os.getpid()}.tmp.npz")
-            np.savez(tmp, lat=g.lat.astype(np.float32), lon=g.lon.astype(np.float32))
-            os.replace(tmp, path)
+            _keep_grid(path, g)
     _grids[model] = g
     return g
+
+
+def _keep_grid(path: Path, g: Grid) -> None:
+    """Writes grid.npz like _keep: on a full disk the grid stays in memory and the next process builds it again."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _fit(lambda: _save_grid(path, g))
+
+
+def _save_grid(path: Path, g: Grid) -> None:
+    tmp = path.with_name(f".grid.{os.getpid()}.tmp.npz")
+    try:
+        np.savez(tmp, lat=g.lat.astype(np.float32), lon=g.lon.astype(np.float32))
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 _sizes: dict[str, int] = {}
@@ -229,7 +358,7 @@ def cells(model: str, lats, lons, client: httpx.Client | None = None) -> np.ndar
     out = g.nearest_many(lats, lons)
     _grids.pop(model, None)
     if keeping():
-        _save(path, out)
+        _keep(path, out)
     return out
 
 
@@ -252,7 +381,7 @@ def want(model: str, cell_ids) -> np.ndarray:
         have = wanted(model)
         union = np.union1d(have, new)
         if union.size != have.size:
-            _save(_model_dir(model) / "want.npy", union)
+            _keep(_model_dir(model) / "want.npy", union)
     return union
 
 
@@ -273,6 +402,11 @@ def _prepare_run(model: str, run: datetime) -> np.ndarray:
             shutil.rmtree(folder)
         _save(folder / "cells.npy", union)
         return union
+
+
+def _prepare_unless_full(model: str, run: datetime) -> np.ndarray | None:
+    """_prepare_run, or None (and the store marked full) when the disk is full."""
+    return _fit(lambda: _prepare_run(model, run))
 
 
 def _pick(stored_cells: np.ndarray, values: np.ndarray, cell_ids: np.ndarray) -> np.ndarray:
@@ -354,10 +488,11 @@ def get(file: File, cell_ids, client: httpx.Client | None = None) -> np.ndarray 
         size = _size(model, client)
         if keeping():
             want(model, cell_ids)
-            stored = _prepare_run(model, run)
-            values = _cut(data, stored, size, f"{model} {var} {step}")
-            _save(_file(model, run, var, step), values)
-            return _pick(stored, values, cell_ids)
+            stored = _prepare_unless_full(model, run)
+            if stored is not None:
+                values = _cut(data, stored, size, f"{model} {var} {step}")
+                _keep(_file(model, run, var, step), values)
+                return _pick(stored, values, cell_ids)
         with _decode_lock:
             full = icon_native.values(data)
         out = np.full(cell_ids.shape, np.nan, dtype=np.float32)
@@ -438,6 +573,7 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
     fetched by the next publish run. When the run is complete, older runs are deleted."""
     stats = Stats()
     started = time.monotonic()
+    full = threading.Event()  # set once a file did not fit: no more downloads this fill
     model, run = files.model, files.run
     vars, steps = list(files.vars), list(files.steps)
     if not keeping():
@@ -445,14 +581,17 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
     own = client is None
     client = client or httpx.Client(follow_redirects=True)
     try:
+        _ensure_reserve()
         todo = missing(model, run, vars, steps)
         stats.kept = len(vars) * len(steps) - len(todo)
         if todo:
             size = _size(model, client)
-            stored = _prepare_run(model, run)
+            stored = _prepare_unless_full(model, run)
+            if stored is None:
+                full.set()  # every one() below then returns at once
 
             def one(var: str, step: int) -> bool:
-                if budget_s is not None and time.monotonic() - started > budget_s:
+                if full.is_set() or (budget_s is not None and time.monotonic() - started > budget_s):
                     return False
                 data = _download(client, model, icon_native.url(model, var, run, step), stats)
                 if data is None:
@@ -463,7 +602,11 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
                     stats.add(model, failed=1)
                     return False
                 del data
-                _save(_file(model, run, var, step), values)
+                if not _keep(_file(model, run, var, step), values):
+                    full.set()
+                    stats.add(model, failed=1)
+                    totals.add(model, failed=1)
+                    return False
                 return True
 
             with ThreadPoolExecutor(PARALLEL) as pool:
@@ -471,10 +614,21 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
                 done = sum(f.result() for f in as_completed(futures))
             stats.missing = len(todo) - done
             stats.kept += done
-        if stats.missing == 0:
-            prune(model, vars, steps)
+        _tidy(model, vars, steps, stats, full.is_set())
     finally:
         if own:
             client.close()
         stats.seconds = time.monotonic() - started
     return stats
+
+
+def _tidy(model: str, vars: list[str], steps: list[int], stats: Stats, full: bool) -> None:
+    """After a fill: a complete run deletes the older ones. A full disk makes room for the next run:
+    old runs go by the same rules (the run served stays), and so do temporary files of killed processes."""
+    if full:
+        stats.full = totals.full = True
+        prune(model, vars, steps)
+        _remove_stray_tmp(model)
+    elif stats.missing == 0:
+        prune(model, vars, steps)
+    stats.reserve_used = totals.reserve_used
