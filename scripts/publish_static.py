@@ -991,13 +991,15 @@ class LadderWeather(NamedTuple):
         """The point's outlook hours from the ladder, up to the first hour no model has. Twice a day the
         newest complete ICON global run is 14-15 hours old and ends 1-2 hours short of 168; the outlook then
         simply ends there (owner, 20 Dec 2026: no Open-Meteo backup for those hours). None when more than
-        OUTLOOK_SHORT_OK hours are missing."""
+        OUTLOOK_SHORT_OK hours are missing. In such a short outlook the last hour has no rain (it comes from
+        the hour after, which no model has) and a rain symbol there turns to null, so that hour goes too, as
+        for Open-Meteo's outlook (open_meteo.without_empty_end; plan row 12, week 2)."""
         got = self.at.get(point)
         if got is None:
             return None
         sources = got[1][: open_meteo.OUTLOOK_HOURS]
         have = sources.index("") if "" in sources else len(sources)
-        return got[0][:have] if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
+        return open_meteo.without_empty_end(got[0][:have]) if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
 
 
 def _fog_inputs(step) -> list[str]:
