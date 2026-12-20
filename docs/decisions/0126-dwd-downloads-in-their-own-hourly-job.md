@@ -1,0 +1,27 @@
+# 0126. DWD downloads in their own hourly job
+
+- Date: 2026-12-20
+- Status: accepted (owner, Pi speed thread, 6 Dec 2026: the ladder's downloads in their own job at :50, the lake reload moved to 05:00 and 17:00 UTC once that job exists; started after the ladder was switched on, #884, 20 Dec 2026 17:05 CET (16:05 UTC))
+- Where: `scripts/dwd_download.py`, `backend/rowfrog/source_status.py` (`EXPECT`), `backend/tests/test_dwd_download.py`. The unit and timer live in the Pi's script folder.
+
+## Decision
+
+The DWD ladder's downloads (decision 0096: ICON-D2-RUC, ICON-D2, ICON-EU, ICON global, plus the fog-inputs test's fields, decision 0107) get their own job, `scripts/dwd_download.py`, started on the Pi every hour at :50 UTC. It registers every club's launch point and the test points in the run store (`dwd_store`), exactly as the publish run's "dwd ladder" step does, and fills the newest runs within 600 s (`RW_DWD_DOWNLOAD_BUDGET_S`). The publish runs at :00 and :30 then find the files there.
+
+Rollout, one step at a time (plan agreed with the Pi project, 6 Dec 2026):
+
+1. This job in RowFrog (nothing starts it yet).
+2. The unit and timer in the Pi's script folder; the Pi project adds the timer on the Pi.
+3. A few :50 runs are checked on the Pi.
+4. The publish runs stop downloading and only read the store.
+5. The lake reload moves to the 05:00 and 17:00 UTC runs.
+
+Until step 4 both download: the store writes every file through a temporary file and a rename, so a run never reads half a file, and a file the other job already has is not fetched again. Only if both work on the same new run at the same moment can a file be fetched twice (rare: the job normally ends by :53).
+
+## Logging
+
+As the Pi's other jobs: one line per model and one summary line (`dwd download: N files, X MB in, K failed; models ...`), the shared timing lines (`times: run ...`), a failed download as a warning on stderr (the next run fetches it), a job failure as an error on stderr with exit 1. Requests go to `sources_status.json` and the call log as the job `dwd-download`; the timing row to `timing/dwd_download_YYYY-MM.csv`. With `RW_DWD_LADDER=off` the job does nothing.
+
+## Why
+
+Downloads inside the publish runs make the club forecasts wait for DWD (ladder step median 37-45 s, up to 196 s on a first fill, Pi 5-19 Dec 2026). DWD's runs come at fixed times; fetching them at :50 means the :00 and :30 runs only read what is there. The lake reload can then move away from the D2 maps runs it collides with today.

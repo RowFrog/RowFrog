@@ -110,6 +110,7 @@ EXPECT: dict[str, dict[str, int | None]] = {
     "model-check": {"openmeteo": 720, "dwd": 720, "gkd": 720, "rowfrogapi": 720},  # 04:40 and 16:40 UTC
     "gkd-log": {"gkd": 1440},                                                       # 01:05 UTC
     "budget-check": {"rowfrogapi": 1440, "cloudflare": 1440},                       # 06:10 UTC
+    "dwd-download": {"dwd": 60},                                                    # hourly at :50 UTC (decision 0126)
     # rowfrog-follow.timer runs every 15 minutes but skips while a forecast run is active.
     "follow": {"github": 30},
 }
