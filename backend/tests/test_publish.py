@@ -451,6 +451,35 @@ def test_warn_cells_are_looked_up_once_and_warnings_read_in_bulk(monkeypatch):
     api.prepared.local_warnings.clear()
 
 
+def test_lake_warn_cells_are_kept_and_their_warnings_read_in_bulk(monkeypatch):
+    """Decision 0128: each German lake's own warn cells, looked up once, warnings in the bulk query."""
+    from rowfrog import api
+    from rowfrog.sources import dwd_warnings
+
+    looked, bulk = [], []
+
+    async def fake_cells(client, water, shores):
+        looked.append(len(shores))
+        return dwd_warnings.LakeCells(809188451, [[809188139], [], [809190152]][: len(shores)])
+
+    async def fake_bulk(client, cells):
+        bulk.append(sorted(cells))
+        return {c: (["fog"] if c == 809188139 else []) for c in cells}
+
+    monkeypatch.setattr(dwd_warnings, "fetch_lake_cells", fake_cells)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
+    state = publish.State(None)
+    api.prepared.lake_cell_warnings.clear()
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12))
+    assert looked == [3] and bulk == [[809188139, 809188451, 809190152]]
+    assert api.prepared.lake_cell_warnings["starnberger-see"] == ([], [["fog"], [], []])
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12, 30))
+    assert looked == [3], "cells are kept between runs"
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12) + timedelta(days=publish.WARN_CELL_DAYS + 1))
+    assert looked == [3, 3], "and looked up again after a while"
+    api.prepared.lake_cell_warnings.clear()
+
+
 def test_a_club_whose_launch_point_moved_gets_its_new_towns_warn_cell(monkeypatch):
     """Stale copies audit #9: the cell is kept with the point it was looked up for."""
     import dataclasses

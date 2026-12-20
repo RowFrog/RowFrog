@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import math
 import os
 import time
 import weakref
@@ -1022,6 +1023,37 @@ class LakeViewInputs(NamedTuple):
     warnings: list
     water_c: float | None
     now: datetime
+    # Per part of the lake, the shore towns' warnings (decision 0128); `warnings` then hold for the whole lake.
+    zone_warnings: list | None = None
+
+
+def _nearest_zone(grid: lake_view.Grid, point: locations.Point) -> int:
+    """The part of the lake whose water cell lies nearest to `point`."""
+    if not grid.points:
+        return 0
+    k = math.cos(math.radians(point.lat))
+    i = min(range(len(grid.points)),
+            key=lambda j: ((grid.points[j][0] - point.lon) * k) ** 2 + (grid.points[j][1] - point.lat) ** 2)
+    return grid.zone_of[i]
+
+
+def lake_warnings(lake_id: str, grid: lake_view.Grid, clubs: list, first: list) -> tuple[list, list | None]:
+    """The lake view's warnings for the whole lake and per part (decision 0128, owner 20 Dec 2026).
+
+    `first`: the warnings of the lake's first club (DWD's lake warnings are per lake area, so they
+    hold for the whole lake). Local warnings come from the lake's own warn cells when the run found
+    them (prepared.lake_cell_warnings: the water's own cell for the whole lake, the shore towns per
+    part). Without those, each club's own local warnings count for its part of the lake, for the
+    clubs whose warnings the run has; before, the first club's held for the whole lake."""
+    whole = [w for w in first if w.kind == "lake"]
+    if (cells := prepared.lake_cell_warnings.get(lake_id)) and len(cells[1]) == len(grid.zones):
+        return whole + list(cells[0]), [list(part) for part in cells[1]]
+    parts: list[list] = [[] for _ in grid.zones]
+    for i, club in enumerate(clubs):
+        local = [w for w in first if w.kind != "lake"] if i == 0 else prepared.local_warnings.get(club.id)
+        if local:
+            parts[_nearest_zone(grid, club.launch_point)].extend(local)
+    return whole, parts
 
 
 async def lake_view_inputs(lake_id: str) -> LakeViewInputs:
@@ -1055,9 +1087,9 @@ async def lake_view_inputs(lake_id: str) -> LakeViewInputs:
             if station := water_stations.for_lake(lake, clubs):
                 water = (await _water(client, station, now))[0]
             run.lake_views[lake_id] = (time.monotonic(), (weather, water))
-        # DWD lake warnings are per lake area, so any club on the lake finds them.
-        warnings = (await _warnings(client, clubs[0], now))[1] if clubs else []
-    return LakeViewInputs(lake_id, grid, weather, warnings, water.celsius if water else None, now)
+        first = (await _warnings(client, clubs[0], now))[1] if clubs else []
+    warnings, zone_warnings = lake_warnings(lake_id, grid, clubs, first)
+    return LakeViewInputs(lake_id, grid, weather, warnings, water.celsius if water else None, now, zone_warnings)
 
 
 def lake_view_json(inputs: LakeViewInputs) -> tuple[dict | None, str | None]:
@@ -1076,14 +1108,14 @@ _LIGHT_DIGIT = {light: str(int(light)) for light in Light}
 def build_lake_view(inputs: LakeViewInputs) -> dict:
     """The lake view's JSON from what lake_view_forecast loaded, without any network,
     so the publishing job can build several lake views at once on separate cores."""
-    lake_id, grid, weather, warnings, water_c, now = inputs
+    lake_id, grid, weather, warnings, water_c, now, zone_warnings = LakeViewInputs(*inputs)
     lake = _locations.lakes[lake_id]
     clubs = _locations.clubs_on(lake_id)
     weather = [_from_now(w, now) for w in weather]
     sample = bool(SAMPLE_LAKE_WIND)
     if sample:
         weather = _sample_wind(weather)
-    hours = lake_view.lake_hours(grid, weather, warnings, water_c)
+    hours = lake_view.lake_hours(grid, weather, warnings, water_c, zone_warnings=zone_warnings)
     return {
         "lakeId": lake.id,
         "name": lake.name,
@@ -1118,6 +1150,11 @@ def build_lake_view(inputs: LakeViewInputs) -> dict:
                     "light": h.lake_wide_light.name.lower(),
                     "reasons": _reasons_json(h.lake_wide, h.warning_topic),
                 },
+                # Per part of the lake, its shore towns' warnings, only in hours that have one (decision 0128).
+                **({"zoneWide": [
+                    {"light": max((light for _, light in z), default=Light.GREEN).name.lower(), "reasons": _reasons_json(z, t)}
+                    for z, t in zip(h.zone_wide, h.zone_warning_topic, strict=True)
+                ]} if h.zone_wide else {}),
                 # One digit per water cell: 0 green, 1 amber, 2 red.
                 "lights": "".join(map(_LIGHT_DIGIT.__getitem__, h.lights)),
                 # Waves in whole millimetres, so the maps can blend them finely: in whole centimetres a

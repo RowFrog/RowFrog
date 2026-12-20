@@ -286,6 +286,67 @@ async def fetch_warn_cell(client: httpx.AsyncClient, lon: float, lat: float) -> 
     return int(features[0]["properties"]["WARNCELLID"]) if features else None
 
 
+# Points per shore line in an area query: keeps the address short; the shore is simplified anyway.
+SHORE_POINTS_PER_QUERY = 60
+
+
+@dataclass(frozen=True)
+class LakeCells:
+    """The DWD warn cells a lake's warnings come from (decision 0128, owner 20 Dec 2026).
+
+    `lake`: the cell the water itself lies in, when all of it lies in one (Starnberger See:
+    "gemeindefreies Gebiet Starnberger See"); its warnings hold for the whole lake. `parts`: per
+    part of the lake (Grid.zones), the cells of the shore towns it borders, `lake` left out."""
+
+    lake: int | None
+    parts: list[list[int]]
+
+    def all(self) -> list[int]:
+        return sorted({c for part in self.parts for c in part} | ({self.lake} if self.lake is not None else set()))
+
+
+def _cells(geojson: dict) -> list[int]:
+    return sorted({int(f["properties"]["WARNCELLID"]) for f in geojson.get("features") or []})
+
+
+def _thin(points: list[tuple[float, float]], most: int) -> list[tuple[float, float]]:
+    """At most `most` points, evenly picked, first and last kept."""
+    if len(points) <= most:
+        return points
+    step = (len(points) - 1) / (most - 1)
+    return [points[round(i * step)] for i in range(most)]
+
+
+async def fetch_lake_cells(
+    client: httpx.AsyncClient, water: list[tuple[float, float]], shores: list[list[list[tuple[float, float]]]]
+) -> LakeCells:
+    """The warn cells of a lake: `water` are (lon, lat) points on the water (the forecast points),
+    `shores` per part of the lake the runs of its shore line, (lon, lat). One query for the water,
+    one per part. Cells rarely change: the caller keeps the answer."""
+
+    async def query(cql: str) -> list[int]:
+        data = await _get_json(
+            client, WFS_URL,
+            params=_query(typeName="dwd:Warngebiete_Gemeinden", propertyName="WARNCELLID", CQL_FILTER=cql),
+            timeout=30,
+        )
+        return _cells(data)
+
+    # GeoServer reads EPSG:4326 in latitude-longitude order in WFS 2.0 (as fetch_warn_cell).
+    on_water = await query("INTERSECTS(SHAPE,MULTIPOINT(" + ",".join(f"({lat} {lon})" for lon, lat in water) + "))")
+    lake = on_water[0] if len(on_water) == 1 else None
+    parts = []
+    for runs in shores:
+        lines = [_thin(run, SHORE_POINTS_PER_QUERY) for run in runs if len(run) >= 2]
+        if not lines:
+            parts.append([])
+            continue
+        cql = "INTERSECTS(SHAPE,MULTILINESTRING(" + ",".join(
+            "(" + ",".join(f"{lat} {lon}" for lon, lat in line) + ")" for line in lines) + "))"
+        parts.append([c for c in await query(cql) if c != lake])
+    return LakeCells(lake, parts)
+
+
 # Cells per query: keeps the address well under the length web servers accept.
 CELLS_PER_QUERY = 150
 

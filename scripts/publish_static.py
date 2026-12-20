@@ -483,6 +483,8 @@ class State:
         self.landsat_read: dict[str, str] = {}
         # club -> (looked up, DWD warn cell or None, launch point "lat,lon" it was looked up for)
         self.warn_cells: dict[str, tuple] = {}
+        # lake -> (looked up, grid key, dwd_warnings.LakeCells as (lake cell, cells per part)), decision 0128
+        self.lake_cells: dict[str, tuple] = {}
         # The ICON-D2 run the weather maps were last made from.
         self.maps_run: datetime | None = None
         # When each ICON-D2 run started, came to Open-Meteo and was first seen by a run.
@@ -508,6 +510,7 @@ class State:
                 self.water_logged = saved.get("water_logged", {})
                 self.landsat_read = saved.get("landsat_read", {})
                 self.warn_cells = saved.get("warn_cells", {})
+                self.lake_cells = saved.get("lake_cells", {})
                 self.maps_run = saved.get("maps_run")
                 self.model_runs = saved.get("model_runs", [])
                 self.club_runs = saved.get("club_runs", {})
@@ -571,6 +574,7 @@ class State:
             "levels": api.prepared.last_levels,
             "warnings": api.prepared.last_warnings,
             "warn_cells": self.warn_cells,
+            "lake_cells": self.lake_cells,
             "maps_run": self.maps_run,
             "model_runs": self.model_runs,
             "file_prints": self.file_prints,
@@ -858,6 +862,76 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
             primed += 1
     queries = -(-len(by_cell) // dwd_warnings.CELLS_PER_QUERY)
     print(f"  local warnings for {primed} of {len(clubs)} clubs in {queries} DWD queries ({looked} warn cells looked up)")
+
+
+# Lakes whose warn cells (decision 0128) one run looks up at most: 1 + parts queries each, so the
+# first fill of about 314 German lakes spreads over a few runs; DWD answers them in well under a second.
+LAKE_CELL_LOOKUPS = 40
+
+
+def _lake_cells_due(state: State, lake_id: str, key: str, now: datetime) -> bool:
+    kept = state.lake_cells.get(lake_id)
+    return kept is None or kept[1] != key or now - kept[0] > timedelta(days=WARN_CELL_DAYS)
+
+
+def lake_cell_warnings(state: State, lake_ids: list[str], now: datetime) -> None:
+    """The local DWD warnings of each German lake's own warn cells (decision 0128, owner 20 Dec 2026):
+    the cell its water lies in, for the whole lake, and the shore towns per part of the lake.
+    Looks up the cells that are due (kept WARN_CELL_DAYS, again when the lake's grid changes), then
+    reads the warnings of all cells in the bulk query, and hands them to the API
+    (prepared.lake_cell_warnings). A lake without cells takes each club's warnings for its part."""
+    catalog = locations.load()
+    german = [i for i in lake_ids if any(c.country == "de" for c in catalog.clubs_on(i))]
+    if not german:
+        return
+    for lake_id in german:  # a failed query below must not leave an older run's warnings
+        api.prepared.lake_cell_warnings.pop(lake_id, None)
+    grids, due = {}, []
+    for lake_id in german:
+        try:
+            grid = api.lake_grid(lake_id, outlines.load(lake_id))
+        except (OSError, ValueError, TypeError):
+            continue
+        key = lake_view.grid_key(grid)
+        grids[lake_id] = (grid, key)
+        if _lake_cells_due(state, lake_id, key, now):
+            due.append(lake_id)
+    due = due[:LAKE_CELL_LOOKUPS]
+
+    async def load() -> dict[int, list] | None:
+        async with httpx.AsyncClient() as client:
+            for lake_id in due:
+                grid, key = grids[lake_id]
+                try:
+                    found = await dwd_warnings.fetch_lake_cells(client, grid.samples, lake_view.shore_runs(grid))
+                except (httpx.HTTPError, ValueError, KeyError) as e:
+                    print(f"  lake warn cells for {lake_id} failed: {e!r}")
+                    continue
+                state.lake_cells[lake_id] = (now, key, (found.lake, found.parts))
+            cells = {c for i in grids if i in state.lake_cells for c in _lake_cells(state, i).all()}
+            try:
+                return await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
+            except (httpx.HTTPError, ValueError, KeyError) as e:
+                print(f"  lake warnings failed, each club's count for its part: {e!r}")
+                return None
+
+    by_cell = asyncio.run(load())
+    if by_cell is None:
+        return
+    primed = 0
+    for lake_id, (_grid, key) in grids.items():
+        if lake_id not in state.lake_cells or state.lake_cells[lake_id][1] != key:
+            continue
+        cells = _lake_cells(state, lake_id)
+        whole = by_cell.get(cells.lake, []) if cells.lake is not None else []
+        api.prepared.lake_cell_warnings[lake_id] = (whole, [[w for c in part for w in by_cell.get(c, [])] for part in cells.parts])
+        primed += 1
+    print(f"  lake warnings for {primed} of {len(german)} lakes ({len(due)} lakes' warn cells looked up)")
+
+
+def _lake_cells(state: State, lake_id: str) -> dwd_warnings.LakeCells:
+    lake, parts = state.lake_cells[lake_id][2]
+    return dwd_warnings.LakeCells(lake, [list(p) for p in parts])
 
 
 def _warn_cell_reason(state: State, club: locations.Club, now: datetime) -> str | None:
@@ -3026,6 +3100,7 @@ def publish_part(plan: RunPlan, part: list, part_lakes: list[str], totals: PartT
         clubs_written()
     new_views = [i for i in ready_lakes if i not in totals.viewed]
     with timing.step("lake views"):
+        lake_cell_warnings(state, new_views, now)
         totals.views += lake_views(plan.out, new_views,
                                    weather_at={i: state.lakes[i][0] for i in new_views if i in state.lakes})
     totals.viewed.update(new_views)
