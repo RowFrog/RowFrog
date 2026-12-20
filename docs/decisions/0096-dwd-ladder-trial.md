@@ -43,3 +43,11 @@ The rows are built the way Open-Meteo sends them and go through `open_meteo.pars
 
 - Option 1 (Open-Meteo after 78 h): about 4 GB a day less and less code, but a change of route at 78 h; kept as the fallback.
 - Fetching ICON-D2 from step 0 as a stand-in when RUC is missing: about 1.4 GB a day more; the store keeps the last good RUC run for up to 6 hours instead, then Open-Meteo fills (phase 2).
+
+## Before switching on (19-20 Dec 2026)
+
+- Station comparison (20 DWD stations, 12-18 Dec): the ladder is about as accurate as Open-Meteo's ICON; slightly worse temperature at the shortest lead times, better wind and better humidity at 48 h. Pi load review (701 runs, 5-19 Dec): no objection.
+- Outlook: twice a day (about 14-15 and 02-03 UTC) the newest complete ICON global run is 14-15 hours old and ends 1-2 hours short of 168. The outlook then ends where the ladder ends (up to `OUTLOOK_SHORT_OK` = 3 hours short); there is no Open-Meteo backup for those hours (owner, 20 Dec 2026). Loading only those last hours from Open-Meteo was looked at and dropped: Open-Meteo counts at least one call per request, so it would cost about as much as a whole outlook (about 2-5 calls a day) and mix two sources in one chart.
+- Rain and snow for Schneeregen come from DWD (RAIN_GSP/SNOW_GSP, RAIN_CON/SNOW_CON) with the same rule; UV stays with Open-Meteo's default models, which take it from NOAA GFS (checked 19 Dec).
+- Next: the ladder as a permanent entry in the model check (own PR).
+

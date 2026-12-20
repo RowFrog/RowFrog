@@ -162,6 +162,8 @@ NEW_USED_PER_DAY = 0
 # (14 variables plus a UV call), so it is loaded for used clubs only, after
 # every model run (3 hours): about 19 calls a day per used club.
 OUTLOOK_HOURS = 3
+# With the DWD ladder, an outlook may end this many hours short of 168 (decision 0096).
+OUTLOOK_SHORT_OK = 3
 # Lakes nobody uses are loaded twice a day, at a different hour from the clubs
 # (04:00 and 16:00 UTC), so no single run takes too many calls.
 LAKE_OTHER_HOURS = 12
@@ -922,7 +924,7 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
         async with httpx.AsyncClient() as client:
             for club in stale:
                 point = (club.launch_point.lat, club.launch_point.lon)
-                hours = this_run.ladder.full(point, open_meteo.OUTLOOK_HOURS)
+                hours = this_run.ladder.outlook(point)
                 before = [
                     h for h in (state.outlooks.get(club.id, (None, None))[1] or [])
                     if start - timedelta(hours=open_meteo.OUTLOOK_PAST_HOURS) <= h.time < start
@@ -954,7 +956,7 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
     stale = [c for c in clubs if c.id in used and due(state.outlooks.get(c.id, (None,))[0], now, OUTLOOK_HOURS)]
     ladder = [
         c for c in stale
-        if this_run.ladder is not None and this_run.ladder.full((c.launch_point.lat, c.launch_point.lon), open_meteo.OUTLOOK_HOURS) is not None
+        if this_run.ladder is not None and this_run.ladder.outlook((c.launch_point.lat, c.launch_point.lon)) is not None
     ]
     rest = [c for c in stale if c not in ladder]
     with call_log.part(True):
@@ -984,6 +986,18 @@ class LadderWeather(NamedTuple):
         if got is None or "" in got[1][:hours]:
             return None
         return got[0][:hours]
+
+    def outlook(self, point: tuple[float, float]) -> list | None:
+        """The point's outlook hours from the ladder, up to the first hour no model has. Twice a day the
+        newest complete ICON global run is 14-15 hours old and ends 1-2 hours short of 168; the outlook then
+        simply ends there (owner, 20 Dec 2026: no Open-Meteo backup for those hours). None when more than
+        OUTLOOK_SHORT_OK hours are missing."""
+        got = self.at.get(point)
+        if got is None:
+            return None
+        sources = got[1][: open_meteo.OUTLOOK_HOURS]
+        have = sources.index("") if "" in sources else len(sources)
+        return got[0][:have] if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
 
 
 def _fog_inputs(step) -> list[str]:
