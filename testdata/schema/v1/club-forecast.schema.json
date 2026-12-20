@@ -796,7 +796,11 @@
                 "type": "string"
               },
               "instruction": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-count-null": true
               },
               "kind": {
                 "type": "string"

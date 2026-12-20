@@ -392,7 +392,7 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
     second, small call; without it the outlook simply has no UV values.
     """
     params = request_params((lat, lon), OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=hourly)
-    hours = parse(await _get(client, BASE_URL, params))
+    hours = without_empty_end(parse(await _get(client, BASE_URL, params)))
     if all(h.uv_index is None for h in hours):
         uv_params = {k: v for k, v in params.items() if k != "models"}
         uv_params["hourly"] = "uv_index"
@@ -403,6 +403,21 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
         except (httpx.HTTPError, KeyError, ValueError):
             pass
     return hours
+
+
+def without_empty_end(hours: list[ForecastHour]) -> list[ForecastHour]:
+    """The outlook without its trailing hours that have no temperature or no rain.
+
+    The last hour never has rain (rain_to_hour_start takes it from the next hour), and a rain
+    symbol there turns to null with it. And while Open-Meteo is still loading DWD's newest global
+    run (outlooks loaded at 04 and 16 UTC), the run before ends a few hours short of the 168:
+    those hours came back empty. Both made the schema check say DIFF (plan row 12, week 2,
+    19 Dec 2026); the charts now end where the data ends.
+    """
+    end = len(hours)
+    while end and (hours[end - 1].temperature_c is None or hours[end - 1].precipitation_mm is None):
+        end -= 1
+    return hours[:end]
 
 
 async def fetch_uv(client: httpx.AsyncClient, lat: float, lon: float) -> dict[datetime, float | None]:

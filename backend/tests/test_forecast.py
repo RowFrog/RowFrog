@@ -184,6 +184,23 @@ def test_outlook_takes_uv_from_the_default_models_when_icon_has_none():
     assert all(h.uv_index == 3.1 for h in hours)
 
 
+def test_outlook_ends_where_temperature_and_rain_end():
+    """The last hour has no rain after the shift (and a rain symbol there turns to null), and while
+    Open-Meteo loads DWD's newest global run the hours past the run before come back empty."""
+    hourly = {
+        "time": [f"2026-12-26T0{h}:00" for h in range(5)],
+        "temperature_2m": [1.0, 1.1, 1.2, None, None],
+        "relative_humidity_2m": [90, 90, 90, None, None],
+        "precipitation": [0, 0.2, 0.4, None, None],
+        "weather_code": [3, 61, 61, None, None],
+    }
+    hours = open_meteo.without_empty_end(open_meteo.parse({"hourly": hourly}))
+    assert [h.time.hour for h in hours] == [0, 1]
+    assert [h.weather_code for h in hours] == [61, 61]
+    assert all(h.apparent_temperature_c is not None and h.precipitation_mm is not None for h in hours)
+    assert open_meteo.without_empty_end([]) == []
+
+
 def test_fetch_many_reads_one_forecast_per_point():
     import asyncio
 
