@@ -21,7 +21,7 @@ MACHINE_SETTINGS = (
     "RADAR_SOURCE", "ROWFROG_BUILD", "ROWFROG_COMMIT", "ROWFROG_ICE_MASK",
     "RW_APP_DIR", "RW_CONNECTION_STATE", "RW_DWD_DECODE_THREADS", "RW_DWD_DOWNLOAD_BUDGET_S", "RW_DWD_LADDER",
     "RW_DWD_LADDER_BUDGET_S", "RW_DWD_LAKES", "RW_DWD_LAKES_LIGHTS", "RW_DWD_PUBLISH_DOWNLOADS", "RW_DWD_STORE",
-    "RW_DWD_STORE_DIR", "RW_DWD_TOP_UP_BUDGET_S",
+    "RW_DWD_STORE_DIR", "RW_DWD_STORE_RESERVE_MB", "RW_DWD_TOP_UP_BUDGET_S",
     "RW_FOG_IFS", "RW_FOG_INPUTS", "RW_FOG_INPUTS_BUDGET_S", "RW_FOG_INPUTS_DIR", "RW_FROZEN_NOW", "RW_HELPERS", "RW_OPEN_METEO_TAPE", "RW_OPEN_METEO_TAPE_MODE",
     "RW_SAMPLE_FROST_CLUBS", "RW_SAMPLE_LAKE_WIND", "RW_SAMPLE_SATELLITE_WATER",
     "RW_SAMPLE_WARNING_CLUBS", "RW_SLEET", "RW_SLEET_MAX_C", "RW_SLEET_MIN_C", "RW_TIMING",
@@ -95,3 +95,9 @@ lake views' shadow, dwd_lakes); tests stay offline."""
     monkeypatch.setenv("RW_FOG_IFS", "off")
     monkeypatch.setenv("RW_DWD_LADDER", "off")
     monkeypatch.setenv("RW_DWD_LAKES", "off")
+
+
+@pytest.fixture(autouse=True)
+def no_dwd_store_reserve(monkeypatch):
+    """No 200 MB placeholder file in every test's DWD store; the reserve tests set their own size."""
+    monkeypatch.setenv("RW_DWD_STORE_RESERVE_MB", "0")

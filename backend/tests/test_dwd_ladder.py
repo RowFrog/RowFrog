@@ -1,5 +1,6 @@
 """The DWD ladder (decision 0096): hourly club forecasts from ICON-D2-RUC, ICON-D2, ICON-EU and ICON global."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -442,3 +443,13 @@ def test_the_ladder_outlook_needs_all_but_the_last_few_hours():
     assert _ladder_weather(publish, point, gap_at=164).outlook(point) is None
     assert _ladder_weather(publish, point, gap_at=10).outlook(point) is None
     assert _ladder_weather(publish, (1.0, 2.0)).outlook(point) is None
+
+
+def test_a_short_ladder_outlook_drops_its_last_hour_without_rain():
+    """Its last hour's rain would come from the missing hour after it; the symbol would be null."""
+    publish = _publish()
+    point = (47.9, 11.3)
+    weather = _ladder_weather(publish, point, gap_at=166)
+    built, sources = weather.at[point]
+    built[165] = replace(built[165], precipitation_mm=None, weather_code=None)
+    assert len(weather.outlook(point)) == 165

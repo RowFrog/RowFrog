@@ -860,6 +860,19 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
     print(f"  local warnings for {primed} of {len(clubs)} clubs in {queries} DWD queries ({looked} warn cells looked up)")
 
 
+def lake_warnings(state: State, lake_ids: list[str], now: datetime) -> None:
+    """The local DWD warnings of each lake's first club (the club its view takes them from), in the
+    bulk query of local_warnings, for clubs this run has not loaded yet. Called right before the
+    lake views load, so the warnings are as fresh as when each lake asked DWD on its own: in a lake
+    reload run that was about 314 requests of up to 30 s each (20 Dec 2026). A club whose cell is
+    unknown, or every club when the query fails, still asks DWD itself."""
+    catalog = locations.load()
+    firsts = [clubs[0] for lake_id in lake_ids if (clubs := catalog.clubs_on(lake_id))]
+    todo = list({c.id: c for c in firsts if c.id not in api.prepared.local_warnings}.values())
+    if todo:
+        local_warnings(state, todo, now)
+
+
 def _warn_cell_reason(state: State, club: locations.Club, now: datetime) -> str | None:
     """Why the club's warn cell is looked up again ("new", "old", "unplaced", "moved"), or None."""
     kept = state.warn_cells.get(club.id)
@@ -991,13 +1004,15 @@ class LadderWeather(NamedTuple):
         """The point's outlook hours from the ladder, up to the first hour no model has. Twice a day the
         newest complete ICON global run is 14-15 hours old and ends 1-2 hours short of 168; the outlook then
         simply ends there (owner, 20 Dec 2026: no Open-Meteo backup for those hours). None when more than
-        OUTLOOK_SHORT_OK hours are missing."""
+        OUTLOOK_SHORT_OK hours are missing. In such a short outlook the last hour has no rain (it comes from
+        the hour after, which no model has) and a rain symbol there turns to null, so that hour goes too, as
+        for Open-Meteo's outlook (open_meteo.without_empty_end; plan row 12, week 2)."""
         got = self.at.get(point)
         if got is None:
             return None
         sources = got[1][: open_meteo.OUTLOOK_HOURS]
         have = sources.index("") if "" in sources else len(sources)
-        return got[0][:have] if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
+        return open_meteo.without_empty_end(got[0][:have]) if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
 
 
 def _fog_inputs(step) -> list[str]:
@@ -2155,8 +2170,9 @@ SCHEMA_LINES_MAX = 3  # problems printed per run; the rest are only counted
 # schema_s shows what it really costs there.
 # 30 s since 12 Dec 2026 (owner: every file checked): 5-12 Dec on the Pi a file took about
 # 18 ms, so an all-club run's ~935 files need about 17 s; 10 s skipped ~370 of them.
-# Re-checked with the week's results (schema_skipped > 0 or schema_s near the limit -> raise).
-SCHEMA_BUDGET_S = 30.0
+# 60 s since 19 Dec 2026 (week 2): the all-club runs (~994 files) hit 30 s 39 times in a week and
+# skipped up to 318 files; checking them all takes about 42 s. Other runs take under a second.
+SCHEMA_BUDGET_S = 60.0
 
 
 def check_schema(path: Path, body) -> None:
@@ -3033,6 +3049,7 @@ def publish_part(plan: RunPlan, part: list, part_lakes: list[str], totals: PartT
         clubs_written()
     new_views = [i for i in ready_lakes if i not in totals.viewed]
     with timing.step("lake views"):
+        lake_warnings(state, new_views, now)
         totals.views += lake_views(plan.out, new_views,
                                    weather_at={i: state.lakes[i][0] for i in new_views if i in state.lakes})
     totals.viewed.update(new_views)
