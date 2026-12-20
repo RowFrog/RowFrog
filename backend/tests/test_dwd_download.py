@@ -160,3 +160,13 @@ def test_main_does_nothing_with_the_ladder_off(records, monkeypatch, capsys):
     assert dwd_download.main() == 0
     assert "ladder off" in capsys.readouterr().out
     assert "job" not in records
+
+
+def test_the_figures_go_into_the_timing_row(monkeypatch):
+    got = {}
+    monkeypatch.setattr(timing, "value", lambda name, number: got.__setitem__(name, number))
+    stats = dwd_store.Stats()
+    stats.add("icon-d2-ruc", requests=3, nbytes=2_500_000)
+    stats.add("icon-eu", requests=1, failed=1)
+    dwd_download.to_timing(stats)
+    assert got == {"files": 4, "mb_in": 2.5, "failed": 1, "models": 2}
