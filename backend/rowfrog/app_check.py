@@ -23,7 +23,7 @@ from __future__ import annotations
 import csv
 import json
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -32,7 +32,7 @@ import httpx
 from . import source_status
 from .sources import gkd
 
-UTC = timezone.utc
+UTC = UTC
 LOCAL = ZoneInfo("Europe/Berlin")
 
 # GKD table pages per measured value. The river name in the meteo paths does not
@@ -170,7 +170,7 @@ def fetch_table(client: httpx.Client, kind: str, station: str) -> dict[datetime,
 
 
 def log_path(data_dir: Path, kind: str, station: str) -> Path:
-    return data_dir / "measured" / "gkd" / f"{kind}-{station}.csv"
+    return data_dir / "measured" / "gkd" / f"{kind}_{station}.csv"
 
 
 def read_log(path: Path) -> dict[datetime, float]:

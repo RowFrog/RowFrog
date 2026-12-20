@@ -1,7 +1,7 @@
 name: Missing lake outlines
 # By hand only: fetches the OpenStreetMap outline of every lake in the club
-# catalogs that has none yet (scripts/fetch_missing_outlines.py) and commits
-# the new data/outlines files. Existing outlines are never changed. Read the
+# catalogs that has none yet (scripts/fetch_missing_outlines.py) and hands
+# the new data/outlines files in as a pull request (decision 0118). Existing outlines are never changed. Read the
 # report in the job summary: lines marked "CHECK BY HAND" were picked without
 # a matching name. Optional input: lake ids, space separated. Run it on main:
 # a bot commit on a pull request branch holds its checks.
@@ -15,6 +15,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 concurrency:
   group: missing-outlines-${{ github.ref }}
@@ -55,18 +58,12 @@ jobs:
           for f in sorted(glob.glob("data/outlines/*.geojson")):
               outlines.load(f.split("/")[-1][:-8])
           print("all outlines load")'
-      - name: Commit the outlines (also the ones fetched before a time-out)
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
         if: always()
-        run: |
-          git add data/outlines
-          if git diff --cached --quiet; then
-            echo "No new outlines."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "Outlines for lakes that had none (OpenStreetMap, part ${{ matrix.shard }})"
-            for i in 1 2 3 4 5; do
-              git pull --rebase && git push && break
-              sleep $((i * 5))
-            done
-          fi
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/outlines
+          name: missing-outlines-${{ matrix.shard }}
+          title: "Outlines for lakes that had none (OpenStreetMap, part ${{ matrix.shard }})"

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 
 import httpx
 
@@ -21,10 +22,8 @@ def test_open_meteo_counts_as_down_after_calls_in_a_row_fail(monkeypatch):
     async def run():
         async with _client(unreachable) as client:
             for _ in range(open_meteo.DOWN_AFTER + 3):
-                try:
+                with contextlib.suppress(httpx.HTTPError):
                     await open_meteo._get(client, open_meteo.BASE_URL, {"latitude": "48", "longitude": "11"})
-                except httpx.HTTPError:
-                    pass
 
     asyncio.run(run())
     # Each failing call is tried twice; after DOWN_AFTER of them nothing more is asked.
@@ -50,8 +49,8 @@ def test_daily_air_temperatures_pause_after_two_lakes_fail(monkeypatch):
     from rowfrog import api
 
     monkeypatch.setattr(api.prepared, "ice_temps", {})
-    monkeypatch.setattr(api, "_air_days_failed", 0)
-    monkeypatch.setattr(api, "_air_days_paused_until", 0.0)
+    monkeypatch.setattr(api.run, "air_days_failed", 0)
+    monkeypatch.setattr(api.run, "air_days_paused_until", 0.0)
     asked = []
 
     async def unreachable(client, lat, lon):

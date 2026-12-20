@@ -1,9 +1,9 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from rowfrog import river
 from rowfrog.score import HourConditions, Light, assess
 
-NOW = datetime(2026, 10, 28, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 28, 15, tzinfo=UTC)
 # Like Köln on the Rhine: mean water 300 cm, mean high water 700, shipping stops at 830.
 KOELN = river.Gauge("koeln", "Köln", "Rhein", 688.0, 50.94, 6.96, 1.9, ("W", "Q"),
                     {"W": {"MW": 300, "MHW": 700, "HSW I": 830, "HSW II": 1000}, "Q": {"MQ": 2100}})
@@ -50,16 +50,16 @@ def test_speed_from_discharge_width_and_depth():
 
 
 def test_river_now_and_its_light():
-    now = river.now_at(KOELN, levels(840, 845, 850, 852, 855, 857, 860), levels(6000), [], 400, "Rhein", NOW)
+    now = river.now_at(KOELN, (levels(840, 845, 850, 852, 855, 857, 860), levels(6000), []), 400, "Rhein", NOW)
     assert (now.state, now.trend, now.speed_measured) == ("shipping_stopped", "rising", False)
     assert now.light == ("shipping_stopped", Light.RED)
-    high = river.now_at(KOELN, levels(720), levels(2100), [], 400, "Rhein", NOW)
+    high = river.now_at(KOELN, (levels(720), levels(2100), []), 400, "Rhein", NOW)
     assert high.light == ("high_water", Light.AMBER)
-    fast = river.now_at(KOELN, levels(300), [], levels(2.7), None, "Rhein", NOW)
+    fast = river.now_at(KOELN, (levels(300), [], levels(2.7)), None, "Rhein", NOW)
     assert fast.speed_measured and fast.light == ("current", Light.RED)
-    calm = river.now_at(KOELN, levels(300), levels(500), [], 400, "Rhein", NOW)
+    calm = river.now_at(KOELN, (levels(300), levels(500), []), 400, "Rhein", NOW)
     assert calm.light is None
-    assert river.now_at(KOELN, [river.Reading(NOW - timedelta(hours=7), 300)], [], [], 400, "Rhein", NOW) is None, "too old"
+    assert river.now_at(KOELN, ([river.Reading(NOW - timedelta(hours=7), 300)], [], []), 400, "Rhein", NOW) is None, "too old"
 
 
 def test_river_reason_in_the_verdict():
@@ -68,7 +68,7 @@ def test_river_reason_in_the_verdict():
 
 
 def test_json_block():
-    now = river.now_at(KOELN, levels(300, 301), levels(2000), [], 400, "Rhein", NOW)
+    now = river.now_at(KOELN, (levels(300, 301), levels(2000), []), 400, "Rhein", NOW)
     block = river.to_json(now, KOELN)
     assert block["gauge"]["shippingStopsCm"] == 830 and block["now"]["state"] == "normal"
     assert block["now"]["light"] == "green" and len(block["now"]["history"]) == 2
@@ -95,7 +95,7 @@ def test_river_clubs_forecast_carries_the_gauge(monkeypatch):
     async def no_warnings(client, club, now):
         return {"status": "ok", "lakeArea": None, "items": []}, []
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async def series(client, station, name, days=2):
         values = {"W": [840, 850, 860], "Q": [6000, 6100, 6200]}[name]
@@ -112,11 +112,11 @@ def test_river_clubs_forecast_carries_the_gauge(monkeypatch):
     monkeypatch.setattr(api, "_air_days", nothing)
     monkeypatch.setattr(river, "gauge_for", lambda club_id: KOELN if club_id == club.id else None)
     monkeypatch.setattr(api.pegelonline, "fetch_series", series)
-    api._cache.clear()
-    api._gauge_cache.clear()
+    api.run.forecasts.clear()
+    api.run.gauges.clear()
     body = TestClient(api.app).get(f"/clubs/{club.id}/forecast").json()
-    api._cache.clear()
-    api._gauge_cache.clear()
+    api.run.forecasts.clear()
+    api.run.gauges.clear()
     assert body["river"]["now"]["state"] == "shipping_stopped"
     assert body["river"]["gauge"]["name"] == "Köln"
     first = body["hours"][0]
@@ -131,3 +131,77 @@ def test_groynes_covered():
     # The Main is held by weirs and has no groynes.
     main = river.Gauge("ffm", "FRANKFURT OSTHAFEN", "MAIN", 35.0, 50.1, 8.7, 1.0, ("W",), {"W": {"MW": 177, "MHW": 361}})
     assert not river.groynes_covered(400, main)
+
+
+# Heidelberg Up on the Neckar: "Abflussermittlung unter W=221cm nicht möglich" (owner 18 Dec 2026).
+HEIDELBERG = river.Gauge("hd", "Heidelberg Up", "Neckar", 26.1, 49.41, 8.72, 0.8, ("Q", "W"), {"W": {"MW": 220}}, 221.0)
+
+
+def test_discharge_limit_from_the_station_remark():
+    assert river.q_min_from_remark("Abflussermittlung unter W=221cm nicht möglich") == 221
+    assert river.q_min_from_remark("Abflussermittlung unter W = 120cm aktuell nicht möglich") == 120
+    assert river.q_min_from_remark("Pegel wird umgebaut") is None
+    assert river.q_min_from_remark(None) is None
+    assert not river.discharge_expected(HEIDELBERG, 203)
+    assert river.discharge_expected(HEIDELBERG, 221) and river.discharge_expected(HEIDELBERG, None)
+    assert river.discharge_expected(KOELN, 100), "no limit known: Q is always expected"
+
+
+def test_missing_discharge_is_explained():
+    low = river.now_at(HEIDELBERG, (levels(203), [], []), 100, "Neckar", NOW)
+    assert (low.speed_ms, low.speed_note) == (None, "low_water")
+    high = river.now_at(HEIDELBERG, (levels(240), [], []), 100, "Neckar", NOW)
+    assert high.speed_note == "no_discharge"
+    with_q = river.now_at(HEIDELBERG, (levels(240), levels(300), []), 100, "Neckar", NOW)
+    assert with_q.speed_ms is not None and with_q.speed_note == ""
+    block = river.to_json(low, HEIDELBERG)
+    assert block["now"]["speedNote"] == "low_water" and block["gauge"]["dischargeFromCm"] == 221
+
+
+def test_old_discharge_counts_as_missing():
+    # Fulda, 17 Dec 2026: the level was fresh, the newest discharge 14 hours old.
+    old_q = [river.Reading(NOW - timedelta(hours=14), 80)]
+    now = river.now_at(KOELN, (levels(300), old_q, []), 400, "Rhein", NOW)
+    assert (now.discharge_m3s, now.speed_ms, now.speed_note) == (None, None, "no_discharge")
+    fresh = river.now_at(KOELN, (levels(300), [river.Reading(NOW - timedelta(hours=5), 2100)], []), 400, "Rhein", NOW)
+    assert fresh.discharge_m3s == 2100
+
+
+def test_missing_discharge_below_the_limit_is_no_warning(caplog):
+    import asyncio
+    import logging
+
+    import httpx
+
+    from rowfrog import api
+
+    now = datetime.now(UTC)
+
+    def run_with(level, old_q=None):
+        async def series(client, station, name, days=2):
+            if name == "Q":
+                if old_q is not None:
+                    return [(now - timedelta(hours=14), old_q)]
+                raise httpx.HTTPStatusError("404", request=httpx.Request("GET", "https://x"), response=httpx.Response(404))
+            return [(now, level)]
+
+        api.run.gauges.clear()
+        api.run.failed_at.clear()
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="rowfrog.api"):
+            orig = api.pegelonline.fetch_series
+            api.pegelonline.fetch_series = series
+            try:
+                readings = asyncio.run(api._gauge_readings(None, HEIDELBERG))
+            finally:
+                api.pegelonline.fetch_series = orig
+                api.run.gauges.clear()
+        return readings, [(r.levelname, r.getMessage()) for r in caplog.records if "PEGELONLINE" in r.getMessage()]
+
+    readings, logged = run_with(203)
+    assert readings[0] and readings[1] == []
+    assert logged and all(level == "INFO" for level, _ in logged) and "below 221 cm" in logged[0][1]
+    _, logged = run_with(240)
+    assert [level for level, _ in logged] == ["WARNING"] and "Heidelberg Up Q failed" in logged[0][1]
+    _, logged = run_with(240, old_q=300)
+    assert [level for level, _ in logged] == ["WARNING"] and "no value in the last 6 h" in logged[0][1]

@@ -22,6 +22,10 @@ enum StartTimes {
     /// The steps, each written once per start or return.
     enum Step: String {
         case codeBegins = "our code begins"
+        /// The end of RowFrogApp.init; the kept files are read ahead from its start (decision 0120).
+        case appSetUp = "app set up"
+        /// RootView's first init; the time before it is SwiftUI's own scene setup.
+        case rootView = "root view begins"
         case keptPageRead = "kept page read"
         case firstFrame = "first frame"
         case active
@@ -88,8 +92,28 @@ enum StartTimes {
         reach(.codeBegins)
     }
 
-    /// "UIKit will enter foreground" (DiagnosisLog).
-    static func beginReturn() { begin(.back, at: .now) }
+    /// "UIKit will enter foreground" (DiagnosisLog). iOS sends it on a fresh start too, before the
+    /// app is active; that one belongs to the start and must not restart the clock (owner's iPhone
+    /// and iPad logs, 5-7 Dec 2026: every fresh start was written as `back:`).
+    static func beginReturn() {
+        guard !isPartOfStart(phase?.kind, activeReached: phase?.done.contains(.active) ?? false) else { return }
+        begin(.back, at: .now)
+    }
+
+    /// "UIKit did enter background": the window ends early, so the time iOS spends taking the app
+    /// switcher's picture and the time away are not counted as blocks.
+    static func leaving() {
+        guard let current = phase, let watching = watch else { return }
+        let tally = watching.finishNow()
+        DiagnosisLog.note(summaryLine(current.kind, done: current.done, tally: tally, leftAfter: Date.now.timeIntervalSince(current.began)))
+        phase = nil
+        watch = nil
+    }
+
+    /// A "will enter foreground" while a fresh start has not yet become active is part of that start.
+    nonisolated static func isPartOfStart(_ kind: Kind?, activeReached: Bool) -> Bool {
+        kind == .start && !activeReached
+    }
 
     /// One step reached; written only the first time in this start or return.
     static func reach(_ step: Step, extra: String = "") {
@@ -122,9 +146,10 @@ enum StartTimes {
         "\(kind.rawValue): \(step.rawValue) after \(ms(seconds)) ms" + (extra.isEmpty ? "" : " (\(extra))")
     }
 
-    nonisolated static func summaryLine(_ kind: Kind, done: Set<Step>, tally: BlockTally) -> String {
+    nonisolated static func summaryLine(_ kind: Kind, done: Set<Step>, tally: BlockTally, leftAfter: TimeInterval? = nil) -> String {
         let forecast = done.contains(.newForecast) ? "" : ", no new forecast shown"
-        return "\(kind.rawValue): first \(Int(window)) s: \(tally.summary)\(forecast)"
+        let span = leftAfter.map { "until leaving after \(String(format: "%.1f", $0)) s" } ?? "first \(Int(window)) s"
+        return "\(kind.rawValue): \(span): \(tally.summary)\(forecast)"
     }
 
     // MARK: Inside
@@ -213,6 +238,16 @@ final class MainThreadWatch: @unchecked Sendable {
         timer.resume()
     }
 
+    /// Stops now and returns the tally so far, with the wait of a block still on its way.
+    func finishNow() -> StartTimes.BlockTally {
+        stop()
+        return lock.withLock { () -> StartTimes.BlockTally in
+            var tally = self.tally
+            if let sentAt = self.sentAt { tally.add(Date.now.timeIntervalSince(sentAt)) }
+            return tally
+        }
+    }
+
     func stop() {
         let timer = lock.withLock { () -> DispatchSourceTimer? in
             defer { self.timer = nil }
@@ -224,7 +259,8 @@ final class MainThreadWatch: @unchecked Sendable {
 
 /// The root view's part: the first frame, and what the club page in front shows.
 struct StartTimesSteps: ViewModifier {
-    let page: StartTimes.PageState
+    let forecasts: ForecastStore
+    let clubID: String
 
     func body(content: Content) -> some View {
         content
@@ -233,6 +269,8 @@ struct StartTimesSteps: ViewModifier {
                 // loop comes after it is handed to the screen.
                 DispatchQueue.main.async { MainActor.assumeIsolated { StartTimes.reach(.firstFrame) } }
             }
-            .onChange(of: page, initial: true) { _, page in StartTimes.pageChanged(page) }
+            .onChange(of: StartTimes.PageState(forecasts.state(clubID)), initial: true) { _, page in
+                StartTimes.pageChanged(page)
+            }
     }
 }

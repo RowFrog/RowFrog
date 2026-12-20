@@ -38,7 +38,7 @@ import tempfile
 import time
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 
@@ -63,7 +63,11 @@ LANDSAT_SHORE_PIXELS = 4
 # QA_PIXEL bits: fill, dilated cloud, cloud, cloud shadow; and water.
 LANDSAT_BAD_BITS = 0b11011
 LANDSAT_WATER_BIT = 1 << 7
-LANDSAT_DAYS = 16
+# Days every look searches back: four 8-day Landsat repeats, the same as
+# water_estimate.MAX_AGE_DAYS (owner, 12 Dec 2026). The Planetary Computer adds a Landsat scene 2 to 4 days after it
+# was taken (seen 7-12 Dec 2026); scenes already read are skipped (fetch_landsat's `read`), so the
+# daily look reads only the ones added since.
+LANDSAT_DAYS = 32
 # Seconds one look at Landsat may take, so a slow day does not hold up the publishing job; newest scenes first.
 LANDSAT_SECONDS = 480
 # Skin temperatures outside this range are clouds or errors.
@@ -117,7 +121,7 @@ def shore_distance_m(lon: float, lat: float, ring: list[tuple[float, float]]) ->
     kx = 111_320 * math.cos(math.radians(lat))
     ky = 110_540
     best = math.inf
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1], strict=True):
         ax, ay = (x1 - lon) * kx, (y1 - lat) * ky
         bx, by = (x2 - lon) * kx, (y2 - lat) * ky
         dx, dy = bx - ax, by - ay
@@ -169,7 +173,7 @@ def read_lswt(temperature_path: str, quality_path: str, first: date, shores: dic
     found = {}
     with rasterio.open(temperature_path) as ds, rasterio.open(quality_path) as qs:
         for lake_id, ring in shores.items():
-            xs, ys = zip(*ring)
+            xs, ys = zip(*ring, strict=True)
             window = from_bounds(min(xs), min(ys), max(xs), max(ys), ds.transform).round_offsets().round_lengths()
             data = ds.read(1, window=window, boundless=True, masked=True)
             quality = qs.read(1, window=window, boundless=True, fill_value=0)
@@ -217,11 +221,11 @@ class _Sas:
 
     def __init__(self) -> None:
         self.token = ""
-        self.until = datetime.min.replace(tzinfo=timezone.utc)
+        self.until = datetime.min.replace(tzinfo=UTC)
 
     def get(self, client: httpx.Client) -> str:
         global requests_made
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if now >= self.until:
             resp = client.get(SAS_TOKEN, timeout=30)
             requests_made += 1
@@ -268,7 +272,7 @@ def read_landsat(client: httpx.Client, scene: dict, shores: dict[str, list[tuple
             window = from_bounds(left, bottom, right, top, st.transform).round_offsets().round_lengths()
             temp = st.read(1, window=window, boundless=True, fill_value=0)
             bits = qa.read(1, window=window, boundless=True, fill_value=1)
-            lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys))]}], out_shape=temp.shape, transform=st.window_transform(window)).astype(bool)
+            lake = rasterize([{"type": "Polygon", "coordinates": [list(zip(xs, ys, strict=True))]}], out_shape=temp.shape, transform=st.window_transform(window)).astype(bool)
             for _ in range(LANDSAT_SHORE_PIXELS):
                 lake[1:, :] &= lake[:-1, :].copy()
                 lake[:-1, :] &= lake[1:, :].copy()
@@ -287,9 +291,18 @@ def read_landsat(client: httpx.Client, scene: dict, shores: dict[str, list[tuple
     return found
 
 
-def fetch_landsat(client: httpx.Client, shores: dict[str, list[tuple[float, float]]], today: date, days: int = LANDSAT_DAYS) -> dict[str, list[Reading]]:
-    """Clear Landsat readings of the last `days` per lake, oldest first."""
-    global requests_made
+def fetch_landsat(
+    client: httpx.Client,
+    shores: dict[str, list[tuple[float, float]]],
+    today: date,
+    days: int = LANDSAT_DAYS,
+    read: dict[str, str] | None = None,
+) -> dict[str, list[Reading]]:
+    """Clear Landsat readings of the last `days` per lake, oldest first.
+
+    `read` maps the ids of scenes read before to the day they were taken; those are skipped,
+    scenes read now are added, and ids older than the window are dropped.
+    """
     if not shores:
         return {}
     xs = [x for ring in shores.values() for x, _ in ring]
@@ -301,25 +314,44 @@ def fetch_landsat(client: httpx.Client, shores: dict[str, list[tuple[float, floa
             log.warning("Landsat look stopped after %s s; older scenes wait for the next day", LANDSAT_SECONDS)
             break
         # Only lakes this scene's footprint can hold are read.
-        lon0, lat0, lon1, lat1 = scene.get("bbox", [min(xs), min(ys), max(xs), max(ys)])
-        here = {k: r for k, r in shores.items() if lon0 <= min(x for x, _ in r) and max(x for x, _ in r) <= lon1 and lat0 <= min(y for _, y in r) and max(y for _, y in r) <= lat1}
-        if not here:
+        here = _lakes_inside(scene.get("bbox", [min(xs), min(ys), max(xs), max(ys)]), shores)
+        if not here or (read is not None and scene.get("id") in read):
             continue
         try:
-            requests_made += 2
-            props = scene.get("properties", {})
-            for lake_id, (reading, share) in read_landsat(client, scene, here).items():
-                if reading:
-                    readings.setdefault(lake_id, []).append(reading)
-                if "datetime" in props:
-                    when = datetime.fromisoformat(props["datetime"].replace("Z", "+00:00"))
-                    clear = reading.pixels if reading else 0
-                    landsat_looks.append(LandsatLook(lake_id, when, props.get("platform"), share, clear, reading))
+            _read_scene(client, scene, here, readings, read)
         except Exception as e:  # noqa: BLE001 - one bad scene must not stop the rest
             log.warning("Landsat scene %s unreadable: %r", scene.get("id"), e)
+    if read is not None:
+        oldest = (today - timedelta(days=days)).isoformat()
+        for sid in [k for k, day in read.items() if day < oldest]:
+            del read[sid]
     for found in readings.values():
         found.sort(key=lambda r: r.time)
     return readings
+
+
+def _lakes_inside(bbox: list[float], shores: dict[str, list[tuple[float, float]]]) -> dict[str, list[tuple[float, float]]]:
+    """The lakes whose whole shore lies inside a scene's footprint (lon0, lat0, lon1, lat1)."""
+    lon0, lat0, lon1, lat1 = bbox
+    return {k: r for k, r in shores.items() if lon0 <= min(x for x, _ in r) and max(x for x, _ in r) <= lon1 and lat0 <= min(y for _, y in r) and max(y for _, y in r) <= lat1}
+
+
+def _read_scene(client: httpx.Client, scene: dict, here: dict[str, list[tuple[float, float]]],
+                readings: dict[str, list[Reading]], read: dict[str, str] | None) -> None:
+    """Reads one Landsat scene for the lakes `here`: clear readings into `readings`, every look into
+    landsat_looks, and the scene's id into `read`."""
+    global requests_made
+    requests_made += 2
+    props = scene.get("properties", {})
+    for lake_id, (reading, share) in read_landsat(client, scene, here).items():
+        if reading:
+            readings.setdefault(lake_id, []).append(reading)
+        if "datetime" in props:
+            when = datetime.fromisoformat(props["datetime"].replace("Z", "+00:00"))
+            clear = reading.pixels if reading else 0
+            landsat_looks.append(LandsatLook(lake_id, when, props.get("platform"), share, clear, reading))
+    if read is not None and scene.get("id"):
+        read[scene["id"]] = str(props.get("datetime", ""))[:10]
 
 
 # --- both ------------------------------------------------------------------------------------
@@ -330,12 +362,13 @@ def fetch(
     today: date,
     lswt_cache: dict[str, dict[str, Reading]] | None = None,
     landsat_days: int = LANDSAT_DAYS,
+    landsat_read: dict[str, str] | None = None,
 ) -> dict[str, list[Reading]]:
     """The newest readings per lake (oldest first) from both sources.
 
     `lswt_cache` maps LSWT file names already read to their readings, so each
     ten-day file is downloaded once; new files are added to it. Landsat is
-    searched `landsat_days` back.
+    searched `landsat_days` back, skipping the scenes in `landsat_read` (see fetch_landsat).
     """
     try:
         import rasterio  # noqa: F401
@@ -347,26 +380,33 @@ def fetch(
         if configured():
             cache = lswt_cache if lswt_cache is not None else {}
             try:
-                products = lswt_products(client, today - timedelta(days=40))
-                # Only the two newest files are used; an older one not read before is not downloaded.
-                new = [p for p in products[-2:] if p["Name"] not in cache]
-                if new:
-                    token = lake_ice_satellite._token(client)
-                    for product in new:
-                        cache[product["Name"]] = fetch_lswt(client, token, product, shores)
-                for name in sorted(cache)[-2:]:
-                    for lake_id, reading in cache[name].items():
-                        readings.setdefault(lake_id, []).append(reading)
+                _add_lswt(client, shores, today, cache, readings)
             except (httpx.HTTPError, KeyError, StopIteration, zipfile.BadZipFile) as e:
                 log.warning("Copernicus lake temperature unavailable: %r", e)
         try:
-            for lake_id, found in fetch_landsat(client, shores, today, landsat_days).items():
+            for lake_id, found in fetch_landsat(client, shores, today, landsat_days, landsat_read).items():
                 readings.setdefault(lake_id, []).extend(found)
         except httpx.HTTPError as e:
             log.warning("Landsat lake temperature unavailable: %r", e)
     for found in readings.values():
-        found.sort(key=lambda r: r.time or datetime.combine(r.day, datetime.min.time(), tzinfo=timezone.utc))
+        found.sort(key=lambda r: r.time or datetime.combine(r.day, datetime.min.time(), tzinfo=UTC))
     return readings
+
+
+def _add_lswt(client: httpx.Client, shores: dict[str, list[tuple[float, float]]], today: date,
+              cache: dict[str, dict[str, Reading]], readings: dict[str, list[Reading]]) -> None:
+    """The Copernicus LSWT readings of the two newest ten-day files into `readings`; a file not in
+    `cache` yet is downloaded and added to it."""
+    products = lswt_products(client, today - timedelta(days=40))
+    # Only the two newest files are used; an older one not read before is not downloaded.
+    new = [p for p in products[-2:] if p["Name"] not in cache]
+    if new:
+        token = lake_ice_satellite._token(client)
+        for product in new:
+            cache[product["Name"]] = fetch_lswt(client, token, product, shores)
+    for name in sorted(cache)[-2:]:
+        for lake_id, reading in cache[name].items():
+            readings.setdefault(lake_id, []).append(reading)
 
 
 def merge(old: dict[str, list[Reading]], new: dict[str, list[Reading]], today: date, max_age_days: int) -> dict[str, list[Reading]]:

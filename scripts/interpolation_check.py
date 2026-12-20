@@ -23,8 +23,11 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+
+from datetime import UTC
 
 from rowfrog import interpolate, lake_view, outlines
 
@@ -32,6 +35,7 @@ LAKES = ["starnberger-see", "ammersee", "waginger-see", "forggensee", "simssee",
          "thunersee", "hallwilersee", "wolfgangsee", "woerthersee", "grosser-wannsee", "maschsee", "baldeneysee",
          "aussenalster"]
 METHODS = ["nearest", "idw", "triangles", "natural"]
+ROWS = METHODS + ["stricter"]
 
 
 def local(lon: float, lat: float, lon0: float, lat0: float) -> tuple[float, float]:
@@ -148,24 +152,46 @@ def light(kind, v):
     return 2 if v < 500 else 1 if v <= 1000 else 0
 
 
-def score(kind, truth, inputs, weights):
+def estimate(kind, inputs, weights):
     blend = interpolate.blend_visibility if kind == "vis" else interpolate.blend
-    est = [blend(w, inputs) for w in weights]
+    return [blend(w, inputs) for w in weights]
+
+
+def estimates(kind, inputs, weights):
+    """Each method's values, plus "stricter": the stricter of natural and nearest per
+    square (the higher wind or gust, the lower visibility; Lake view tile, 14 Dec 2026)."""
+    out = {m: estimate(kind, inputs, weights[m]) for m in METHODS}
+    pick = min if kind == "vis" else max
+    out["stricter"] = [pick(a, b) for a, b in zip(out["natural"], out["nearest"], strict=True)]
+    return out
+
+
+def score(kind, truth, inputs, est):
     lo, hi = min(inputs), max(inputs)
     if kind == "vis":  # errors on a log scale: 0.1 = about 10 %
         t, e = [math.log(max(v, 1)) for v in truth], [math.log(max(v, 1)) for v in est]
     else:
         t, e = truth, est
-    err = [a - b for a, b in zip(e, t)]
+    err = [a - b for a, b in zip(e, t, strict=True)]
     n = len(err)
-    top = sorted(range(n), key=lambda i: -t[i] if kind != "vis" else t[i])[: max(1, n // 10)]
+    k = max(1, n // 10)
+    sign = 1 if kind == "vis" else -1
+    # The strongest tenth picked by the true value, and by the value the app shows.
+    top = sorted(range(n), key=lambda i: sign * t[i])[:k]
+    top_shown = sorted(range(n), key=lambda i: sign * e[i])[:k]
+    lt = [light(kind, v) for v in truth]
+    le = [light(kind, v) for v in est]
     return {
         "bias": sum(err) / n,
         "mae": sum(abs(x) for x in err) / n,
         "p95": sorted(abs(x) for x in err)[int(0.95 * (n - 1))],
-        "bias_strongest": sum(err[i] for i in top) / len(top),
+        "bias_strongest": sum(err[i] for i in top) / k,
+        "bias_strongest_shown": sum(err[i] for i in top_shown) / k,
         "outside": sum(1 for v in est if v < lo - 1e-6 or v > hi + 1e-6) / n,
-        "light_wrong": sum(1 for a, b in zip(truth, est) if light(kind, a) != light(kind, b)) / n,
+        "light_wrong": sum(1 for a, b in zip(lt, le, strict=True) if a != b) / n,
+        # Light shown better than true (the risky way) and stricter than true.
+        "too_good": sum(1 for a, b in zip(lt, le, strict=True) if b < a) / n,
+        "too_strict": sum(1 for a, b in zip(lt, le, strict=True) if b > a) / n,
         "max_est": max(est), "max_true": max(truth), "max_points": hi,
     }
 
@@ -181,23 +207,52 @@ def report(results, title):
         if kind not in results:
             continue
         print(f"### {label} ({unit})\n")
-        print("| Method | Bias | Mean error | 95 % error | Bias, strongest tenth | Outside points' range | Light wrong |")
-        print("|---|---|---|---|---|---|---|")
-        for m in METHODS:
+        print("| Method | Bias | Mean error | 95 % error | Bias, strongest tenth | Bias, strongest tenth shown "
+              "| Outside points' range | Light wrong | Light too good | Light too strict |")
+        print("|---|---|---|---|---|---|---|---|---|---|")
+        for m in ROWS:
             r = merge(results[kind][m])
             print(f"| {m} | {r['bias']:+.3f} | {r['mae']:.3f} | {r['p95']:.3f} | {r['bias_strongest']:+.3f} "
-                  f"| {100 * r['outside']:.1f} % | {100 * r['light_wrong']:.1f} % |")
+                  f"| {r['bias_strongest_shown']:+.3f} | {100 * r['outside']:.1f} % | {100 * r['light_wrong']:.1f} % "
+                  f"| {100 * r['too_good']:.1f} % | {100 * r['too_strict']:.1f} % |")
         print()
 
 
 # ---- sample fields ---------------------------------------------------------------------------
+
+class _Wave(NamedTuple):
+    """A made-up wind field along the direction `ang`: waves of length `wl` (phase `ph`) around
+    `base`, or with `front` a gust front, a sharp step about 1 km wide through (cx, cy)."""
+
+    ang: float
+    wl: float
+    ph: float
+    base: float
+    amp: float
+    front: bool
+    cx: float
+    cy: float
+
+
+def _wind(wave: _Wave):
+    """The wind speed at (x, y) of a made-up field, as a function."""
+    ang, wl, ph, base, amp, front, cx, cy = wave
+
+    def wind(x, y):
+        s = x * math.cos(ang) + y * math.sin(ang)
+        if front:  # a gust front: a sharp step about 1 km wide
+            return base + amp * math.tanh((s - (cx * math.cos(ang) + cy * math.sin(ang))) / 500)
+        return base + amp * math.sin(2 * math.pi * s / wl + ph)
+
+    return wind
+
 
 def sample_fields(sq, lake_seed):
     """Made-up fields with a known value at every square, in local metres."""
     import random
     rnd = random.Random(lake_seed)
     out = []
-    for k in range(12):
+    for _k in range(12):
         ang = rnd.uniform(0, math.pi)
         wl = rnd.uniform(3000, 12000)
         ph = rnd.uniform(0, 2 * math.pi)
@@ -207,11 +262,7 @@ def sample_fields(sq, lake_seed):
         cx, cy = rnd.choice(sq)
         fog_r = rnd.uniform(1000, 4000)
 
-        def wind(x, y, ang=ang, wl=wl, ph=ph, base=base, amp=amp, front=front, cx=cx, cy=cy):
-            s = x * math.cos(ang) + y * math.sin(ang)
-            if front:  # a gust front: a sharp step about 1 km wide
-                return base + amp * math.tanh((s - (cx * math.cos(ang) + cy * math.sin(ang))) / 500)
-            return base + amp * math.sin(2 * math.pi * s / wl + ph)
+        wind = _wind(_Wave(ang, wl, ph, base, amp, front, cx, cy))
 
         def vis(x, y, cx=cx, cy=cy, fog_r=fog_r):
             d = math.dist((x, y), (cx, cy))
@@ -234,7 +285,7 @@ def lake_setup(lake_id):
 
 
 def run_sample(lakes):
-    results = {k: {m: [] for m in METHODS} for k in ("wind", "gust", "vis")}
+    results = {k: {m: [] for m in ROWS} for k in ("wind", "gust", "vis")}
     for n, lake_id in enumerate(lakes):
         setup = lake_setup(lake_id)
         if not setup or len(setup[2]) < 3:
@@ -246,8 +297,8 @@ def run_sample(lakes):
             for kind, f in (("wind", wind), ("gust", gust), ("vis", vis)):
                 truth = [f(*s) for s in sq]
                 inputs = [f(*p) for p in pts]
-                for m in METHODS:
-                    results[kind][m].append(score(kind, truth, inputs, weights[m]))
+                for m, est in estimates(kind, inputs, weights).items():
+                    results[kind][m].append(score(kind, truth, inputs, est))
     report(results, "Made-up fields")
 
 
@@ -255,10 +306,11 @@ def run_sample(lakes):
 
 def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
     import dataclasses
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     import httpx
     import numpy as np
+
     from rowfrog.sources import icon_d2_maps as d2
     from rowfrog.sources import icon_native
 
@@ -297,9 +349,9 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
     lats = lat0 + step_deg * np.arange(int((lat1 - lat0) / step_deg) + 2)
     lons = lon0 + step_deg * np.arange(int((lon1 - lon0) / step_deg) + 2)
 
-    results = {k: {m: [] for m in METHODS} for k in ("wind", "gust", "vis")}
+    results = {k: {m: [] for m in ROWS} for k in ("wind", "gust", "vis")}
     with httpx.Client(timeout=60, follow_redirects=True) as client:
-        run = d2.latest_run(client, datetime.now(timezone.utc))
+        run = d2.latest_run(client, datetime.now(UTC))
         print(f"ICON-D2 run {run:%Y-%m-%d %H} UTC", file=sys.stderr)
         native = icon_native.Grid(*(icon_native.values(d2._fetch(client, icon_native.url(d2.MODEL, v, run, 0)))
                                     for v in ("CLAT", "CLON")))
@@ -310,21 +362,22 @@ def run_icon_d2(lakes, steps=(3, 6, 9, 12, 15, 18, 21, 24, 30, 36, 42, 48)):
 
         for step in steps:
             fields = {}
-            for var in ("u_10m", "v_10m", "vmax_10m", "vis"):
-                if var == "vis" and step > d2.VIS_HOURS:
-                    continue  # only ICON-D2-RUC has visibility, to 27 hours
+            for var in ("u_10m", "v_10m", "vmax_10m", "relhum_2m"):
                 fields[var] = regular(icon_native.values(d2._fetch(client, d2._url(run, var, step))))
             wind_grid = dataclasses.replace(fields["u_10m"], values=np.hypot(fields["u_10m"].values, fields["v_10m"].values))
-            kinds = [("wind", wind_grid), ("gust", fields["vmax_10m"])] + ([("vis", fields["vis"])] if "vis" in fields else [])
-            for lake_id, ((grid, sq, pts), weights) in setups.items():
+            # DWD dropped VIS from its open data (8 Dec 2026); the map's visibility comes from humidity (decision 0106).
+            rh = np.clip(fields["relhum_2m"].values, 0, 100)
+            vis_grid = dataclasses.replace(fields["relhum_2m"], values=np.where(np.isnan(rh), np.nan, d2.visibility_from_humidity(rh)))
+            kinds = [("wind", wind_grid), ("gust", fields["vmax_10m"]), ("vis", vis_grid)]
+            for _lake_id, ((grid, _sq, _pts), weights) in setups.items():
                 for kind, g in kinds:
                     truth = [at(g, lon, lat) for lon, lat in grid.points]
                     inputs = [nearest_node(g, lon, lat) for lon, lat in grid.samples]
                     if kind == "vis":
                         truth = [min(max(v, 1.0), 50000.0) for v in truth]
                         inputs = [min(max(v, 1.0), 50000.0) for v in inputs]
-                    for m in METHODS:
-                        results[kind][m].append(score(kind, truth, inputs, weights[m]))
+                    for m, est in estimates(kind, inputs, weights).items():
+                        results[kind][m].append(score(kind, truth, inputs, est))
             print(f"step {step} done", file=sys.stderr)
     report(results, f"ICON-D2 run {run:%Y-%m-%d %H} UTC, {len(steps)} hours, {len(setups)} lakes")
 

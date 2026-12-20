@@ -114,30 +114,23 @@ def distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
     return math.hypot(dx, dy)
 
 
-def main() -> int:
-    confirmed = json.loads((ROOT / "data" / "locations.json").read_text(encoding="utf-8"))
-    confirmed_lakes = {l["name"]: l["id"] for l in confirmed["lakes"]}
-    confirmed_points = [(c["launchPoint"]["lat"], c["launchPoint"]["lon"]) for c in confirmed["clubs"]]
-    confirmed_names = {slug(c["name"]) for c in confirmed["clubs"]} | {slug(c.get("shortName", "")) for c in confirmed["clubs"]}
+def is_club(tags: dict) -> bool:
+    """A rowing club by its OSM tags; boat hire is not one."""
+    name = tags.get("name", "")
+    if re.search("verleih|rental|boote? ", name, re.I) or tags.get("shop") or tags.get("amenity") == "boat_rental":
+        return False  # boat hire, not a club
+    return tags.get("sport") == "rowing" or bool(re.search(CLUB_NAME, name))
 
-    def is_club(tags: dict) -> bool:
-        name = tags.get("name", "")
-        if re.search("verleih|rental|boote? ", name, re.I) or tags.get("shop") or tags.get("amenity") == "boat_rental":
-            return False  # boat hire, not a club
-        return tags.get("sport") == "rowing" or bool(re.search(CLUB_NAME, name))
 
-    def position(e: dict) -> tuple[float, float]:
-        c = e.get("center") or e
-        return c["lat"], c["lon"]
+def position(e: dict) -> tuple[float, float]:
+    """(lat, lon) of an OSM element, its centre for a way or relation."""
+    c = e.get("center") or e
+    return c["lat"], c["lon"]
 
-    features = [e for e in query_clubs() if is_club(e.get("tags", {})) and ("center" in e or "lat" in e)]
-    if not features:
-        sys.exit("no rowing clubs found; keeping the old catalog")
+
+def lake_waters(raw_waters: list[dict]) -> list[tuple[str, str, list]]:
+    """(name, OSM id, rings) of the lakes and reservoirs among the OSM waters; rivers and others left out."""
     waters = []
-    raw_waters = query_waters([position(f) for f in features])
-    print(f"{len(features)} club features; lakes nearby: " + ", ".join(
-        f"{e.get('tags', {}).get('name')} ({e['type']}/{e['id']}, {len(e.get('members', []))} members)" for e in raw_waters
-    ))
     for e in raw_waters:
         tags = e.get("tags", {})
         is_water = tags.get("natural") == "water" or tags.get("landuse") == "reservoir"
@@ -149,6 +142,58 @@ def main() -> int:
             print(f"skip water {tags.get('name')} {e['type']}/{e['id']}: {err}")
             continue
         waters.append((tags["name"], f"{e['type']}/{e['id']}", rings))
+    return waters
+
+
+def nearest_water(lat: float, lon: float, waters: list[tuple[str, str, list]]) -> tuple | None:
+    """(metres, name, OSM id, rings, shore lat, shore lon) of the nearest lake within MAX_SHORE_M, or None."""
+    best = None
+    for name, osm_id, rings in waters:
+        d, slon, slat = nearest_shore(lon, lat, rings)
+        if d <= MAX_SHORE_M and (best is None or d < best[0]):
+            best = (d, name, osm_id, rings, slat, slon)
+    return best
+
+
+def new_lake(lake_id: str, lake_name: str, osm_id: str, rings: list) -> dict:
+    """The catalog entry of a lake new to this run; its outline file is written if there is none yet."""
+    lons = [p[0] for p in rings[0]]
+    lats = [p[1] for p in rings[0]]
+    outline = OUTLINES / f"{lake_id}.geojson"
+    if not outline.exists():
+        outline.write_text(
+            json.dumps(
+                {
+                    "type": "Feature",
+                    "properties": {"id": lake_id, "name": lake_name, "source": "© OpenStreetMap contributors, ODbL"},
+                    "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in r] for r in rings]},
+                }
+            ),
+            encoding="utf-8",
+        )
+    return {
+        "id": lake_id,
+        "name": lake_name,
+        "center": {"lat": round((min(lats) + max(lats)) / 2, 4), "lon": round((min(lons) + max(lons)) / 2, 4)},
+        "osm": osm_id,
+        "country": "de",
+    }
+
+
+def main() -> int:
+    confirmed = json.loads((ROOT / "data" / "locations.json").read_text(encoding="utf-8"))
+    confirmed_lakes = {l["name"]: l["id"] for l in confirmed["lakes"]}
+    confirmed_points = [(c["launchPoint"]["lat"], c["launchPoint"]["lon"]) for c in confirmed["clubs"]]
+    confirmed_names = {slug(c["name"]) for c in confirmed["clubs"]} | {slug(c.get("shortName", "")) for c in confirmed["clubs"]}
+
+    features = [e for e in query_clubs() if is_club(e.get("tags", {})) and ("center" in e or "lat" in e)]
+    if not features:
+        sys.exit("no rowing clubs found; keeping the old catalog")
+    raw_waters = query_waters([position(f) for f in features])
+    print(f"{len(features)} club features; lakes nearby: " + ", ".join(
+        f"{e.get('tags', {}).get('name')} ({e['type']}/{e['id']}, {len(e.get('members', []))} members)" for e in raw_waters
+    ))
+    waters = lake_waters(raw_waters)
 
     lakes: dict[str, dict] = {}
     clubs: dict[str, dict] = {}
@@ -156,11 +201,7 @@ def main() -> int:
     for f in features:
         tags = f["tags"]
         lat, lon = position(f)
-        best = None
-        for name, osm_id, rings in waters:
-            d, slon, slat = nearest_shore(lon, lat, rings)
-            if d <= MAX_SHORE_M and (best is None or d < best[0]):
-                best = (d, name, osm_id, rings, slat, slon)
+        best = nearest_water(lat, lon, waters)
         label = f"{tags['name']} ({f['type']}/{f['id']})"
         if best is None:
             report.append(f"no lake within {MAX_SHORE_M:.0f} m: {label}")
@@ -174,32 +215,12 @@ def main() -> int:
         if lake_id in lakes and lakes[lake_id]["osm"] != osm_id:
             lake_id = f"{lake_id}-{osm_id.split('/')[1]}"
         if lake_id not in lakes:
-            lons = [p[0] for p in rings[0]]
-            lats = [p[1] for p in rings[0]]
-            lakes[lake_id] = {
-                "id": lake_id,
-                "name": lake_name,
-                "center": {"lat": round((min(lats) + max(lats)) / 2, 4), "lon": round((min(lons) + max(lons)) / 2, 4)},
-                "osm": osm_id,
-                "country": "de",
-            }
-            outline = OUTLINES / f"{lake_id}.geojson"
-            if not outline.exists():
-                outline.write_text(
-                    json.dumps(
-                        {
-                            "type": "Feature",
-                            "properties": {"id": lake_id, "name": lake_name, "source": "© OpenStreetMap contributors, ODbL"},
-                            "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in r] for r in rings]},
-                        }
-                    ),
-                    encoding="utf-8",
-                )
+            lakes[lake_id] = new_lake(lake_id, lake_name, osm_id, rings)
 
         club_id = re.sub(r"-e-v$", "", slug(tags["name"]))
-        if club_id in clubs:  # boathouse and clubhouse both tagged: keep the one nearer the water
-            if clubs[club_id]["_shoreM"] <= d:
-                continue
+        # Boathouse and clubhouse both tagged: keep the one nearer the water.
+        if club_id in clubs and clubs[club_id]["_shoreM"] <= d:
+            continue
         clubs[club_id] = {
             "id": club_id,
             "name": tags["name"],

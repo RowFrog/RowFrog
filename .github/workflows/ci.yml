@@ -6,20 +6,19 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      info_runners:
-        # The Apple Silicon probe (plan row 26, owner OK 2026-12-04) runs the two
-        # info jobs on arm64 runners; apple-silicon-probe.yml starts it.
-        description: "Runners for the Xcode 26 and iOS 18 info jobs"
-        type: choice
-        options: [intel, arm]
-        default: intel
+      base:
+        # A data bot's PR (decision 0118) starts CI on its branch and names the commit it
+        # started from, so the iOS jobs run only when the bot changed something they test.
+        description: "Commit the branch started from (for the changed files)"
+        required: false
+        default: ""
 
 # A newer push to the same PR cancels the run still going for the older one
 # (382 CI runs in 3 days, Oct 2026), so the macOS runners are free sooner.
 # Runs on main always finish.
 concurrency:
-  # A started run (the Apple Silicon probe) has a group of its own, so it never
-  # pushes a waiting run on main out of the queue, nor the other way round.
+  # A started run (a data bot's PR, decision 0118) has a group of its own, so it
+  # never pushes a waiting run on main out of the queue, nor the other way round.
   group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'workflow_dispatch' && '-dispatch' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -31,6 +30,9 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+        with:
+          # On a PR: the merge into main and main itself (HEAD^1), for the changed lines below.
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
@@ -51,6 +53,13 @@ jobs:
       # Names used before they are set, unused imports, syntax errors (rules in pyproject.toml).
       - name: Lint (ruff)
         run: ruff check . ../scripts
+      # Complexity, too many arguments, likely bugs, simpler forms: the counts in
+      # testdata/lint-counts.json may shrink, never grow (decision 0113).
+      - name: Readability counts (may shrink, never grow)
+        if: always()
+        run: |
+          set -o pipefail
+          python ../scripts/lint_counts.py | tee -a "$GITHUB_STEP_SUMMARY"
       # The scripts folder counts too (the publisher runs from there); research
       # probes are left out in pyproject.toml ([tool.coverage.run] omit).
       - run: pytest -q --cov=rowfrog --cov=../scripts --cov-report=json:coverage.json
@@ -63,6 +72,17 @@ jobs:
           python ../scripts/coverage_summary.py pytest coverage.json "Backend" rowfrog/ --floor backend | tee -a "$GITHUB_STEP_SUMMARY" || status=1
           python ../scripts/coverage_summary.py pytest coverage.json "Scripts" ../scripts/ --floor scripts | tee -a "$GITHUB_STEP_SUMMARY" || status=1
           exit $status
+      # Changed lines at least 80 % run by the tests (decision 0117); a "Refactor:" PR only reports.
+      - name: Changed lines covered (pull requests)
+        if: always() && github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -o pipefail
+          only=""
+          case "$TITLE" in Refactor:*) only="--report-only" ;; esac
+          git diff -U0 --no-color HEAD^1 HEAD -- rowfrog ../scripts \
+            | python ../scripts/check_changed_lines.py coverage.json $only | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The Cloudflare Workers (usage counter, place suggestions, forecast timer)
   # against a fake Cloudflare: D1 on Node's SQLite with the real schema, a
@@ -121,10 +141,10 @@ jobs:
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+          if { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "${{ inputs.base }}" ]; } || [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if ! compare=$(gh api --paginate "repos/${{ github.repository }}/compare/$BASE...$HEAD"); then
@@ -133,7 +153,8 @@ jobs:
           # The coverage floors (testdata/coverage-floor.json) count only when the
           # app's own floor ("ios") changes: a Python-only PR that raises the
           # scripts floor needs no iOS jobs (red-runs review, proposal 11).
-          files=$(echo "$compare" | jq -r '.files[] | select(.filename != "testdata/coverage-floor.json") | .filename')
+          # The readability counts (testdata/lint-counts.json) are Python-only.
+          files=$(echo "$compare" | jq -r '.files[] | select(.filename != "testdata/coverage-floor.json" and .filename != "testdata/lint-counts.json") | .filename')
           if echo "$compare" | jq -r '.files[] | select(.filename == "testdata/coverage-floor.json") | .patch // ""' | grep -qE '^[+-][[:space:]]*"ios"'; then
             files="$files
           testdata/coverage-floor.json"
@@ -182,7 +203,7 @@ jobs:
           fi
           gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "CI now picks \`$RUNNER\` with Xcode $XCODE as the newest released Xcode, so it decides merges by itself.
 
-          As asked on 2026-10-30: add Xcode $HANDLED_MAJOR as an information-only job in \`.github/workflows/ci.yml\` (matrix of the \`ios\` job, \`decides: false\`, on a runner that has it), then raise \`HANDLED_MAJOR\` to $major there. Also check the handbook's \"CI, iOS\" row.
+          As asked on 2026-10-30: add Xcode $HANDLED_MAJOR as an information-only job in \`.github/workflows/ci.yml\` (matrix of the \`ios-info\` job on an Apple Silicon runner that has it, plus its Intel twin in \`scripts/ios_fallback_legs.py\`), then raise \`HANDLED_MAJOR\` to $major there. Also check the handbook's \"CI, iOS\" row.
 
           Opened by the CI run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || echo "::warning::Xcode $major now decides CI; add Xcode $HANDLED_MAJOR as an info job (issue could not be opened)"
 
@@ -191,9 +212,7 @@ jobs:
     if: needs.changes.outputs.ios == 'true'
     # The newest released Xcode on its newest iOS Simulator decides (owner,
     # 2026-10-30: the Xcode the owner builds with). Xcode 26 and Xcode 16 on iOS 18
-    # run alongside for wider coverage; they only warn and never block a merge.
-    # Both on Intel images: macos-26 (arm64) got no runner within 15 minutes
-    # on 2026-10-30, which cancelled the job and turned the run red.
+    # run alongside as info jobs (ios-info below); they only warn and never block a merge.
     name: ios (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -201,33 +220,28 @@ jobs:
         include:
           # unit_minutes: the unit test step's limit, about twice its usual time
           # and above the longest green run (40 runs to 4 Dec 2026: newest Xcode
-          # 8.3 min on average, longest 11.7; iOS 18 10.4 and 18.5; Xcode 26
-          # 12.9 and 24.5).
+          # 8.3 min on average, longest 11.7).
+          # job_minutes / ui_minutes: the whole job's and the UI test step's
+          # limits (owner, 14 Dec 2026, after the CI time review): the UI tests
+          # average 9-12 min (longest 19), so 30.
           - name: newest Xcode
             runner: ${{ needs.newest-xcode.outputs.runner }}
             ios: ""
             decides: true
             unit_minutes: 20
-          - name: Xcode 26
-            runner: ${{ inputs.info_runners == 'arm' && 'macos-26' || 'macos-26-intel' }}
-            ios: "26"
-            decides: false
-            unit_minutes: 30
-          - name: iOS 18
-            runner: ${{ inputs.info_runners == 'arm' && 'macos-15' || 'macos-15-intel' }}
-            ios: "18"
-            decides: false
-            unit_minutes: 25
+            job_minutes: 60
+            ui_minutes: 30
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ !matrix.decides }}
     # A job normally takes 12 to 20 minutes. The unit test step once hung for
     # over 2 hours on the Xcode 26 runner (2026-11-03), so every step and the
     # job as a whole have a limit.
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.job_minutes }}
     defaults:
       run:
         working-directory: ios
-    steps:
+    # The same steps run in ios-info and ios-intel below (YAML anchor).
+    steps: &ios-steps
       - uses: actions/checkout@v7
       # The simulator is booted once, after the build, and stays booted for the
       # unit and the UI tests (plan row 25, owner OK 2026-12-04). Booting it at
@@ -289,7 +303,7 @@ jobs:
         # A hung UI test step once held the newest-Xcode job for 35 minutes
         # (#255). Four tap tests take up to about 18 minutes on the Intel runners,
         # the swipe tests (SwipeTests, up to 8 minutes of quick swipes) a few more.
-        timeout-minutes: 40
+        timeout-minutes: ${{ matrix.ui_minutes }}
         # The UI test runner on the Intel runners sometimes dies before any
         # test starts ("never finished bootstrapping", main after #238). Only
         # that case is tried once more, on a freshly booted simulator; a test
@@ -369,3 +383,77 @@ jobs:
           [ -f "$RUNNER_TEMP/versions.md" ] || exit 0
           { echo "| Job | Xcode | Simulator | Device |"; echo "|---|---|---|---|"; cat "$RUNNER_TEMP/versions.md"
             [ "${{ matrix.decides }}" = true ] || echo; [ "${{ matrix.decides }}" = true ] || echo "Information only: a failure here does not block a merge."; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The info jobs on Apple Silicon: about half the time of Intel (plan row 26,
+  # 10-18 Dec 2026: Xcode 26 18.3 min against 32.0, iOS 18 14.7 against 28.1).
+  # When GitHub has no arm64 runner it gives a job up after 15 minutes
+  # (16 and 17 Dec); ios-intel then runs it on Intel (decision 0122).
+  ios-info:
+    needs: [changes]
+    if: needs.changes.outputs.ios == 'true'
+    name: ios (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Limits as on Intel (owner, 14 Dec 2026; Xcode 26 hit 60 min on
+          # Intel on 11 Dec). scripts/ios_fallback_legs.py keeps the Intel twins;
+          # its test checks that both lists match.
+          - name: Xcode 26
+            runner: macos-26
+            ios: "26"
+            decides: false
+            unit_minutes: 30
+            job_minutes: 75
+            ui_minutes: 40
+          - name: iOS 18
+            runner: macos-15
+            ios: "18"
+            decides: false
+            unit_minutes: 25
+            job_minutes: 60
+            ui_minutes: 30
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: ${{ matrix.job_minutes }}
+    defaults:
+      run:
+        working-directory: ios
+    steps: *ios-steps
+
+  # Which info jobs GitHub gave up for lack of an Apple Silicon runner. Each one
+  # prints a warning: the owner wants to be asked before a merge (18 Dec 2026).
+  ios-no-runner:
+    needs: [changes, ios-info]
+    if: ${{ !cancelled() && needs.changes.outputs.ios == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      legs: ${{ steps.pick.outputs.legs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ios_fallback_legs.py
+
+  ios-intel:
+    needs: [ios-no-runner]
+    if: ${{ !cancelled() && needs.ios-no-runner.outputs.legs != '[]' && needs.ios-no-runner.outputs.legs != '' }}
+    name: ios (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.ios-no-runner.outputs.legs) }}
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: ${{ matrix.job_minutes }}
+    defaults:
+      run:
+        working-directory: ios
+    steps: *ios-steps

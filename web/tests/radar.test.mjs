@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseReading, ahead, rainOutlook, rainLines, skyNow, radarSummary, radarFrames, radarRegion, nearestFrame, radarCovers, radarTitleMark, radarStatus } from "../public/app/radar.js";
+import { parseReading, ahead, rainOutlook, rainLines, skyNow, radarSummary, radarFrames, radarRegion, radarUrl, nearestFrame, radarCovers, radarTitleMark, radarStatus } from "../public/app/radar.js";
 import { conditionData, conditionDetail } from "../public/app/values.js";
 import { time } from "../public/app/shared.js";
 
@@ -97,6 +97,21 @@ test("drizzle under 0.1 mm is named, never called dry beside its symbol", () => 
 test("the radar card's line names the heaviest rain", () => {
   assert.match(radarSummary(radar([0, 0, 12, 1, 0, 0, 0, 0, 0])), /^Heavy rain from /);
   assert.equal(radarSummary(radar([0, 0, 0, 0, 0, 0, 0, 0, 0])), "No rain in the next 2 hours");
+});
+
+test("a forecast radar picture is kept with the radar picture it starts from (stale copies audit #7)", () => {
+  const region = radarRegion({ lat: 47.95, lon: 11.35 });
+  const made = (url) => new URL(url).searchParams.get("made");
+  // Measured: by time alone, the same picture whatever the latest radar picture is.
+  assert.equal(made(radarUrl(region, now - 15 * MIN, now)), null);
+  assert.equal(radarUrl(region, now, now), radarUrl(region, now, now + 5 * MIN));
+  // Forecast: a newer nowcast for the same time is a new picture.
+  const later = now + 30 * MIN;
+  assert.equal(made(radarUrl(region, later, now)), new Date(now).toISOString().replace(".000", ""));
+  assert.notEqual(radarUrl(region, later, now), radarUrl(region, later, now + 5 * MIN));
+  // Once measured, the time's picture is no longer the forecast's.
+  assert.notEqual(radarUrl(region, later, now), radarUrl(region, later, later));
+  assert.equal(new URL(radarUrl(region, later, now)).searchParams.get("TIME"), new Date(later).toISOString().replace(".000", ""));
 });
 
 test("the radar map: frames from an hour ago to two ahead, and its square around the club", () => {

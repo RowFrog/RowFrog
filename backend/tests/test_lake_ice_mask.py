@@ -14,7 +14,7 @@ GRID = affine.Affine(0.0025, 0.0, -11.00125, 0.0, -0.0025, 72.00125)
 
 
 def window_over(ring, grid=GRID):
-    xs, ys = zip(*ring)
+    xs, ys = zip(*ring, strict=True)
     col0, row0 = ~grid @ (min(xs), max(ys))
     col1, row1 = ~grid @ (max(xs), min(ys))
     col0, row0 = int(col0) - 2, int(row0) - 2
@@ -89,9 +89,10 @@ def test_the_loop_can_be_switched_back_on(monkeypatch):
     monkeypatch.setattr(ice, "_lake_pixels_loop", lambda *a: calls.append("loop") or ([], bytearray()))
     monkeypatch.setattr(ice, "_lake_pixels", lambda *a: calls.append("fast") or ([], bytearray()))
     rasterio = pytest.importorskip("rasterio")
-    from rasterio.transform import from_origin
+    import os
+    import tempfile
 
-    import tempfile, os
+    from rasterio.transform import from_origin
 
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "lie.tif")

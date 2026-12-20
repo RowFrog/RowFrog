@@ -46,7 +46,7 @@ def test_parse_open_meteo_payload():
 
 def _hour(time: str, mm, code) -> open_meteo.ForecastHour:
     return open_meteo.ForecastHour(
-        time=open_meteo.datetime.fromisoformat(time).replace(tzinfo=open_meteo.timezone.utc), temperature_c=5, wind_speed_ms=2,
+        time=open_meteo.datetime.fromisoformat(time).replace(tzinfo=open_meteo.UTC), temperature_c=5, wind_speed_ms=2,
         wind_gust_ms=4, wind_from_deg=0, cloud_cover_pct=90, cloud_cover_low_pct=None, visibility_m=20000,
         precipitation_mm=mm, cape_jkg=0, is_day=True, weather_code=code,
     )
@@ -145,9 +145,9 @@ def test_forecast_reports_sun_times_and_sun_up(monkeypatch):
 
     monkeypatch.setattr(api.gkd, "fetch_recent", no_water_history)
     monkeypatch.setattr(api, "_warnings", no_warnings)
-    api._cache.clear()
+    api.run.forecasts.clear()
     body = TestClient(api.app).get("/clubs/mrc-1880/forecast").json()
-    api._cache.clear()
+    api.run.forecasts.clear()
     assert body["daylight"], "sunrise and sunset for each day"
     day = body["daylight"][0]
     assert day["sunrise"] < day["sunset"]

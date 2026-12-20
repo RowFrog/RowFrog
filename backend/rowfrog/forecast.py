@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from .locations import Club
@@ -148,19 +149,31 @@ def weather_warning_topic(warnings: list[Warning], start, end) -> str | None:
     return min(found, key=lambda f: (-int(f[0]), f[1]))[2]
 
 
+class Around(NamedTuple):
+    """What a club's hours depend on besides the weather: the water's temperature (per local day
+    in `water_by_day`, else `water_temp_c`), warnings, limits, ice per local day, and `river`,
+    the gauge's reason and light (river.py), for the hours before `river_until`."""
+
+    water_temp_c: float | None = None
+    warnings: list[Warning] = ()
+    thresholds: Thresholds = Thresholds()
+    ice_by_day: dict[date, Light] | None = None
+    water_by_day: dict[date, float] | None = None
+    river: tuple[str, Light] | None = None
+    river_until: datetime | None = None
+
+
+NOTHING_AROUND = Around()
+
+
 def rowing_forecast(
     club: Club,
     weather: list[ForecastHour],
     outline: Rings | None,
-    water_temp_c: float | None = None,
-    warnings: list[Warning] = (),
-    thresholds: Thresholds = Thresholds(),
-    ice_by_day: dict[date, Light] | None = None,
-    water_by_day: dict[date, float] | None = None,
-    river: tuple[str, Light] | None = None,
-    river_until: datetime | None = None,
+    around: Around = NOTHING_AROUND,
 ) -> list[RowingHour]:
-    """`river` is the gauge's reason and light (river.py), for the hours before `river_until`."""
+    """One RowingHour per weather hour at the club's launch point."""
+    water_temp_c, warnings, thresholds, ice_by_day, water_by_day, river, river_until = around
     hours = []
     p = club.launch_point
     days = sun_days(weather[0].time, weather[-1].time, p.lat, p.lon) if weather else []

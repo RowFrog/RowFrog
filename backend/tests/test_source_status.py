@@ -1,4 +1,4 @@
-"""sources-status.json: what the jobs' own requests say about the outside services (rowfrog.source_status)."""
+"""sources_status.json: what the jobs' own requests say about the outside services (rowfrog.source_status)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import socket
 import subprocess
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -66,7 +66,7 @@ def read(path: Path) -> dict:
 
 
 def test_a_run_with_one_failing_source(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "state" / "sources-status.json"
+    status = tmp_path / "state" / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     fake_net["www.gkd.bayern.de"] = httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
     fake_net["api.existenz.ch"] = 503
@@ -123,7 +123,7 @@ def test_async_requests_count_too(fake_net, tmp_path, monkeypatch):
 
 
 def test_a_second_job_keeps_the_first_jobs_entries(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     source_status.start("publish")
     with httpx.Client() as client:
@@ -151,7 +151,7 @@ def test_a_second_job_keeps_the_first_jobs_entries(fake_net, tmp_path, monkeypat
 
 
 def test_a_failure_after_a_part_way_write_takes_last_ok_back(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     old = {"version": 1, "updated": "2026-11-21T17:00:00Z", "sources": {"dwd": {
         "job": "publish", "last_try": "2026-11-21T17:00:00Z", "last_ok": "2026-11-21T17:00:00Z", "last_fail": None,
         "reason": "", "tries": 4, "failed": 0, "expect_min": 30}}}
@@ -201,7 +201,7 @@ def test_nothing_written_without_a_place(fake_net, monkeypatch):
 def test_the_file_is_whole_at_all_times(tmp_path):
     """Writers in parallel (each with its own lock file handle, like separate jobs) and a reader:
     the reader never sees half a file, and no writer's source gets lost."""
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     stop = threading.Event()
     bad: list[str] = []
 
@@ -220,7 +220,7 @@ def test_the_file_is_whole_at_all_times(tmp_path):
         for i in range(15):
             tally = source_status.Tally()
             tally.add(i % 3 != 0, "timeout")
-            source_status.write(status, f"job{n}", {f"src{n}": tally})
+            source_status.write(status, source_status.JobRun(f"job{n}", {f"src{n}": tally}))
 
     r = threading.Thread(target=reader)
     r.start()
@@ -237,10 +237,10 @@ def test_the_file_is_whole_at_all_times(tmp_path):
 
 
 def test_a_write_that_breaks_leaves_the_old_file(tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     tally = source_status.Tally()
     tally.add(True)
-    source_status.write(status, "publish", {"openmeteo": tally})
+    source_status.write(status, source_status.JobRun("publish", {"openmeteo": tally}))
     before = status.read_text()
 
     def broken(*args, **kwargs):
@@ -248,23 +248,23 @@ def test_a_write_that_breaks_leaves_the_old_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(source_status.json, "dump", broken)
     with pytest.raises(OSError):
-        source_status.write(status, "publish", {"dwd": tally})
+        source_status.write(status, source_status.JobRun("publish", {"dwd": tally}))
     assert status.read_text() == before
     assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == []
 
 
 def test_a_broken_or_old_file_is_started_again(tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     status.write_text('{"version": 1, "sour')
     tally = source_status.Tally()
     tally.add(True)
-    body = source_status.write(status, "publish", {"openmeteo": tally})
+    body = source_status.write(status, source_status.JobRun("publish", {"openmeteo": tally}))
     assert list(body["sources"]) == ["openmeteo"] and read(status) == body
 
 
 def test_shell_jobs_record_with_the_file_alone(tmp_path):
     """follow.sh and run-publish.sh run this file with the system Python, no packages, isolated (-I)."""
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"SOURCES_STATUS": str(status)}
     run = [sys.executable, "-I", str(MODULE), "record"]
     subprocess.run(run + ["--job", "follow", "--source", "github", "--failed", "1", "--reason", "dns"], env=env, check=True)
@@ -309,11 +309,11 @@ def test_the_shortest_interval_stays_while_its_job_is_at_it(tmp_path):
     tally = source_status.Tally()
     tally.add(True)
     every = {k: source_status.ALL_CLUBS_EVERY for k in source_status.CLUB_DEPENDENT}
-    t0 = datetime(2026, 11, 21, 4, 0, tzinfo=timezone.utc)
+    t0 = datetime(2026, 11, 21, 4, 0, tzinfo=UTC)
 
     def at(minutes, job, **kw):
         tally.last = t0 + timedelta(minutes=minutes)
-        return source_status.write(status, job, {"bafu": tally, "openmeteo": tally}, now=tally.last, **kw)["sources"]
+        return source_status.write(status, source_status.JobRun(job, {"bafu": tally, "openmeteo": tally}, **kw), now=tally.last)["sources"]
 
     # Only the all-clubs runs read BAFU: every 6 hours.
     assert at(0, "publish", expect=every)["bafu"]["expect_min"] == 360
@@ -325,15 +325,15 @@ def test_the_shortest_interval_stays_while_its_job_is_at_it(tmp_path):
     # Nobody reads it every 30 minutes any more: the next all-clubs run, 6 hours on, says 360 again.
     assert at(420, "publish", expect=every)["bafu"]["expect_min"] == 360
     # The budget check alone reads the usage counter: once a day.
-    assert source_status.write(status, "budget-check", {"rowfrogapi": tally}, now=tally.last)["sources"]["rowfrogapi"]["expect_min"] == 1440
+    assert source_status.write(status, source_status.JobRun("budget-check", {"rowfrogapi": tally}), now=tally.last)["sources"]["rowfrogapi"]["expect_min"] == 1440
 
 
 def test_utc_text():
-    assert source_status.utc_text(datetime(2026, 11, 21, 18, 0, 12, 345, tzinfo=timezone.utc)) == "2026-11-21T18:00:12Z"
+    assert source_status.utc_text(datetime(2026, 11, 21, 18, 0, 12, 345, tzinfo=UTC)) == "2026-11-21T18:00:12Z"
 
 
 def test_bytes_are_counted_per_source(fake_net, tmp_path, monkeypatch):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     fake_net["api.open-meteo.com"] = "x" * 1000                   # a body read at once
     fake_net["opendata.dwd.de"] = [b"a" * 40_000, b"b" * 25_000]  # a body that streams in
@@ -364,7 +364,7 @@ def test_bytes_are_counted_per_source(fake_net, tmp_path, monkeypatch):
 
 def test_totals_grow_once_per_byte(fake_net, tmp_path, monkeypatch):
     """A run that writes part way adds only what came since; the next run adds its own."""
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     monkeypatch.setenv("SOURCES_STATUS", str(status))
     fake_net["api.open-meteo.com"] = "x" * 1000
 
@@ -388,20 +388,20 @@ def test_totals_grow_once_per_byte(fake_net, tmp_path, monkeypatch):
 
 
 def test_a_file_from_before_bytes_gets_them(tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     status.write_text(json.dumps({"version": 1, "updated": "2026-11-27T10:00:00Z", "sources": {
         "github": {"job": "follow", "last_try": "2026-11-27T10:00:00Z", "last_ok": "2026-11-27T10:00:00Z",
                    "last_fail": None, "reason": "", "tries": 1, "failed": 0, "expect_min": 30}}}))
     tally = source_status.Tally()
     tally.add(True)
     tally.add_bytes(100, 20)
-    now = datetime(2026, 11, 28, 6, 0, tzinfo=timezone.utc)
-    body = source_status.write(status, "publish", {"r2": tally}, now=now)
+    now = datetime(2026, 11, 28, 6, 0, tzinfo=UTC)
+    body = source_status.write(status, source_status.JobRun("publish", {"r2": tally}), now=now)
     assert body["sources"]["github"] == {**body["sources"]["github"], "tries": 1}  # untouched until github is next written
     assert "bytes_in" not in body["sources"]["github"]
     git = source_status.Tally()
     git.add(True)
-    body = source_status.write(status, "follow", {"github": git}, now=now)
+    body = source_status.write(status, source_status.JobRun("follow", {"github": git}), now=now)
     github = body["sources"]["github"]
     assert set(github) == FIELDS and github["bytes_in"] is None and github["bytes_in_total"] is None
     assert github["bytes_since"] == github["last_try"]
@@ -409,7 +409,7 @@ def test_a_file_from_before_bytes_gets_them(tmp_path):
 
 
 def test_shell_jobs_can_give_bytes(tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"SOURCES_STATUS": str(status)}
     run = [sys.executable, "-I", str(MODULE), "record", "--job", "follow", "--source", "github"]
     subprocess.run(run + ["--bytes-in", "5000"], env=env, check=True)
@@ -467,3 +467,86 @@ def test_mixed_reasons_keep_the_one_that_stayed():
     tally.add(True, request="GET a")
     tally.add(True, request="GET b")
     assert (tally.failed, tally.retried, tally.reason) == (1, 2, "tls")
+
+
+def test_broken_bookkeeping_never_stops_a_request(fake_net, monkeypatch, capsys):
+    """A listener, a byte counter, the outage rule and a timer that raise: the request still
+    goes through and each problem is one line on stderr."""
+
+    def bad_counter(received, sent):
+        raise RuntimeError("counter")
+
+    def listener(source, request, response, error):
+        if request.url.path == "/listener":
+            raise RuntimeError("listener")
+        return bad_counter
+
+    def timer(exchange):
+        raise RuntimeError("timer")
+
+    class Guard:
+        RETRY_AFTER = 0
+
+        def before(self, source, request):
+            pass
+
+        def after(self, source, request, response, error):
+            raise RuntimeError("rule")
+
+        def retry(self, source, request, error):
+            return False
+
+    monkeypatch.setattr(source_status, "LISTENERS", [listener])
+    monkeypatch.setattr(source_status, "TIMERS", [timer])
+    monkeypatch.setattr(source_status, "GUARD", Guard())
+    source_status.hook_httpx()
+    with httpx.Client() as client:
+        assert client.get("https://maps.dwd.de/listener").status_code == 200
+        response = client.get("https://maps.dwd.de/other")
+        assert response.status_code == 200 and response.read() == b""
+    err = capsys.readouterr().err
+    for line in ("request listener: RuntimeError('listener')", "byte counter: RuntimeError('counter')",
+                 "outage rule: RuntimeError('rule')", "request timer: RuntimeError('timer')"):
+        assert line in err
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_a_failed_send_is_counted_and_sent_once_more_when_the_rule_says_so(fake_net, monkeypatch, asynchronous):
+    seen = []
+
+    class Guard:
+        RETRY_AFTER = 0
+
+        def before(self, source, request):
+            pass
+
+        def after(self, source, request, response, error):
+            seen.append(("after", type(error).__name__ if error else response.status_code))
+
+        def retry(self, source, request, error):
+            seen.append(("retry", type(error).__name__))
+            return True
+
+    monkeypatch.setattr(source_status, "LISTENERS", [])
+    monkeypatch.setattr(source_status, "TIMERS", [])
+    monkeypatch.setattr(source_status, "GUARD", Guard())
+    source_status.hook_httpx()
+    fake_net["maps.dwd.de"] = httpx.ConnectError("refused")
+
+    def get():
+        if not asynchronous:
+            with httpx.Client() as client:
+                return client.get("https://maps.dwd.de/x")
+
+        async def run():
+            async with httpx.AsyncClient() as client:
+                return await client.get("https://maps.dwd.de/x")
+
+        import asyncio
+
+        return asyncio.run(run())
+
+    with pytest.raises(httpx.ConnectError):
+        get()
+    # Sent twice: the rule is asked about the first failure only, and sees both.
+    assert seen == [("after", "ConnectError"), ("retry", "ConnectError"), ("after", "ConnectError")]

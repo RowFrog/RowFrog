@@ -163,7 +163,7 @@ final class LakeRenderer: MKOverlayRenderer {
             context.addPath(shore)
             context.clip(using: .evenOdd)
             context.interpolationQuality = .high
-            context.setAlpha(0.72)
+            context.setAlpha(LakeRaster.waterOpacity)
             // Only the cells this map tile shows (and a few around them, so the
             // smoothing runs on across tile edges). Zoomed far in, drawing the
             // whole lake picture scaled up thousands of times into every tile

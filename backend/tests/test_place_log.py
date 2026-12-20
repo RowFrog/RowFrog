@@ -1,13 +1,13 @@
 """place_log.py: each club's and lake's share of the forecast run's calls, per UTC day (decision 0076)."""
 
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import httpx
 
 from rowfrog import place_log
 
-NOW = datetime(2026, 11, 29, 10, 30, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 29, 10, 30, tzinfo=UTC)
 LINES = [
     {"service": "open-meteo", "category": "club-48h", "part": "used", "calls": 30.0},
     {"service": "open-meteo", "category": "sleet", "part": "used", "calls": 6.0},
@@ -64,7 +64,7 @@ def test_finish_never_raises_and_keeps_the_run(tmp_path, monkeypatch):
     place_log.start()
     place_log.note("lake", "x", False, 30)
     place_log.finish(LINES, tmp_path, NOW)
-    data = json.loads((tmp_path / "places-2026-11-29.json").read_text())
+    data = json.loads((tmp_path / "places_2026-11-29.json").read_text())
     assert data["places"]["lake/x"]["calls"] == 100.0 and data["sent"] is False
     place_log.finish(LINES, None, NOW)  # no folder: nothing kept, no error
 

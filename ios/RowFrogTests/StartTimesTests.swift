@@ -65,6 +65,28 @@ final class StartTimesTests: XCTestCase {
             "start: first 15 s: longest main-thread block 0 ms, 0 over 250 ms")
     }
 
+    func testAForegroundBeforeTheStartIsActiveBelongsToTheStart() {
+        XCTAssertTrue(StartTimes.isPartOfStart(.start, activeReached: false))
+        XCTAssertFalse(StartTimes.isPartOfStart(.start, activeReached: true))
+        XCTAssertFalse(StartTimes.isPartOfStart(.back, activeReached: false))
+        XCTAssertFalse(StartTimes.isPartOfStart(nil, activeReached: false))
+    }
+
+    func testTheSummarySaysWhenTheAppWasLeftEarly() {
+        XCTAssertEqual(
+            StartTimes.summaryLine(.start, done: [.newForecast], tally: StartTimes.BlockTally(), leftAfter: 3.14),
+            "start: until leaving after 3.1 s: longest main-thread block 0 ms, 0 over 250 ms")
+    }
+
+    func testFinishingNowCountsABlockStillWaiting() {
+        let watched = DispatchQueue(label: "start-times-test-finish")
+        let watch = MainThreadWatch(watching: watched)
+        watched.async { Thread.sleep(forTimeInterval: 0.6) }
+        watch.start(for: 15) { _ in }
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertGreaterThanOrEqual(watch.finishNow().longest, 0.25)
+    }
+
     func testTheProcessAgeIsReadFromTheKernel() throws {
         let age = try XCTUnwrap(StartTimes.processAge())
         // The test host started before this test and not days ago.

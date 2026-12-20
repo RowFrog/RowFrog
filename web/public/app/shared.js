@@ -5,7 +5,7 @@
 import { t, num, locale, intl } from "./i18n.js";
 import { icon, iconShape, skyArt } from "./icons.js";
 import {
-  key, API, ZONE, shownLight, UNITS, unitStep, localDay, sky, SKY_TITLES, skyIcon, precipitationKind, BOATS, sunDaysOf, daylightParts, DAYLIGHT_REASONS, SUNSET_WINDOW_MS, GROUPS, BOAT_TYPES, LIMITS, isGroup, limitsFor, applyLimits, beaufort, COLD, REASONS, lightFor, pressureChange, pressureTrend, loadable,
+  key, API, ZONE, shownLight, UNITS, unitStep, localDay, sky, SKY_TITLES, skyIcon, precipitationKind, BOATS, sunDaysOf, daylightParts, weatherLight, DAYLIGHT_REASONS, SUNSET_WINDOW_MS, GROUPS, BOAT_TYPES, LIMITS, isGroup, limitsFor, applyLimits, beaufort, COLD, REASONS, lightFor, pressureChange, pressureTrend, loadable,
 } from "./logic.js";
 import { isOwn, loadOwnForecast } from "./ownplace.js";
 
@@ -23,7 +23,9 @@ export function load(name, fallback) {
 export function save(name, value) {
   try {
     localStorage.setItem(name, JSON.stringify(value));
-  } catch {}
+  } catch (error) {
+    console.warn(`RowFrog: saving ${name} failed`, error);
+  }
 }
 
 export const store = {
@@ -133,10 +135,6 @@ export const boatLimits = (boat) => limitsFor(boat, store.limits[boat.id] ?? {})
 let pageClub = null;
 /** The clubs whose top tile is open in this visit (store.topTileOpen). */
 const openTopTiles = new Set();
-// Earlier versions saved one state for every club; it is no longer read.
-try {
-  localStorage.removeItem("rf.topTileOpen");
-} catch {}
 export function setPageClub(id) {
   pageClub = id ?? null;
 }
@@ -322,19 +320,29 @@ export let catalog = null;
 let countriesRunning = null;
 const countriesIndex = () => (countriesRunning ??= getJSON("countries/index").finally(() => (countriesRunning = null)));
 
+/** How long a catalog copy serves before the server is asked again: a day, as the app (APIClient.catalogAge). */
+export const CATALOG_AGE = 24 * 3600 * 1000;
+/** When this visit's catalog was downloaded: a tab left open asks the server again after a day too (stale copies audit #10, 12 Dec 2026). */
+let catalogAt = 0;
+
 export async function loadCatalog() {
-  if (catalog) return catalog;
+  if (catalog && Date.now() - catalogAt < CATALOG_AGE) return catalog;
   const kept = load("rf.catalog", null);
-  if (kept && Date.now() - kept.at < 24 * 3600 * 1000) return (catalog = kept.lakes);
+  if (kept && Date.now() - kept.at < CATALOG_AGE) {
+    catalogAt = kept.at;
+    return (catalog = kept.lakes);
+  }
   try {
     const countries = await countriesIndex();
     const lists = await Promise.all(countries.map((c) => getJSON(`countries/${c.code}/lakes`)));
     catalog = lists.flat();
-    save("rf.catalog", { at: Date.now(), lakes: catalog, countries });
+    catalogAt = Date.now();
+    save("rf.catalog", { at: catalogAt, lakes: catalog, countries });
     return catalog;
   } catch (error) {
     // Not kept as this visit's catalog, so the next look asks the server again.
     if (kept?.lakes) return kept.lakes;
+    if (catalog) return catalog;
     throw error;
   }
 }
@@ -436,7 +444,9 @@ export async function keepForecast(id, forecast, at = Date.now()) {
   try {
     const box = await globalThis.caches?.open(KEPT_FORECASTS);
     await box?.put(keptKey(id), new Response(JSON.stringify({ at, forecast }), { headers: { "Content-Type": "application/json" } }));
-  } catch {}
+  } catch (error) {
+    console.warn("RowFrog: keeping the forecast failed", error);
+  }
 }
 
 /** The last forecast kept for a club and when it came; null = none, unreadable, or every hour of it is past. */
@@ -760,9 +770,22 @@ export function hourExplanation(forecast, reason, hour, _now = new Date()) {
     const start = Date.parse(hour.time);
     const parts = daylightParts(start, days);
     if (parts.length > 1) {
+      // The light from the change on is the one the 48-hour table shows: never better than the
+      // hour's own weather, and at the hour's end held to the next hour's (pick B), so the line
+      // never says "good to row" above a red table (decision 0121). ClubForecast.explanation.
+      const floor = weatherLight(hour);
+      const next = weatherLight((forecast.hours ?? []).find((x) => Date.parse(x.time) === start + 3600e3));
+      const rank = { green: 0, amber: 1, red: 2 };
+      const worst = (...lights) => lights.reduce((w, l) => (rank[l] > rank[w] ? l : w), "green");
       return parts.slice(1).map((p) => {
-        if (p.light === "green") return t("Sunrise at %@: good to row from then.", time(new Date(p.from)));
+        const shown = worst(p.light, floor, p.to >= start + 3600e3 ? next : "green");
+        if (p.light === "green") {
+          if (shown === "red") return t("Sunrise at %@, but stay ashore after it too.", time(new Date(p.from)));
+          if (shown === "amber") return t("Sunrise at %@: row with care from then.", time(new Date(p.from)));
+          return t("Sunrise at %@: good to row from then.", time(new Date(p.from)));
+        }
         if (p.light === "red") return t("Sunset at %@: stay ashore from then.", time(new Date(p.from)));
+        if (shown === "red") return t("Sunset at %@: back ashore by then.", time(new Date(p.from + SUNSET_WINDOW_MS)));
         return t("Sunset at %@: row with care from %@.", time(new Date(p.from + SUNSET_WINDOW_MS)), time(new Date(p.from)));
       }).join(" ");
     }
@@ -1176,6 +1199,33 @@ export const adviceOnly = () => `<p class="advice">${icon("user-round-search")}<
 /** Build number and commit of this website, as the app's Settings > About (BuildInfo.swift);
  * scripts/build_web.py stamps the real ones into this line, so keep it exactly as it is. */
 export const BUILD = { build: "1", commit: "dev" };
+
+/**
+ * Whether the website on the server is a newer build than the code running here. A Home Screen
+ * web app left open kept its old JavaScript after a deploy, reading new data with old code until
+ * it was closed (stale copies audit #16, 12 Dec 2026). A build from the source (dev) never counts.
+ */
+export function newerBuild(found, running = BUILD) {
+  return Boolean(found?.commit) && running.commit !== "dev" && found.commit !== running.commit;
+}
+
+/** How often coming back to the page asks the server for its build: at most every 10 minutes. */
+export const BUILD_CHECK_GAP = 10 * 60 * 1000;
+let buildCheckedAt = 0;
+
+/**
+ * On coming back: the server's build (version.json), at most every 10 minutes; true when it is
+ * newer than this page's, so the page loads again. `fetchJSON` for the tests.
+ */
+export async function serverHasNewerBuild(now = Date.now(), fetchJSON = async () => (await fetch(new URL("version.json", import.meta.url), { cache: "no-cache" })).json()) {
+  if (now - buildCheckedAt < BUILD_CHECK_GAP) return false;
+  buildCheckedAt = now;
+  try {
+    return newerBuild(await fetchJSON());
+  } catch {
+    return false;
+  }
+}
 
 export function footerLinks() {
   return `<footer class="links">

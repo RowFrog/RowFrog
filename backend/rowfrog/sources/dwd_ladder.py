@@ -31,12 +31,12 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import numpy as np
 
-from . import open_meteo
+from . import dwd_store, open_meteo
 
 # Every model: DWD's value names. Rain and snow of the convection scheme are separate in
 # ICON-D2, ICON-EU and ICON global; ICON-D2-RUC has none (it resolves convection).
@@ -59,7 +59,7 @@ class Model:
 
 
 MODELS = (
-    Model("icon-d2-ruc", "ICON-D2-RUC", 1, tuple(range(24)), 0, 27, 27, tuple(COMMON + ["VIS"] + SLEET), timedelta(hours=6)),
+    Model("icon-d2-ruc", "ICON-D2-RUC", 1, tuple(range(24)), 0, 27, 27, tuple(COMMON + SLEET), timedelta(hours=6)),
     Model("icon-d2", "ICON-D2", 3, (0, 3, 6, 9, 12, 15, 18, 21), 26, 48, 48, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=9)),
     Model("icon-eu", "ICON-EU", 6, (0, 6, 12, 18), 47, 120, 78, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=15)),
     Model("icon", "ICON global", 12, (0, 12), 117, 180, 78, tuple(COMMON + SLEET + SLEET_CON), timedelta(hours=24)),
@@ -75,8 +75,8 @@ def steps(model: Model) -> list[int]:
 
 
 def mode() -> str:
-    """off, shadow (build and compare only; the default during the trial) or on (later phase)."""
-    return os.environ.get("RW_DWD_LADDER", "shadow")
+    """on (the default since 7 Dec 2026: club weather from the ladder), shadow (build and compare only) or off."""
+    return os.environ.get("RW_DWD_LADDER", "on")
 
 
 class Store(Protocol):
@@ -86,16 +86,16 @@ class Store(Protocol):
 
     def want(self, model: str, cells: np.ndarray) -> None: ...
 
-    def fill(self, model: str, run: datetime, vars: list[str], steps: list[int], client, budget_s: float | None = None): ...
+    def fill(self, files: dwd_store.Files, client, budget_s: float | None = None): ...
 
-    def get(self, model: str, run: datetime, var: str, step: int, cells: np.ndarray) -> np.ndarray | None: ...
+    def get(self, file: dwd_store.File, cells: np.ndarray) -> np.ndarray | None: ...
 
     def newest_complete(self, model: str, vars: list[str], steps: list[int]) -> datetime | None: ...
 
 
 def runs_to_try(model: Model, now: datetime) -> list[datetime]:
     """The model's possible runs from the newest one back to max_age, newest first."""
-    t = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    t = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     out = []
     for back in range(int(model.max_age / timedelta(hours=1)) + 1):
         run = t - timedelta(hours=back)
@@ -132,7 +132,7 @@ def refresh(store: Store, client, now: datetime, budget_s: float = BUDGET_S) -> 
                 lines.append(f"{model.label}: {have:%d %H} UTC kept")
                 break
             if icon_native.head_ok(client, icon_native.url(model.name, "TOT_PREC", run, model.last)):
-                stats = store.fill(model.name, run, list(model.variables), steps(model), client, budget_s=left)
+                stats = store.fill(dwd_store.Files(model.name, run, list(model.variables), steps(model)), client, budget_s=left)
                 done = store.newest_complete(model.name, list(model.variables), steps(model))
                 detail = stats.line() if hasattr(stats, "line") else ", ".join(f"{k} {v}" for k, v in (stats or {}).items())
                 lines.append(f"{model.label}: {run:%d %H} UTC {'complete' if done == run else 'not complete yet'}; {detail}")
@@ -207,7 +207,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
     rows: dict[datetime, dict[str, np.ndarray]] = {}
     rain_names = [n for n in ("RAIN_GSP", "RAIN_CON") if n in values]
     snow_names = [n for n in ("SNOW_GSP", "SNOW_CON") if n in values]
-    for prev, step in zip(kept, kept[1:]):
+    for prev, step in zip(kept, kept[1:], strict=False):
         gap = step - prev
         tot = values["TOT_PREC"]
         precip = np.maximum(tot[step] - tot[prev], 0) / gap
@@ -219,7 +219,7 @@ def model_hours(model: Model, run: datetime, values: dict[str, dict[int, np.ndar
             w = k / gap  # weight of `step`
 
             def lin(name: str) -> np.ndarray:
-                return values[name][prev] * (1 - w) + values[name][step] * w
+                return values[name][prev] * (1 - w) + values[name][step] * w  # noqa: B023
 
             speed, direction = _wind(lin("U_10M"), lin("V_10M"))
             row = {
@@ -281,7 +281,7 @@ def load(store: Store, model: Model, points_cells: np.ndarray) -> ModelHours | N
         for step in steps(model):
             if (model.name, var, step) in skip:
                 continue
-            got = store.get(model.name, run, var, step, points_cells)
+            got = store.get(dwd_store.File(model.name, run, var, step), points_cells)
             if got is None:
                 return None
             got = np.asarray(got, dtype=np.float64).copy()
@@ -369,7 +369,7 @@ def compare(
     same points: temperature (°C), wind and gusts (m/s), cloud cover (%), rain (mm/h), whether it
     rains (share of hours that agree), visibility (share agreeing on below 1000 m)."""
     acc: dict[str, dict[str, list[float]]] = {f"{a}-{b}": {} for a, b in BANDS}
-    for mine, theirs in zip(ladder_hours, other):
+    for mine, theirs in zip(ladder_hours, other, strict=True):
         if not theirs:
             continue
         by_time = {h.time: h for h in theirs}
@@ -379,28 +379,31 @@ def compare(
                 continue
             lead = (h.time - now).total_seconds() / 3600
             band = next((f"{a}-{b}" for a, b in BANDS if a <= lead < b), None)
-            if band is None:
-                continue
-            into = acc[band]
-            for key, x, y in (
-                ("temperature", h.temperature_c, o.temperature_c),
-                ("wind", h.wind_speed_ms, o.wind_speed_ms),
-                ("gusts", h.wind_gust_ms, o.wind_gust_ms),
-                ("cloud", h.cloud_cover_pct, o.cloud_cover_pct),
-                ("rain", h.precipitation_mm, o.precipitation_mm),
-            ):
-                if x is not None and y is not None:
-                    into.setdefault(key, []).append(abs(x - y))
-            if h.precipitation_mm is not None and o.precipitation_mm is not None:
-                into.setdefault("rains_same", []).append(float((h.precipitation_mm >= 0.1) == (o.precipitation_mm >= 0.1)))
-            if h.visibility_m is not None and o.visibility_m is not None:
-                into.setdefault("fog_same", []).append(float((h.visibility_m < 1000) == (o.visibility_m < 1000)))
+            if band is not None:
+                _add_differences(acc[band], h, o)
     out: dict[str, dict[str, float | int]] = {}
     for band, values in acc.items():
         if values:
             out[band] = {k: round(sum(v) / len(v), 3) for k, v in values.items()}
             out[band]["hours"] = max(len(v) for v in values.values())
     return out
+
+
+def _add_differences(into: dict[str, list[float]], h: open_meteo.ForecastHour, o: open_meteo.ForecastHour) -> None:
+    """The differences of one hour between the ladder (h) and Open-Meteo (o), added to its lead band."""
+    for key, x, y in (
+        ("temperature", h.temperature_c, o.temperature_c),
+        ("wind", h.wind_speed_ms, o.wind_speed_ms),
+        ("gusts", h.wind_gust_ms, o.wind_gust_ms),
+        ("cloud", h.cloud_cover_pct, o.cloud_cover_pct),
+        ("rain", h.precipitation_mm, o.precipitation_mm),
+    ):
+        if x is not None and y is not None:
+            into.setdefault(key, []).append(abs(x - y))
+    if h.precipitation_mm is not None and o.precipitation_mm is not None:
+        into.setdefault("rains_same", []).append(float((h.precipitation_mm >= 0.1) == (o.precipitation_mm >= 0.1)))
+    if h.visibility_m is not None and o.visibility_m is not None:
+        into.setdefault("fog_same", []).append(float((h.visibility_m < 1000) == (o.visibility_m < 1000)))
 
 
 def coverage(sources: list[list[str]]) -> dict[str, int]:

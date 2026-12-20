@@ -21,7 +21,7 @@ git -C "$BARE" archive main | tar -x -C "$src"
 echo "Code: $(git -C "$BARE" log --oneline -1 main)"
 export PYTHONPATH="$src/backend"
 cd "$src"
-store=$HOME_DIR/model-check-store
+store=$HOME_DIR/model_check_store
 store_pull() {
   [ -d "$store/.git" ] || git clone -q -b model-check "$BARE" "$store"
   git -C "$store" pull -q --ff-only origin model-check
@@ -47,10 +47,10 @@ case "$job" in
     "$VENV/bin/python" scripts/model_check.py "$store" --gkd skip "${app[@]}" "$@"
     store_push "Model check"
     cd "$store"
-    cp report.md "$REPORTS/model-check-latest.md"
+    cp report.md "$REPORTS/model_check_latest.md"
     # On GitHub the Monday 04:40 run posted the report on the "Model check" issue; here it is kept, dated.
-    if [ "$(date -u +%u)" = 1 ] && [ "$(date -u +%H)" -lt 12 ]; then cp report.md "$REPORTS/model-check-$(date -u +%F).md"; fi
-    echo "Report: $REPORTS/model-check-latest.md"
+    if [ "$(date -u +%u)" = 1 ] && [ "$(date -u +%H)" -lt 12 ]; then cp report.md "$REPORTS/model_check_$(date -u +%F).md"; fi
+    echo "Report: $REPORTS/model_check_latest.md"
     ;;
   gkd-log)
     # Once a night: the GKD readings the Model check needs (Ammersee buoy, lake water),
@@ -60,12 +60,12 @@ case "$job" in
     store_push "GKD log"
     ;;
   budget-check)
-    out="$REPORTS/budget-$(date -u +%F).md"
+    out="$REPORTS/budget_$(date -u +%F).md"
     set +e
     "$VENV/bin/python" scripts/budget_check.py "$out"
     status=$?
     set -e
-    cp "$out" "$REPORTS/budget-latest.md"
+    cp "$out" "$REPORTS/budget_latest.md"
     # On GitHub a warning (or the 1st of the month) became a comment on the "Usage limits" issue.
     [ "$status" = 0 ] || echo "ATTENTION: a usage limit needs a look: $out"
     ;;

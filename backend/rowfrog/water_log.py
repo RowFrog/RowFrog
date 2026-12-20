@@ -1,15 +1,15 @@
 """A long-running log of lake water temperatures from satellite and stations.
 
-The publishing run keeps satellite readings only for the last 30 days and
+The publishing run keeps satellite readings only for the last 32 days and
 station readings only for the last day, which is enough for the app but not for
 judging the satellite later (per-lake Landsat offsets, how small a lake can be,
 winter). This module appends what the run already has to monthly CSV files, so
 nothing is asked of GKD or the satellites for it:
 
-- satellite-water-YYYY-MM.csv: every LSWT reading and every Landsat pass that
+- satellite_water_YYYY-MM.csv: every LSWT reading and every Landsat pass that
   saw a lake, with how much of the lake was clear; passes too cloudy for a
   reading are kept too (empty celsius, usable 0).
-- station-water-YYYY-MM.csv: the hourly readings of the stations on lakes that
+- station_water_YYYY-MM.csv: the hourly readings of the stations on lakes that
   clubs read (GKD, PEGELONLINE, BAFU), each hour once.
 
 Six GKD lake stations that no club reads are logged as well (STATION_LAKES):
@@ -28,8 +28,9 @@ import csv
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 from .sources import lake_temperature_satellite as sat
 
@@ -116,7 +117,7 @@ def log_satellite(
                 "celsius": r.celsius, "pixels": r.pixels, "seen_share": "", "usable": 1,
             })
     for look in sorted(looks, key=lambda x: (x.time, x.lake)):
-        when = look.time.astimezone(timezone.utc)
+        when = look.time.astimezone(UTC)
         key = f"{look.lake}|{sat.LANDSAT}|{when.isoformat()}"
         if key in logged:
             continue
@@ -128,36 +129,37 @@ def log_satellite(
             "celsius": r.celsius if r else "", "pixels": look.clear_pixels, "seen_share": round(look.seen_share, 3), "usable": 1 if r else 0,
         })
     _prune(logged, now)
-    _append(folder / f"satellite-water-{now:%Y-%m}.csv", SATELLITE_FIELDS, rows)
+    _append(folder / f"satellite_water_{now:%Y-%m}.csv", SATELLITE_FIELDS, rows)
     return len(rows)
 
 
-def log_stations(
-    folder: Path,
-    history: dict[str, list],
-    names: dict[str, str],
-    lakes: dict[str, list[str]],
-    logged: dict[str, str],
-    now: datetime,
-) -> int:
+class Stations(NamedTuple):
+    """The water stations read in a run: `history` maps a station key ("gkd:starnberg-16663002")
+    to readings with `.time` and `.celsius`; `names` and `lakes` give each key's name and lake ids."""
+
+    history: dict[str, list]
+    names: dict[str, str]
+    lakes: dict[str, list[str]]
+
+
+def log_stations(folder: Path, stations: Stations, logged: dict[str, str], now: datetime) -> int:
     """Writes each station's hourly readings newer than the last one written; returns the number of rows.
 
-    `history` maps a station key ("gkd:starnberg-16663002") to readings with
-    `.time` and `.celsius`; `logged` keeps, per station key, the time of the
-    newest reading written.
+    `logged` keeps, per station key, the time of the newest reading written.
     """
+    history, names, lakes = stations
     rows = []
     stamp = now.isoformat(timespec="minutes")
     for key in sorted(history):
         last = logged.get(f"station|{key}", "")
         newest = last
         for h in sorted(history[key], key=lambda h: h.time):
-            t = h.time.astimezone(timezone.utc).isoformat(timespec="minutes")
+            t = h.time.astimezone(UTC).isoformat(timespec="minutes")
             if t <= last:
                 continue
             rows.append({"logged": stamp, "station": key, "name": names.get(key, ""), "lakes": " ".join(lakes.get(key, [])), "time": t, "celsius": h.celsius})
             newest = max(newest, t)
         if newest:
             logged[f"station|{key}"] = newest
-    _append(folder / f"station-water-{now:%Y-%m}.csv", STATION_FIELDS, rows)
+    _append(folder / f"station_water_{now:%Y-%m}.csv", STATION_FIELDS, rows)
     return len(rows)

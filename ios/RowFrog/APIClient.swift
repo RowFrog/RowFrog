@@ -103,16 +103,51 @@ struct APIClient {
     /// The same, read straight away: a cold start (ColdStart.prime) shows it in
     /// the very first frame, instead of stand-in cards until a read finishes.
     func keptForecastNow(clubID: String, model: String? = nil, at now: Date = .now) -> (forecast: ClubForecast, at: Date)? {
-        let path = model.map { "clubs/\(clubID)/models/\($0)/forecast" } ?? "clubs/\(clubID)/forecast"
+        let path = Self.forecastPath(clubID: clubID, model: model)
+        #if WIDGET_EXTENSION
+            let read = keptForecastFile(path)
+        #else
+            let read = KeptPrefetch.shared.take(keptKey(path)).map { $0 as? KeptForecast } ?? keptForecastFile(path)
+        #endif
+        guard let read, let last = read.forecast.hours.map(\.time).max(), last > now else { return nil }
+        return (read.forecast.withSampleNearby(), read.at)
+    }
+
+    /// A kept forecast and when it reached the phone.
+    struct KeptForecast {
+        let forecast: ClubForecast
+        let at: Date
+    }
+
+    static func forecastPath(clubID: String, model: String?) -> String {
+        model.map { "clubs/\(clubID)/models/\($0)/forecast" } ?? "clubs/\(clubID)/forecast"
+    }
+
+    /// The kept forecast file, read and decoded; also from the cold start's side thread (KeptPrefetch).
+    func keptForecastFile(_ path: String, now: Date = .now) -> KeptForecast? {
         guard let kept = cache?.copy(of: baseURL.appending(path: path)),
-            let forecast = try? Self.decoder.decode(ClubForecast.self, from: kept.data),
-            let last = forecast.hours.map(\.time).max(), last > now
+            let forecast = try? Self.decoder.decode(ClubForecast.self, from: kept.data)
         else { return nil }
-        return (forecast.withSampleNearby(), now.addingTimeInterval(-kept.age))
+        return KeptForecast(forecast: forecast, at: now.addingTimeInterval(-kept.age))
     }
 
     /// Any file kept from its last download, read straight away; nil = none or unreadable.
+    /// A cold start's first read may come from the side thread that read it ahead (KeptPrefetch).
     func keptNow<T: Decodable>(_ path: String) -> T? {
+        #if !WIDGET_EXTENSION
+            if let early = KeptPrefetch.shared.take(keptKey(path)) { return early as? T }
+        #endif
+        return keptDecoded(T.self, path)
+    }
+
+    /// Names one kept file: the folder it is kept in and its address, so a read ahead for one
+    /// client (the app's) is never taken by another (a test's).
+    func keptKey(_ path: String) -> String {
+        (cache?.folder.path ?? "") + "|" + baseURL.appending(path: path).absoluteString
+    }
+
+    /// The kept file read and decoded, without looking at what was read ahead.
+    func keptDecoded<T: Decodable>(_ type: T.Type, _ path: String) -> T? {
         guard let kept = cache?.copy(of: baseURL.appending(path: path)) else { return nil }
         return try? Self.decoder.decode(T.self, from: kept.data)
     }
@@ -213,9 +248,11 @@ struct KeptFiles: Sendable {
     }
 
     func keep(_ data: Data, etag: String, for url: URL) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file(url, "body"), options: .atomic)
-        try? etag.write(to: file(url, "etag"), atomically: true, encoding: .utf8)
+        FileErrors.attempt("keeping a copy of \(url.path())") {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: file(url, "body"), options: .atomic)
+            try etag.write(to: file(url, "etag"), atomically: true, encoding: .utf8)
+        }
     }
 
     /// The server said the copy is unchanged: it counts as new again.
@@ -224,8 +261,8 @@ struct KeptFiles: Sendable {
     }
 
     func remove(_ url: URL) {
-        try? FileManager.default.removeItem(at: file(url, "body"))
-        try? FileManager.default.removeItem(at: file(url, "etag"))
+        FileErrors.remove(file(url, "body"), "removing the kept copy of \(url.path())")
+        FileErrors.remove(file(url, "etag"), "removing the kept etag of \(url.path())")
     }
 
     /// "api.rowfrog.com_v1_clubs_mrc-1880_forecast.body"

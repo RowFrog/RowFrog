@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS call_runs (
 
 -- The daily budget check's report (scripts/budget_check.py on the Pi), so the Costs page can show
 -- the limits next to the calls: one row per day and kind ('budget'), sent again = replaced.
--- summary is budget-latest.json (limits.summary), markdown the whole report.
+-- summary is budget_latest.json (limits.summary), markdown the whole report.
 CREATE TABLE IF NOT EXISTS reports (
   day TEXT NOT NULL,
   kind TEXT NOT NULL,

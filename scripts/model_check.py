@@ -7,14 +7,14 @@ Usage (from the repository root, after `pip install -e backend`):
 DATA_DIR keeps the stored forecasts (forecasts/YYYY/MM/DD-HH.csv.gz) and gets
 report.md and stations.json; the workflow keeps it on the model-check branch.
 It also gets summary.json (the headline numbers as data, see model_check.summary)
-and summary-history.jsonl (one such line per run, the last 14 days), which the
+and summary_history.jsonl (one such line per run, the last 14 days), which the
 Pi copies next to its reports for its RowFrog tile.
 --archive-days N also loads N days of Open-Meteo's archived forecasts once,
 so a first score exists without waiting weeks. See backend/rowfrog/model_check.py.
 
 --app-dir (or RW_APP_DIR) is the publisher's output folder (the Pi's ~/site/v1):
 the forecasts the app shows there are stored as model "app"
-(forecasts/YYYY/MM/DD-HH-app.csv.gz). Every run also adds the GKD readings the
+(forecasts/YYYY/MM/DD-HH_app.csv.gz). Every run also adds the GKD readings the
 points name (Ammersee buoy, lake water) to DATA_DIR/measured/gkd/, because GKD
 shows only the last days. See backend/rowfrog/app_check.py. --gkd skip leaves
 that out, --gkd only does nothing else (no forecasts, no report): on the Pi a
@@ -28,15 +28,13 @@ import argparse
 import atexit
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 
-from rowfrog import app_check, timing
+from rowfrog import app_check, call_log, source_status, timing, usage
 from rowfrog import model_check as mc
-from rowfrog import call_log, source_status
-from rowfrog import usage
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -50,18 +48,17 @@ def main() -> None:
     parser.add_argument("--app-dir", type=Path, default=os.environ.get("RW_APP_DIR") or None)
     parser.add_argument("--gkd", choices=["run", "skip", "only"], default="run")
     args = parser.parse_args()
-
-    # What the requests say about each service (sources-status.json, only where SOURCES_STATUS is set: the Pi).
+    # What the requests say about each service (sources_status.json, only where SOURCES_STATUS is set: the Pi).
     source_status.start("gkd-log" if args.gkd == "only" else "model-check")
     # The same requests by category, sent once at the end (decision 0069).
     call_log.start("gkd-log" if args.gkd == "only" else "model-check")
     atexit.register(call_log.finish)
     # Wall, CPU, peak memory and disk per run, one row in timing/<job>_YYYY-MM.csv next to
-    # sources-status.json (the Pi), as the forecast run's timing rows (decision 0098).
+    # sources_status.json (the Pi), as the forecast run's timing rows (decision 0098).
     recorder = source_status.RECORDER
     timing.start("gkd-log" if args.gkd == "only" else "model-check", recorder.path.parent / "timing" if recorder else None)
     atexit.register(timing.finish)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     points = mc.load_points(ROOT / "data" / "model-check" / "points.json", args.stage)
     if args.gkd == "only":
         with httpx.Client(follow_redirects=True) as client:
@@ -91,7 +88,7 @@ def main() -> None:
             rows, log = app_check.app_rows(args.app_dir, points)
             print("\n".join("  " + l for l in log))
             if rows:
-                mc.write_rows(args.data_dir / "forecasts" / f"{now:%Y/%m/%d-%H}-app.csv.gz", rows)
+                mc.write_rows(args.data_dir / "forecasts" / f"{now:%Y/%m/%d-%H}_app.csv.gz", rows)
         if args.gkd == "run":
             print("\n".join("  " + l for l in app_check.log_gkd(client, args.data_dir, points)))
         stored = mc.read_rows(args.data_dir)
@@ -116,9 +113,9 @@ def main() -> None:
             obs.get(p.id, {}).pop("gust", None)
             used.get(p.id, {}).pop("gust", None)
     (args.data_dir / "stations.json").write_text(json.dumps(used, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    text = mc.report(points, stored, obs, used, now, land)
+    text = mc.report(mc.CheckData(points, stored, obs, used), now, land)
     (args.data_dir / "report.md").write_text(text + "\n", encoding="utf-8")
-    write_summary(args.data_dir, mc.summary(points, stored, obs, used, now, gkd), now)
+    write_summary(args.data_dir, mc.summary(mc.CheckData(points, stored, obs, used), now, gkd), now)
     call_log.run_info("ok", points=len(points), models=len(models), stored_hours=len(stored))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -129,12 +126,12 @@ def main() -> None:
 
 def write_summary(data_dir: Path, data: dict, now: datetime, keep_days: int = 14) -> None:
     """summary.json whole or not at all (os.replace), and the line added to
-    summary-history.jsonl, which keeps only the last `keep_days` days."""
+    summary_history.jsonl, which keeps only the last `keep_days` days."""
     line = json.dumps(data, ensure_ascii=False)
     tmp = data_dir / "summary.json.tmp"
     tmp.write_text(line + "\n", encoding="utf-8")
     os.replace(tmp, data_dir / "summary.json")
-    history = data_dir / "summary-history.jsonl"
+    history = data_dir / "summary_history.jsonl"
     cutoff = (now - timedelta(days=keep_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     kept = []
     if history.exists():
@@ -144,7 +141,7 @@ def write_summary(data_dir: Path, data: dict, now: datetime, keep_days: int = 14
                     kept.append(old)
             except ValueError:
                 continue  # a broken line is dropped, not carried on
-    tmp = data_dir / "summary-history.jsonl.tmp"
+    tmp = data_dir / "summary_history.jsonl.tmp"
     tmp.write_text("".join(l + "\n" for l in kept + [line]), encoding="utf-8")
     os.replace(tmp, history)
 

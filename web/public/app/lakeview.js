@@ -2,7 +2,7 @@
 // with the hours, the layers, a tapped spot and route planning (LakeMapScreen).
 
 import { baseMap, siteConfig, darkMode, darkStreetUrl, OSM } from "./basemap.js";
-import { t, lang, intl } from "./i18n.js";
+import { t, lang, intl, credit as creditText } from "./i18n.js";
 import { icon } from "./icons.js";
 import {
   store, getJSON, h, time, dayTime, duration, wind, windRange, windPair, waves, distance, temperature, lightTitle, reasonLabel, coldWaterText,
@@ -12,7 +12,7 @@ import {
 import { riverSpeed } from "./river.js";
 import { compass, matchesStandard, coldWaterKit, reasonCondition, key, sunDaysOf, dataTime } from "./logic.js";
 import {
-  decodeView, hourIndex, viewStale, applyLakeLimits, stripes, stripesFall, coldShore, shares, zoneTitle, headline, windSummary, maxWave,
+  decodeView, hourIndex, hourIndexKeeping, viewStale, applyLakeLimits, stripes, stripesFall, coldShore, shares, zoneTitle, headline, windSummary, maxWave,
   waterKind, WATER_TEXTS, sectionEndTitle, openBounds,
   gridEdges, cellAt, cellColours, rasterPixels, fineLight, RGB, ramp, RouteEdit, routeLength, routePlanner, planRoute, bestStart, plansBetter,
   roughest, RELATION_WIND, RELATION_WAVES, pace as paceText, clubhouseOf, showsOars, shouldSplit, spotProbe, windAt, withDaylightNow,
@@ -204,10 +204,11 @@ function strokeTileStripes(ctx, kind, size, ox, oy, fall) {
 
 /** The lake's colours as map tiles drawn at the screen's resolution from `page.colours` (see drawOverlay). */
 /**
- * How strongly the colours cover the map. The pane is faded as a whole, not each tile: tiles overlap by a
+ * How strongly the colours cover the map, on the lake map, the tile and the satellite card alike, so a green lake
+ * is one green everywhere (LakeRaster.waterOpacity in the app; owner, 9 Dec 2026). The pane is faded as a whole, not each tile: tiles overlap by a
  * pixel so no light seam shows between them at in-between zoom levels, and the overlap must not show darker.
  */
-const COLOUR_OPACITY = 0.72;
+export const COLOUR_OPACITY = 0.72;
 
 function lakeColourLayer(L) {
   const Layer = L.GridLayer.extend({
@@ -448,11 +449,9 @@ function drawMiniMap(canvas, view, hour, clubId, layer = "light") {
     for (const p of ring.slice(1)) shore.lineTo(...p);
     shore.closePath();
   }
-  ctx.fillStyle = "rgba(0, 122, 255, .2)";
-  ctx.fill(shore, "evenodd");
   ctx.save();
   ctx.clip(shore, "evenodd");
-  ctx.globalAlpha = 0.85;
+  ctx.globalAlpha = COLOUR_OPACITY;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   const [x0, y0] = pt(e.west, e.north);
@@ -759,6 +758,36 @@ export async function renderLakeMap(root, lakeId, clubId, back, at = null, route
   if (mine !== opened) return;
   update();
   if (asked && page.map) fitView();
+}
+
+/** A lake view loaded this long ago is not asked for again on coming back to the tab (as the club pages' ten minutes). */
+const RETURN_GAP = 10 * 60 * 1000;
+
+/**
+ * Back in the tab with the lake map open: a newer lake view is drawn in place, keeping the picked time
+ * (or the hour running then), the layer, the route, the tapped spot and where the map was moved
+ * (LakeMapScreen's onChange of generatedAt). Resolves true when it drew a newer one.
+ */
+export async function refreshLakeMap(now = Date.now()) {
+  const shown = page;
+  if (!shown?.map || !shown.root.isConnected) return false;
+  const kept = views.get(shown.lakeId);
+  if (kept && now - kept.at < RETURN_GAP) return false;
+  forgetView(shown.lakeId);
+  let view;
+  try {
+    view = await viewForMap(shown.lakeId);
+  } catch {
+    return false;
+  }
+  if (page !== shown || !shown.root.isConnected || view.generatedAt === shown.view.generatedAt) return false;
+  const time = shown.view.hours[shown.hour]?.time ?? null;
+  shown.view = view;
+  shown.hour = hourIndexKeeping(time, view.hours.map((x) => x.time), shown.hour);
+  shown.club = view.clubs.find((c) => c.id === shown.club?.id) ?? shown.club;
+  if (shown.layer === "visibility" && !hasVisibility(view)) shown.layer = "light";
+  update();
+  return true;
 }
 
 /**
@@ -1930,5 +1959,5 @@ function aboutSheet() {
     <p>${h(t("Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares, and an amber official warning also turns every green square amber. Cold water draws the shore blue and adds the life-jacket badge to the panel."))}</p>
     <p>${h(t("Waves are an estimate: there are no wave measurements on these lakes, and shelter from steep shores or currents is not taken into account."))}</p>
     <h3>${h(t("Data"))}</h3>
-    ${(page.view.attribution ?? []).map((a) => `<p class="sub small">${h(t(a))}</p>`).join("")}`;
+    ${(page.view.attribution ?? []).map((a) => `<p class="sub small">${h(creditText(a))}</p>`).join("")}`;
 }

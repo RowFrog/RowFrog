@@ -46,6 +46,7 @@ import sys
 import unicodedata
 from collections import Counter
 from pathlib import Path
+from typing import NamedTuple
 
 import shapely
 from shapely import STRtree, line_merge
@@ -184,56 +185,73 @@ class Frame:
         return shapely.transform(geom, lambda a: a / (111_320 * self.k, 110_574) + (self.lon0, self.lat0))
 
 
+def _lock_names(els: list[dict]) -> dict[int, str]:
+    """Lock chambers, with the lock's name where the map has one ("lock Kleinmachnow")."""
+    return {e["id"]: f"lock {re.sub(r'^(Schleuse|Écluse de|Écluse du|Écluse)\s+', '', e['tags'].get('lock_name', ''))}".strip()
+            for e in els if e["type"] == "way" and e.get("tags", {}).get("lock") == "yes"}
+
+
 class River:
     """The walkable graph of one named river or canal near a club."""
 
     def __init__(self, frame: Frame, ways: list[dict], name: str, els: list[dict], continues: set[int] = frozenset()):
         self.frame, self.name = frame, name
-        self.coords, self.graph, way_of = {}, {}, {}
-        self.way_of = way_of
+        self.coords, self.graph, self.way_of = {}, {}, {}
         self.kind = Counter()
-        # Lock chambers, with the lock's name where the map has one ("lock Kleinmachnow").
-        lock_ways = {e["id"]: f"lock {re.sub(r'^(Schleuse|Écluse de|Écluse du|Écluse)\s+', '', e['tags'].get('lock_name', ''))}".strip()
-                     for e in els if e["type"] == "way" and e.get("tags", {}).get("lock") == "yes"}
         # The named lines, and the unnamed pieces of the same fairway between them (osm_extract).
         river = [w for w in ways if w["tags"].get("name", "") == name or w["id"] in continues]
+        self._add_lines(river, _lock_names(els))
+        self._join_gaps()
+        # Where other lines meet it, and which rivers join or branch off there.
+        self.other_nodes, self.side_rivers = {}, {}
+        self._note_other_lines(ways, river)
+        # Weirs, dams, locks and waterfalls.
+        self.barrier_nodes, self.shapes = {}, []
+        self._add_barriers(els)
+        self.tree = STRtree([s for _, s in self.shapes]) if self.shapes else None
+
+    def _add_lines(self, river: list[dict], lock_ways: dict[int, str]) -> None:
         for w in river:
             self.kind[w["tags"]["waterway"]] += len(w["nodes"])
-            for nid, p in zip(w["nodes"], w["geometry"]):
-                self.coords[nid] = frame.m(p["lon"], p["lat"])
-                way_of.setdefault(nid, set()).add(w["id"])
-            for a, b in zip(w["nodes"], w["nodes"][1:]):
+            for nid, p in zip(w["nodes"], w["geometry"], strict=False):
+                self.coords[nid] = self.frame.m(p["lon"], p["lat"])
+                self.way_of.setdefault(nid, set()).add(w["id"])
+            lock = lock_ways.get(w["id"], "")
+            for a, b in zip(w["nodes"], w["nodes"][1:], strict=False):
                 d = math.dist(self.coords[a], self.coords[b])
-                lock = lock_ways.get(w["id"], "")
                 self.graph.setdefault(a, []).append((b, d, True, lock))
                 self.graph.setdefault(b, []).append((a, d, False, lock))
-        # Join gaps: a line end close to another node of the same river.
+
+    def _join_gaps(self) -> None:
+        """Join gaps: a line end close to another node of the same river."""
+        coords, way_of = self.coords, self.way_of
         cells: dict[tuple[int, int], list[int]] = {}
         for n in self.graph:
-            cells.setdefault((int(self.coords[n][0] // GAP_M), int(self.coords[n][1] // GAP_M)), []).append(n)
+            cells.setdefault((int(coords[n][0] // GAP_M), int(coords[n][1] // GAP_M)), []).append(n)
         for n in [n for n, e in self.graph.items() if len(e) == 1]:
-            x, y = self.coords[n]
+            x, y = coords[n]
             near = [m for i in (-1, 0, 1) for j in (-1, 0, 1) for m in cells.get((int(x // GAP_M) + i, int(y // GAP_M) + j), [])]
-            best = min(((m, math.dist(self.coords[n], self.coords[m])) for m in near if not (way_of[m] & way_of[n])),
+            best = min(((m, math.dist(coords[n], coords[m])) for m in near if not (way_of[m] & way_of[n])),
                        key=lambda t: t[1], default=None)
             if best and best[1] < GAP_M:
                 m, d = best
                 down = self.graph[n][0][2] is False
                 self.graph[n].append((m, d, down, False))
                 self.graph[m].append((n, d, not down, False))
-        # Where other lines meet it, and which rivers join or branch off there.
-        self.other_nodes, self.side_rivers = {}, {}
+
+    def _note_other_lines(self, ways: list[dict], river: list[dict]) -> None:
         for w in ways:
             if w in river:
                 continue
             for nid in w["nodes"]:
                 self.other_nodes[nid] = w["tags"].get("name", "") or w["tags"]["waterway"]
-            if w["tags"].get("name") and w["tags"]["name"] != name:
+            if w["tags"].get("name") and w["tags"]["name"] != self.name:
                 for nid, how in ((w["nodes"][-1], "joins"), (w["nodes"][0], "branches off")):
                     if nid in self.coords:
                         self.side_rivers.setdefault(nid, []).append((w["tags"]["name"], how))
-        # Weirs, dams, locks and waterfalls.
-        self.barrier_nodes, shapes = {}, []
+
+    def _add_barriers(self, els: list[dict]) -> None:
+        frame = self.frame
         for e in els:
             tags = e.get("tags", {})
             kind = tags.get("waterway")
@@ -241,15 +259,12 @@ class River:
                 continue
             label = f"{kind} {tags.get('name', '')}".strip()
             if e["type"] == "node":
-                pt = Point(frame.m(e["lon"], e["lat"]))
                 self.barrier_nodes[e["id"]] = label
-                shapes.append((label, pt))
+                self.shapes.append((label, Point(frame.m(e["lon"], e["lat"]))))
             elif e.get("geometry"):
-                shapes.append((label, LineString([frame.m(p["lon"], p["lat"]) for p in e["geometry"]])))
+                self.shapes.append((label, LineString([frame.m(p["lon"], p["lat"]) for p in e["geometry"]])))
                 for nid in e.get("nodes", []):
                     self.barrier_nodes.setdefault(nid, label)
-        self.shapes = shapes
-        self.tree = STRtree([s for _, s in shapes]) if shapes else None
 
     @property
     def is_canal(self) -> bool:
@@ -338,49 +353,69 @@ class River:
         return out
 
 
-def side_limit(river: River, walk: dict, lengths: dict, harbours: list, cap_km: float, km_signs: list) -> tuple[float, str, str]:
+class Marks(NamedTuple):
+    """What can end a side short of its cap: the big rivers joining (km long), harbours along it, river km signs."""
+
+    lengths: dict
+    harbours: list
+    km_signs: list
+
+
+def side_limit(river: River, walk: dict, marks: Marks, cap_km: float) -> tuple[float, str, str]:
     """Where one side of the section ends: (km, kind, what)."""
     reach = max(walk["dist"].values()) / 1000
     # Stops on side arms do not end the side while the main arm goes on.
     stops = [st for st in walk["stops"] if st[0] + BYPASS_M >= reach * 1000]
+    end = _barrier_end(stops) or _hard_end(walk, stops, marks)
+    if end:
+        return end
+    end = next(((d, kind, label) for d, kind, label in stops if kind in ("mouth", "line end")), None)
+    if end and end[0] / 1000 < cap_km:
+        return round(end[0] / 1000, 2), end[1], end[2]
+    cap = min(cap_km, reach)
+    return _km_sign_end(river, walk, marks.km_signs, cap) or (round(cap, 2), "cap", "")
+
+
+def _barrier_end(stops: list) -> tuple[float, str, str] | None:
     barrier = next(((d, label) for d, kind, label in stops if kind == "barrier"), None)
     if barrier and " " not in barrier[1]:
         # A bare "lock_gate" or "weir" (e.g. on the lock canal beside a weir): the named weir or lock of the same step instead.
         barrier = next(((d, label) for d, kind, label in stops if kind == "barrier" and " " in label and d <= barrier[0] + 500), barrier)
     if barrier and barrier[0] <= REACH_KM * 1000:
         return round(barrier[0] / 1000, 2), "weir/lock", barrier[1]
-    hard = []
-    for d, kind, label, other in walk["events"]:
-        if MIN_KM * 1000 <= d <= OPEN_KM * 1000 and (lengths.get(other) or 0) >= BIG_KM:
-            hard.append((d / 1000, "river", label))
-    for d, label, area in harbours:
-        if MIN_KM * 1000 <= d <= OPEN_KM * 1000 and area >= BIG_HARBOUR_KM2:
-            hard.append((d / 1000, "harbour", label))
-    for d, kind, label in stops:
-        if kind == "mouth" and MIN_KM * 1000 <= d <= OPEN_KM * 1000:
-            hard.append((d / 1000, "mouth", f"joins {label}"))
-    if hard:
-        d, kind, label = min(hard)
-        return round(d, 2), kind, label
-    end = next(((d, kind, label) for d, kind, label in stops if kind in ("mouth", "line end")), None)
-    if end and end[0] / 1000 < cap_km:
-        return round(end[0] / 1000, 2), end[1], end[2]
-    cap = min(cap_km, reach)
-    # Round to a river km sign near the cap.
+    return None
+
+
+def _hard_end(walk: dict, stops: list, marks: Marks) -> tuple[float, str, str] | None:
+    """The nearest big river joining, big harbour or mouth between MIN_KM and OPEN_KM."""
+    lo, hi = MIN_KM * 1000, OPEN_KM * 1000
+    hard = [(d / 1000, "river", label) for d, _kind, label, other in walk["events"]
+            if lo <= d <= hi and (marks.lengths.get(other) or 0) >= BIG_KM]
+    hard += [(d / 1000, "harbour", label) for d, label, area in marks.harbours if lo <= d <= hi and area >= BIG_HARBOUR_KM2]
+    hard += [(d / 1000, "mouth", f"joins {label}") for d, kind, label in stops if kind == "mouth" and lo <= d <= hi]
+    if not hard:
+        return None
+    d, kind, label = min(hard)
+    return round(d, 2), kind, label
+
+
+def _km_sign_end(river: River, walk: dict, km_signs: list, cap: float) -> tuple[float, str, str] | None:
+    """Round to a river km sign near the cap."""
+    if not km_signs:
+        return None
     signs = []
-    if km_signs:
-        nodes = list(walk["dist"])
-        tree = STRtree([Point(river.coords[n]) for n in nodes])
-        for label, xy in km_signs:
-            i = tree.query_nearest(Point(xy), max_distance=150)
-            if len(i):
-                d = walk["dist"][nodes[i[0]]]
-                if abs(d - cap * 1000) <= KM_SIGN_M:
-                    signs.append((abs(d - cap * 1000), d, label))
-    if signs:
-        _, d, label = min(signs)
-        return round(d / 1000, 2), "km sign", f"river km {label}"
-    return round(cap, 2), "cap", ""
+    nodes = list(walk["dist"])
+    tree = STRtree([Point(river.coords[n]) for n in nodes])
+    for label, xy in km_signs:
+        i = tree.query_nearest(Point(xy), max_distance=150)
+        if len(i):
+            d = walk["dist"][nodes[i[0]]]
+            if abs(d - cap * 1000) <= KM_SIGN_M:
+                signs.append((abs(d - cap * 1000), d, label))
+    if not signs:
+        return None
+    _, d, label = min(signs)
+    return round(d / 1000, 2), "km sign", f"river km {label}"
 
 
 def harbours_along(river: River, walk: dict, harbour_polys: list) -> list[tuple[float, str, float]]:
@@ -397,195 +432,291 @@ def harbours_along(river: River, walk: dict, harbour_polys: list) -> list[tuple[
     return out
 
 
-def outline(frame: Frame, center_lines: list[LineString], areas: list[tuple[dict, object]], clubs_m: list[tuple[float, float]],
-            canal: bool, include_areas: list[str], river_lines: list[LineString] | None = None):
+class Stretch(NamedTuple):
+    """The walked stretch: its center lines, whether it is a canal, the waters the overrides include,
+    and the section's whole river line (past the stretch's ends too)."""
+
+    center_lines: list[LineString]
+    canal: bool
+    include_areas: list[str]
+    river_lines: list[LineString] | None = None
+
+
+class _Near(NamedTuple):
+    touch: object
+    corridor: object
+    own_river: object
+    clubs_m: list[tuple[float, float]]
+    include_areas: list[str]
+
+
+def outline(frame: Frame, stretch: Stretch, areas: list[tuple[dict, object]], clubs_m: list[tuple[float, float]]):
     """The section's water: map areas along the river line, cut square at its
     ends, plus a band where the map has none, plus the club's own harbour and
     the water its launch point lies in."""
+    center_lines = stretch.center_lines
     merged = line_merge(MultiLineString(center_lines), directed=True) if len(center_lines) > 1 else center_lines[0]
     corridor = merged.buffer(MAX_HALF_WIDTH_M, cap_style="flat", join_style="round")
     touch = merged.buffer(5)
     w, s, e, n = frame.to_deg(corridor).bounds
     # The launch waters are looked for around the clubs too, as they can lie off the
     # stretch; everything else only along the stretch, as before.
-    lw, ls, le, ln = w, s, e, n
-    for p in clubs_m:
-        lon, lat = frame.deg(*p)
-        lw, ls, le, ln = min(lw, lon - 0.01), min(ls, lat - 0.01), max(le, lon + 0.01), max(ln, lat + 0.01)
+    lw, ls, le, ln = _launch_box(frame, (w, s, e, n), clubs_m)
     # The section's own river past the stretch's ends: a piece of the river there
     # (beyond a weir) is never a launch water, or it pulls in clubs that row elsewhere.
     # A water the overrides include still is (the Staabe above the Königs Wusterhausen lock).
-    beyond = unary_union(river_lines).difference(corridor) if river_lines else None
+    beyond = unary_union(stretch.river_lines).difference(corridor) if stretch.river_lines else None
     own_river = beyond.buffer(5) if beyond is not None and not beyond.is_empty else None
-    keep, own, launch = [], [], []
+    near = _Near(touch, corridor, own_river, clubs_m, stretch.include_areas)
+    found = {"keep": [], "own": [], "launch": [], "": []}
     for tags, geom in areas:
         gw, gs, ge, gn = geom.bounds
         if gw > le or ge < lw or gs > ln or gn < ls:
             continue
         g = frame.to_m(geom).buffer(0)
-        if (g.area <= LAUNCH_WATER_MAX_M2 and not g.intersects(touch) and not (own_river is not None and g.intersects(own_river) and tags.get("name") not in include_areas)
-                and any(g.distance(Point(p)) <= LAUNCH_WATER_M for p in clubs_m)):
-            if VERBOSE:
-                print(f"  launch water: {tags.get('name') or tags.get('water') or tags.get('natural')} {g.area / 1e4:.1f} ha", flush=True)
-            launch.append(g)
-            continue
-        if gw > e or ge < w or gs > n or gn < s:
-            continue
-        harbour = tags.get("water") in ("harbour", "basin") or tags.get("landuse") == "harbour"
-        river_area = tags.get("water") in ("river", "canal") or tags.get("waterway") == "riverbank"
-        named = tags.get("name") in include_areas and not river_area
-        if harbour or named:
-            near_club = any(g.distance(Point(p)) <= OWN_HARBOUR_M for p in clubs_m)
-            if near_club or (named and g.intersects(corridor)):
-                if VERBOSE:
-                    print(f"  own: {tags.get('name') or tags.get('water') or tags.get('landuse')} {g.area / 1e4:.1f} ha", flush=True)
-                own.append(g)
-            continue
-        if g.intersects(touch):
-            keep.append(g)
+        if _is_launch_water(tags, g, near):
+            found["launch"].append(g)
+        elif not (gw > e or ge < w or gs > n or gn < s):
+            found[_area_role(tags, g, near)].append(g)
+    keep = found["keep"]
     water = unary_union(keep).intersection(corridor) if keep else Polygon()
     # Only the pieces the river line runs through (no side arms cut off by the corridor).
     pieces = [p for p in getattr(water, "geoms", [water]) if not p.is_empty and p.intersects(touch)]
-    band = merged.buffer(BAND_M["canal" if canal else "river"] / 2, cap_style="flat")
-    core = unary_union(pieces + [band] + own).buffer(0)
-    shape = unary_union([core] + launch).buffer(0)
+    band = merged.buffer(BAND_M["canal" if stretch.canal else "river"] / 2, cap_style="flat")
+    core = unary_union(pieces + [band] + found["own"]).buffer(0)
+    shape = unary_union([core] + found["launch"]).buffer(0)
     # The core (without the launch waters) decides whether a club lies on the stretch: a piece of the
     # river beyond a weir must not pull a club in.
     return shape.simplify(SIMPLIFY_M, preserve_topology=True), merged, core.simplify(SIMPLIFY_M, preserve_topology=True)
 
 
-def build(ex: Extract, g: dict, override: dict) -> dict:
-    lat, lon = g["at"]
-    frame = Frame(lat, lon)
-    data = ex.query(lat, lon, QUERY_KM, g["water"])
-    els = data["elements"]
-    ways = [e for e in els if e["type"] == "way" and e.get("tags", {}).get("waterway") in ("river", "canal") and e.get("geometry")]
-    if not ways:
-        return {"error": "no river line found"}
-    clubs_m = [frame.m(p[1], p[0]) for p in g["points"]]
+def _launch_box(frame: Frame, box: tuple[float, float, float, float], clubs_m: list[tuple[float, float]]) -> tuple[float, float, float, float]:
+    lw, ls, le, ln = box
+    for p in clubs_m:
+        lon, lat = frame.deg(*p)
+        lw, ls, le, ln = min(lw, lon - 0.01), min(ls, lat - 0.01), max(le, lon + 0.01), max(ln, lat + 0.01)
+    return lw, ls, le, ln
 
-    def way_dist(w):
-        pts = [frame.m(p["lon"], p["lat"]) for p in w["geometry"]]
+
+def _is_launch_water(tags: dict, g, near: _Near) -> bool:
+    """A small water a club's launch point lies in that the river line does not run through."""
+    if (g.area <= LAUNCH_WATER_MAX_M2 and not g.intersects(near.touch)
+            and not (near.own_river is not None and g.intersects(near.own_river) and tags.get("name") not in near.include_areas)
+            and any(g.distance(Point(p)) <= LAUNCH_WATER_M for p in near.clubs_m)):
+        if VERBOSE:
+            print(f"  launch water: {tags.get('name') or tags.get('water') or tags.get('natural')} {g.area / 1e4:.1f} ha", flush=True)
+        return True
+    return False
+
+
+def _area_role(tags: dict, g, near: _Near) -> str:
+    """"own" (the club's harbour, an included water), "keep" (river area the line runs through) or "" (left out)."""
+    harbour = tags.get("water") in ("harbour", "basin") or tags.get("landuse") == "harbour"
+    river_area = tags.get("water") in ("river", "canal") or tags.get("waterway") == "riverbank"
+    named = tags.get("name") in near.include_areas and not river_area
+    if harbour or named:
+        near_club = any(g.distance(Point(p)) <= OWN_HARBOUR_M for p in near.clubs_m)
+        if near_club or (named and g.intersects(near.corridor)):
+            if VERBOSE:
+                print(f"  own: {tags.get('name') or tags.get('water') or tags.get('landuse')} {g.area / 1e4:.1f} ha", flush=True)
+            return "own"
+        return ""
+    return "keep" if g.intersects(near.touch) else ""
+
+
+def build(ex: Extract, g: dict, override: dict) -> dict:
+    return _SectionBuild(ex, g, override).run()
+
+
+class _SectionBuild:
+    """One section being built: the group's river (and the waters the overrides include) walked both ways from the clubs."""
+
+    def __init__(self, ex: Extract, g: dict, override: dict):
+        self.ex, self.g, self.override = ex, g, override
+        self.lat, self.lon = g["at"]
+        self.frame = Frame(self.lat, self.lon)
+        self.data = ex.query(self.lat, self.lon, QUERY_KM, g["water"])
+        self.els = self.data["elements"]
+        self.ways = [e for e in self.els if e["type"] == "way" and e.get("tags", {}).get("waterway") in ("river", "canal") and e.get("geometry")]
+        self.include = override.get("include") or []
+        self.clubs_m, self.rivers, self.allowed = [], [], []
+        self.lengths, self.km_signs, self.harbour_polys = {}, [], []
+        self.lines, self.sides, self.canal = [], {}, False
+        self.carry = {}  # joined water -> the side it carries on
+        self.carry_at, self.carry_km = {}, {}  # where the side ran into it, and how far from the club that is
+
+    def run(self) -> dict:
+        if not self.ways:
+            return {"error": "no river line found"}
+        frame = self.frame
+        self.clubs_m = [frame.m(p[1], p[0]) for p in self.g["points"]]
+        name = self._main_river()
+        if isinstance(name, dict):
+            return name
+        els = self.els
+        self.lengths = self.data.get("lengths", {})
+        self.km_signs = [(e["tags"].get("distance", ""), frame.m(e["lon"], e["lat"])) for e in els
+                         if e["type"] == "node" and e.get("tags", {}).get("waterway") == "milestone"]
+        self.harbour_polys = self._harbour_polys()
+        self.allowed = [COMPASS[w] for w in re.split(r"\s+and\s+|,\s*", self.override.get("direction", "")) if w in COMPASS]
+        self.rivers = [name] + [n for n in self.include if n != name]
+        for i, river_name in enumerate(self.rivers):
+            self._walk_river(i, river_name)
+        if not self.lines:
+            return {"error": f"no walkable line of {name} near the club"}
+        return self._section(name)
+
+    def _way_dist(self, w: dict) -> float:
+        pts = [self.frame.m(p["lon"], p["lat"]) for p in w["geometry"]]
         return LineString(pts).distance(Point(0, 0)) if len(pts) > 1 else 1e9
 
-    include = override.get("include") or []
-    own = [w for w in ways if same_water(w["tags"].get("name", ""), g["water"]) and way_dist(w) < 1500]
-    extra = [w for w in ways if w["tags"].get("name") in include and way_dist(w) < 1500]
-    named = [w for w in ways if w["tags"].get("name") and way_dist(w) < 1500]
-    if not (own or extra or named):
-        # The launch point is off its water: say where the water is, for a hand fix.
-        far = [w for w in ways if same_water(w["tags"].get("name", ""), g["water"])]
-        if far:
-            w = min(far, key=way_dist)
-            line = LineString([frame.m(p["lon"], p["lat"]) for p in w["geometry"]])
-            at = line.interpolate(line.project(Point(0, 0)))
-            lon_, lat_ = frame.deg(at.x, at.y)
-            return {"error": f"launch point {way_dist(w) / 1000:.1f} km from the {g['water']}; nearest point of it {lat_:.5f}, {lon_:.5f}"}
-    nearest = min(own or extra or named or ways, key=way_dist)
-    if VERBOSE:
-        near = sorted({(round(way_dist(w)), w["tags"].get("name", ""), w["tags"]["waterway"]) for w in ways if way_dist(w) < 1000})[:8]
-        print(f"  {g['water']}: lines within 1 km {near}", flush=True)
-    name = nearest["tags"].get("name", "")
-    if not name:
-        return {"error": "the nearest river line has no name"}
-    lengths = data.get("lengths", {})
-    km_signs = [(e["tags"].get("distance", ""), frame.m(e["lon"], e["lat"])) for e in els if e["type"] == "node" and e.get("tags", {}).get("waterway") == "milestone"]
-    harbour_polys = []
-    for e in els:
-        if e.get("harbour") and len(e.get("geometry", [])) >= 4:
-            t = e.get("tags", {})
-            harbour_polys.append((t.get("name") or t.get("water") or t.get("landuse"), Polygon([frame.m(p["lon"], p["lat"]) for p in e["geometry"]]).buffer(0)))
+    def _main_river(self) -> str | dict:
+        """The name of the river line nearest the clubs, or an error."""
+        g, ways, way_dist = self.g, self.ways, self._way_dist
+        own = [w for w in ways if same_water(w["tags"].get("name", ""), g["water"]) and way_dist(w) < 1500]
+        extra = [w for w in ways if w["tags"].get("name") in self.include and way_dist(w) < 1500]
+        named = [w for w in ways if w["tags"].get("name") and way_dist(w) < 1500]
+        if not (own or extra or named):
+            # The launch point is off its water: say where the water is, for a hand fix.
+            far = [w for w in ways if same_water(w["tags"].get("name", ""), g["water"])]
+            if far:
+                return self._off_water(far)
+        nearest = min(own or extra or named or ways, key=way_dist)
+        if VERBOSE:
+            near = sorted({(round(way_dist(w)), w["tags"].get("name", ""), w["tags"]["waterway"]) for w in ways if way_dist(w) < 1000})[:8]
+            print(f"  {g['water']}: lines within 1 km {near}", flush=True)
+        return nearest["tags"].get("name", "") or {"error": "the nearest river line has no name"}
 
-    allowed = [COMPASS[w] for w in re.split(r"\s+and\s+|,\s*", override.get("direction", "")) if w in COMPASS]
-    rivers = [name] + [n for n in include if n != name]
-    lines, sides, canal = [], {}, False
-    carry = {}  # joined water -> the side it carries on
-    carry_at, carry_km = {}, {}  # where the side ran into it, and how far from the club that is
-    for i, river_name in enumerate(rivers):
-        river_ways = ways if i == 0 else ex.lines_named(river_name, lat, lon, REACH_KM + 2)
+    def _off_water(self, far: list[dict]) -> dict:
+        frame = self.frame
+        w = min(far, key=self._way_dist)
+        line = LineString([frame.m(p["lon"], p["lat"]) for p in w["geometry"]])
+        at = line.interpolate(line.project(Point(0, 0)))
+        lon_, lat_ = frame.deg(at.x, at.y)
+        return {"error": f"launch point {self._way_dist(w) / 1000:.1f} km from the {self.g['water']}; nearest point of it {lat_:.5f}, {lon_:.5f}"}
+
+    def _harbour_polys(self) -> list:
+        frame, out = self.frame, []
+        for e in self.els:
+            if e.get("harbour") and len(e.get("geometry", [])) >= 4:
+                t = e.get("tags", {})
+                out.append((t.get("name") or t.get("water") or t.get("landuse"), Polygon([frame.m(p["lon"], p["lat"]) for p in e["geometry"]]).buffer(0)))
+        return out
+
+    def _walk_river(self, i: int, river_name: str) -> None:
+        river_ways = self.ways if i == 0 else self.ex.lines_named(river_name, self.lat, self.lon, REACH_KM + 2)
         if not any(w["tags"].get("name") == river_name for w in river_ways):
-            continue
-        river = River(frame, river_ways, river_name, els, data.get("continues", set()) if i == 0 else set())
-        starts = [river.nearest(*p) for p in clubs_m]
+            return
+        river = River(self.frame, river_ways, river_name, self.els, self.data.get("continues", set()) if i == 0 else set())
+        starts = [river.nearest(*p) for p in self.clubs_m]
         starts = [s for s in starts if s is not None and math.hypot(*river.coords[s]) <= INCLUDE_NEAR_KM * 1000]
-        if river_name in carry_at:
+        if river_name in self.carry_at:
             # A water the side ran into: walk on from where it did.
-            starts = [river.nearest(*carry_at[river_name])]
+            starts = [river.nearest(*self.carry_at[river_name])]
         if not starts:
-            continue
+            return
         start = min(starts, key=lambda s: math.hypot(*river.coords[s]))
-        canal = canal or (i == 0 and river.is_canal)
+        self.canal = self.canal or (i == 0 and river.is_canal)
         for downstream in (True, False):
-            key = "down" if downstream else "up"
-            offset = carry_km.get(river_name, 0.0) if carry.get(river_name) == key else 0.0
-            # Where a weir or lock sits right at the boathouse, the owner named the side the club rows on.
-            reach_m = (REACH_KM - offset) * 1000
-            ends = (override.get("ends") or {}).get(river_name)
-            if ends:
-                # The club's own rowing rules say how far it rows each way, through weirs and locks.
-                walk = river.walk(start, downstream, ignore_barriers_m=math.inf, reach_m=(max(ends.values()) + 1) * 1000)
-                bearing = river.bearing(walk)
-                end_km = ends.get(key)
-                if end_km is None and bearing is not None:
-                    end_km = next((km for way, km in ends.items() if way in COMPASS
-                                   and abs((bearing - COMPASS[way] + 180) % 360 - 180) <= 67.5), None)
-                if not end_km:
-                    continue
-                limit = (round(min(end_km, max(walk["dist"].values()) / 1000), 2), "club's water", "the club's rowing rules")
-            else:
-                walk = river.walk(start, downstream, ignore_barriers_m=500 if allowed else 0.0, reach_m=reach_m)
-                if max(walk["dist"].values()) < 1000 and not any(kind == "barrier" for _, kind, _ in walk["stops"]):
-                    # Stuck on a dead-end arm (no weir): walk from the arm beside it that reaches furthest.
-                    walk = max((river.walk(s, downstream, ignore_barriers_m=500 if allowed else 0.0, reach_m=reach_m)
-                                for s in river.starts_near(start)), key=lambda w: max(w["dist"].values()))
-                bearing = river.bearing(walk)
-                behind = None
-                if allowed and bearing is not None and not any(abs((bearing - a + 180) % 360 - 180) <= 67.5 for a in allowed):
-                    # The other side counts only for the water right in front of the boathouse, where the owner asked for it.
-                    behind = override.get("behindKm")
-                    if not behind:
-                        continue
-                cap = CAP_CANAL_KM if river.is_canal else (CAP_DOWN_KM if downstream else CAP_UP_KM)
-                cap = max(cap - offset, 0.5)  # counted from the club, also on a water the side ran into
-                limit = side_limit(river, walk, lengths, harbours_along(river, walk, harbour_polys), cap, km_signs)
-                if behind and limit[0] > behind:
-                    limit = (behind, "in front", "in front of the boathouse")
-            if VERBOSE:
-                print(f"  {river_name} {key}: reach {max(walk['dist'].values()) / 1000:.2f} km, stops "
-                      + "; ".join(f"{d / 1000:.2f} {kind} {label}".strip() for d, kind, label in walk["stops"][:12]), flush=True)
-            end_xy = river.coords[min(walk["dist"], key=lambda n: abs(walk["dist"][n] - limit[0] * 1000))]
-            # Ends right where it runs into another named water (an arm with its own name): walk on in that one.
-            joined = limit[2] if limit[1] == "mouth" else ""
-            if (limit[0] < JOIN_ON_KM and joined and joined not in rivers and joined not in WATERWAY_KINDS
-                    and len(rivers) < len(include) + 3):
-                rivers.append(joined)
-            elif limit[1] in ("mouth", "line end") and (i == 0 or carry.get(river_name) == key):
-                # Or into a water the overrides include for this club, however far from it.
-                joined = next((n for n in rivers[i + 1:] if n not in carry and any(
-                    math.dist(frame.m(p["lon"], p["lat"]), end_xy) < 60
-                    for w in ex.lines_named(n, lat, lon, REACH_KM + 2) for p in w["geometry"])), "")
-            else:
-                joined = ""
-            if joined in rivers[i + 1:] and joined not in carry:
-                carry[joined], carry_at[joined], carry_km[joined] = key, end_xy, offset + limit[0]
-            lines += river.lines(walk, limit[0] * 1000)
-            # A side carries on into a water it ran into; an included arm's own mouth must not cut it short.
-            if i == 0 or (carry.get(river_name) == key and offset + limit[0] >= sides.get(key, {}).get("km", 0.0)):
-                end = next((n for n in walk["dist"] if abs(walk["dist"][n] - limit[0] * 1000) < 1), None)
-                end = end or min(walk["dist"], key=lambda n: abs(walk["dist"][n] - limit[0] * 1000))
-                sides[key] = {"km": round(offset + limit[0], 2), "end": limit[1], "what": limit[2],
-                              "at": [round(v, 5) for v in frame.deg(*river.coords[end])[::-1]]}
-    if not lines:
-        return {"error": f"no walkable line of {name} near the club"}
-    k = math.cos(math.radians(lat))
-    reach_deg = (REACH_KM + 2) / 110.574
-    areas = ex.areas(lat - reach_deg, lon - reach_deg / k, lat + reach_deg, lon + reach_deg / k)
-    river_lines = [LineString([frame.m(p["lon"], p["lat"]) for p in w["geometry"]]) for w in ways
-                   if w["tags"].get("name") == name and len(w["geometry"]) > 1]
-    shape, flow, core = outline(frame, lines, areas, clubs_m, canal, include, river_lines)
-    return {"river": name, "kind": "canal" if canal else "river", "shape": frame.to_deg(shape), "core": frame.to_deg(core),
-            "flow": frame.to_deg(flow.simplify(10)),
-            "lengthKm": round(sum(l.length for l in lines) / 1000, 1), **sides}
+            self._walk_side(i, river, start, downstream)
+
+    def _walk_side(self, i: int, river: River, start: int, downstream: bool) -> None:
+        river_name = river.name
+        key = "down" if downstream else "up"
+        offset = self.carry_km.get(river_name, 0.0) if self.carry.get(river_name) == key else 0.0
+        ends = (self.override.get("ends") or {}).get(river_name)
+        side = self._ruled_side(river, start, downstream, ends) if ends else self._open_side(river, start, downstream, offset)
+        if side is None:
+            return
+        walk, limit = side
+        if VERBOSE:
+            print(f"  {river_name} {key}: reach {max(walk['dist'].values()) / 1000:.2f} km, stops "
+                  + "; ".join(f"{d / 1000:.2f} {kind} {label}".strip() for d, kind, label in walk["stops"][:12]), flush=True)
+        self._carry_on(i, river, key, offset, side)
+        self.lines += river.lines(walk, limit[0] * 1000)
+        # A side carries on into a water it ran into; an included arm's own mouth must not cut it short.
+        if i == 0 or (self.carry.get(river_name) == key and offset + limit[0] >= self.sides.get(key, {}).get("km", 0.0)):
+            self.sides[key] = self._side_end(river, walk, offset, limit)
+
+    @staticmethod
+    def _ruled_side(river: River, start: int, downstream: bool, ends: dict) -> tuple[dict, tuple] | None:
+        """The club's own rowing rules say how far it rows each way, through weirs and locks."""
+        walk = river.walk(start, downstream, ignore_barriers_m=math.inf, reach_m=(max(ends.values()) + 1) * 1000)
+        bearing = river.bearing(walk)
+        end_km = ends.get("down" if downstream else "up")
+        if end_km is None and bearing is not None:
+            end_km = next((km for way, km in ends.items() if way in COMPASS
+                           and abs((bearing - COMPASS[way] + 180) % 360 - 180) <= 67.5), None)
+        if not end_km:
+            return None
+        return walk, (round(min(end_km, max(walk["dist"].values()) / 1000), 2), "club's water", "the club's rowing rules")
+
+    def _open_side(self, river: River, start: int, downstream: bool, offset: float) -> tuple[dict, tuple] | None:
+        allowed = self.allowed
+        # Where a weir or lock sits right at the boathouse, the owner named the side the club rows on.
+        reach_m = (REACH_KM - offset) * 1000
+        ignore_m = 500 if allowed else 0.0
+        walk = river.walk(start, downstream, ignore_barriers_m=ignore_m, reach_m=reach_m)
+        if max(walk["dist"].values()) < 1000 and not any(kind == "barrier" for _, kind, _ in walk["stops"]):
+            # Stuck on a dead-end arm (no weir): walk from the arm beside it that reaches furthest.
+            walk = max((river.walk(s, downstream, ignore_barriers_m=ignore_m, reach_m=reach_m)
+                        for s in river.starts_near(start)), key=lambda w: max(w["dist"].values()))
+        bearing = river.bearing(walk)
+        behind = None
+        if allowed and bearing is not None and not any(abs((bearing - a + 180) % 360 - 180) <= 67.5 for a in allowed):
+            # The other side counts only for the water right in front of the boathouse, where the owner asked for it.
+            behind = self.override.get("behindKm")
+            if not behind:
+                return None
+        cap = CAP_CANAL_KM if river.is_canal else (CAP_DOWN_KM if downstream else CAP_UP_KM)
+        cap = max(cap - offset, 0.5)  # counted from the club, also on a water the side ran into
+        marks = Marks(self.lengths, harbours_along(river, walk, self.harbour_polys), self.km_signs)
+        limit = side_limit(river, walk, marks, cap)
+        if behind and limit[0] > behind:
+            limit = (behind, "in front", "in front of the boathouse")
+        return walk, limit
+
+    def _carry_on(self, i: int, river: River, key: str, offset: float, side: tuple[dict, tuple]) -> None:
+        """Note a water the side (walk, limit) runs into, where it carries on."""
+        walk, limit = side
+        rivers = self.rivers
+        end_xy = river.coords[min(walk["dist"], key=lambda n: abs(walk["dist"][n] - limit[0] * 1000))]
+        # Ends right where it runs into another named water (an arm with its own name): walk on in that one.
+        joined = limit[2] if limit[1] == "mouth" else ""
+        if (limit[0] < JOIN_ON_KM and joined and joined not in rivers and joined not in WATERWAY_KINDS
+                and len(rivers) < len(self.include) + 3):
+            rivers.append(joined)
+        elif limit[1] in ("mouth", "line end") and (i == 0 or self.carry.get(river.name) == key):
+            # Or into a water the overrides include for this club, however far from it.
+            joined = self._included_water_at(i, end_xy)
+        else:
+            joined = ""
+        if joined in rivers[i + 1:] and joined not in self.carry:
+            self.carry[joined], self.carry_at[joined], self.carry_km[joined] = key, end_xy, offset + limit[0]
+
+    def _included_water_at(self, i: int, end_xy: tuple[float, float]) -> str:
+        frame = self.frame
+        return next((n for n in self.rivers[i + 1:] if n not in self.carry and any(
+            math.dist(frame.m(p["lon"], p["lat"]), end_xy) < 60
+            for w in self.ex.lines_named(n, self.lat, self.lon, REACH_KM + 2) for p in w["geometry"])), "")
+
+    def _side_end(self, river: River, walk: dict, offset: float, limit: tuple) -> dict:
+        end = next((n for n in walk["dist"] if abs(walk["dist"][n] - limit[0] * 1000) < 1), None)
+        end = end or min(walk["dist"], key=lambda n: abs(walk["dist"][n] - limit[0] * 1000))
+        return {"km": round(offset + limit[0], 2), "end": limit[1], "what": limit[2],
+                "at": [round(v, 5) for v in self.frame.deg(*river.coords[end])[::-1]]}
+
+    def _section(self, name: str) -> dict:
+        lat, lon, frame, lines = self.lat, self.lon, self.frame, self.lines
+        k = math.cos(math.radians(lat))
+        reach_deg = (REACH_KM + 2) / 110.574
+        areas = self.ex.areas(lat - reach_deg, lon - reach_deg / k, lat + reach_deg, lon + reach_deg / k)
+        river_lines = [LineString([frame.m(p["lon"], p["lat"]) for p in w["geometry"]]) for w in self.ways
+                       if w["tags"].get("name") == name and len(w["geometry"]) > 1]
+        shape, flow, core = outline(frame, Stretch(lines, self.canal, self.include, river_lines), areas, self.clubs_m)
+        return {"river": name, "kind": "canal" if self.canal else "river", "shape": frame.to_deg(shape), "core": frame.to_deg(core),
+                "flow": frame.to_deg(flow.simplify(10)),
+                "lengthKm": round(sum(l.length for l in lines) / 1000, 1), **self.sides}
 
 
 def geojson(section_id: str, name: str, shape, flow) -> dict:
@@ -611,29 +742,17 @@ def main() -> None:
     ex = Extract(args.lines, args.water, lakes=True)
     ex.all_milestones = True
     old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"sections": []}
-    only = set(filter(None, args.only.split(",")))
-    sections, used_ids, problems = [], set(), []
-    kept = {c: s for s in old["sections"] for c in s["clubs"]}
-    shapes = {}  # section id -> outline, for clubs that leave their group
+    run = _Run(set(filter(None, args.only.split(","))), {c: s for s in old["sections"] for c in s["clubs"]})
     queue = groups()
     while queue:
         g = queue.pop(0)
-        if only and not (only & set(g["clubs"])):
-            # Keep every section of the group's clubs (a split group has more than one).
-            for k in (kept[c] for c in g["clubs"] if c in kept):
-                if k["id"] in used_ids:
-                    continue
-                sections.append(k)
-                used_ids.add(k["id"])
-                path = OUTLINES / f"{k['id']}.geojson"
-                if path.exists():
-                    shapes[k["id"]] = shapely.geometry.shape(json.loads(path.read_text(encoding="utf-8"))["features"][0]["geometry"])
+        if run.only and not (run.only & set(g["clubs"])):
+            run.keep_old(g)
             continue
         # Clubs that left another group join a section of the same water that already reaches them all;
         # so does a group the overrides join to the stretch it lies on ("join", as on the Alster).
         joins = any(overrides.get(c, {}).get("join") for c in g["clubs"])
-        home = next((s for s in sections if s["water"] == g["lakeId"] and s["id"] in shapes
-                     and all(outside_m(shapes[s["id"]], p) <= OUTSIDE_M for p in g["points"])), None) if g.get("left") or joins else None
+        home = run.home_section(g) if g.get("left") or joins else None
         if home:
             home["clubs"] += g["clubs"]
             print(f"JOINED {home['id']}: {g['clubs']}", flush=True)
@@ -642,50 +761,91 @@ def main() -> None:
         for c in g["clubs"]:
             for key, value in overrides.get(c, {}).items():
                 override.setdefault(key, value)
+        run.place_group(ex, g, override, queue)
+    for s in old["sections"]:
+        if s["id"] not in run.used_ids and not run.only:
+            (OUTLINES / f"{s['id']}.geojson").unlink(missing_ok=True)
+    _write_sections(run.sections, run.problems)
+
+
+class _Run:
+    """The sections built so far in one run, and the old ones kept (--only)."""
+
+    def __init__(self, only: set[str], kept: dict[str, dict]):
+        self.only, self.kept = only, kept
+        self.sections, self.used_ids, self.problems = [], set(), []
+        self.shapes = {}  # section id -> outline, for clubs that leave their group
+
+    def keep_old(self, g: dict) -> None:
+        """Keep every section of the group's clubs (a split group has more than one)."""
+        for k in (self.kept[c] for c in g["clubs"] if c in self.kept):
+            if k["id"] in self.used_ids:
+                continue
+            self.sections.append(k)
+            self.used_ids.add(k["id"])
+            path = OUTLINES / f"{k['id']}.geojson"
+            if path.exists():
+                self.shapes[k["id"]] = shapely.geometry.shape(json.loads(path.read_text(encoding="utf-8"))["features"][0]["geometry"])
+
+    def home_section(self, g: dict) -> dict | None:
+        return next((s for s in self.sections if s["water"] == g["lakeId"] and s["id"] in self.shapes
+                     and all(outside_m(self.shapes[s["id"]], p) <= OUTSIDE_M for p in g["points"])), None)
+
+    def place_group(self, ex: Extract, g: dict, override: dict, queue: list[dict]) -> None:
         place = Counter(g["towns"]).most_common(1)[0][0]
         section_id = base = f"{g['lakeId']}-{slug(place)}"
         n = 2
-        while section_id in used_ids:
+        while section_id in self.used_ids:
             section_id, n = f"{base}-{n}", n + 1
         try:
             r = build(ex, g, override)
         except Exception as e:  # one broken river must not stop the others
             r = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
         if "error" in r:
-            problems.append((g["clubs"], r["error"]))
+            self.problems.append((g["clubs"], r["error"]))
             print(f"PROBLEM {g['lakeId']} {g['clubs']}: {r['error']}", flush=True)
-            continue
+            return
         out = [i for i, p in enumerate(g["points"]) if outside_m(r["core"], p) > OUTSIDE_M]
         if out and len(out) < len(g["points"]):
             # Split the group: the clubs inside build again on their own, the others come last.
             print(f"SPLIT {g['lakeId']}: {[g['clubs'][i] for i in out]} lie outside the section", flush=True)
             queue.insert(0, subgroup(g, [i for i in range(len(g["points"])) if i not in out]))
             queue.append({**subgroup(g, out), "left": True})
-            continue
-        used_ids.add(section_id)
-        shapes[section_id] = r["shape"]
+            return
+        self.used_ids.add(section_id)
+        self.shapes[section_id] = r["shape"]
         lat, lon = g["at"]
-        dlat, dlon = PICTURE_HALF_KM / 110.574, PICTURE_HALF_KM / (111.32 * math.cos(math.radians(lat)))
-        w, s, e, nb = r["shape"].bounds
-        box = [round(max(w, lon - dlon), 5), round(max(s, lat - dlat), 5), round(min(e, lon + dlon), 5), round(min(nb, lat + dlat), 5)]
         section = {"id": section_id, "water": g["lakeId"], "name": g["water"], "river": r["river"], "waterway": r["kind"],
                    "country": g["country"], "place": place, "center": {"lat": round(lat, 5), "lon": round(lon, 5)},
-                   "clubs": g["clubs"], "lengthKm": r["lengthKm"], "up": r.get("up"), "down": r.get("down"), "pictureBox": box}
-        sections.append(section)
-        (OUTLINES / f"{section_id}.geojson").write_text(
-            json.dumps(geojson(section_id, g["water"], r["shape"], r["flow"]), ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-        if override.get("alsoLake"):
-            # A lake on this stretch whose clubs stay lake clubs gets the same outline (one Alster for all of Hamburg).
-            lake_path = OUTLINES / f"{override['alsoLake']}.geojson"
-            lake = json.loads(lake_path.read_text(encoding="utf-8"))["properties"] if lake_path.exists() else {"id": override["alsoLake"]}
-            lake_path.write_text(json.dumps({"type": "Feature", "properties": {**lake, "joined": section_id},
-                                             "geometry": geojson(section_id, "", r["shape"], r["flow"])["features"][0]["geometry"]},
-                                            ensure_ascii=False) + "\n", encoding="utf-8")
+                   "clubs": g["clubs"], "lengthKm": r["lengthKm"], "up": r.get("up"), "down": r.get("down"),
+                   "pictureBox": _picture_box(g["at"], r["shape"])}
+        self.sections.append(section)
+        _write_outlines(section_id, g, r, override)
         ends = " / ".join(f"{k} {v['km']} km {v['end']} {v['what']}".strip() for k, v in (("up", r.get("up")), ("down", r.get("down"))) if v)
         print(f"SECTION {section_id} ({len(g['clubs'])} clubs, {r['lengthKm']} km): {ends}", flush=True)
-    for s in old["sections"]:
-        if s["id"] not in used_ids and not only:
-            (OUTLINES / f"{s['id']}.geojson").unlink(missing_ok=True)
+
+
+def _picture_box(at: tuple[float, float], shape) -> list[float]:
+    """The satellite picture box: the section's outline, at most PICTURE_HALF_KM around the club."""
+    lat, lon = at
+    dlat, dlon = PICTURE_HALF_KM / 110.574, PICTURE_HALF_KM / (111.32 * math.cos(math.radians(lat)))
+    w, s, e, nb = shape.bounds
+    return [round(max(w, lon - dlon), 5), round(max(s, lat - dlat), 5), round(min(e, lon + dlon), 5), round(min(nb, lat + dlat), 5)]
+
+
+def _write_outlines(section_id: str, g: dict, r: dict, override: dict) -> None:
+    (OUTLINES / f"{section_id}.geojson").write_text(
+        json.dumps(geojson(section_id, g["water"], r["shape"], r["flow"]), ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    if override.get("alsoLake"):
+        # A lake on this stretch whose clubs stay lake clubs gets the same outline (one Alster for all of Hamburg).
+        lake_path = OUTLINES / f"{override['alsoLake']}.geojson"
+        lake = json.loads(lake_path.read_text(encoding="utf-8"))["properties"] if lake_path.exists() else {"id": override["alsoLake"]}
+        lake_path.write_text(json.dumps({"type": "Feature", "properties": {**lake, "joined": section_id},
+                                         "geometry": geojson(section_id, "", r["shape"], r["flow"])["features"][0]["geometry"]},
+                                        ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _write_sections(sections: list[dict], problems: list) -> None:
     sections.sort(key=lambda s: s["id"])
     OUT.write_text(json.dumps({
         "comment": "River sections of the river and canal clubs, built by scripts/build_river_sections.py from OpenStreetMap "

@@ -2,13 +2,13 @@ name: DRV club catalog
 
 # Imports the German Rowing Association's club list (rudern.de) into
 # data/catalogs/de-drv.json, the main source of the app's club search, plus any
-# missing lake outlines, committed back to the same branch. Reads one club
+# missing lake outlines, handed in as a pull request (decision 0118). Reads one club
 # page a second and geocodes with Nominatim at one request a second, so a
 # full run takes a while. Runs by hand from the Actions tab or when the
 # script changes.
 
 on:
-  # Only on main: a run commits the catalog back to its branch, and a bot
+  # Only on main: a run hands its catalog in as a pull request, and a bot
   # commit on a pull request branch holds that PR's checks for approval.
   push:
     branches: [main]
@@ -19,6 +19,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 concurrency:
   group: drv-catalog-${{ github.ref }}
@@ -46,15 +49,11 @@ jobs:
       # catalog fails here instead of turning main red (2026-11-21, 947627c).
       - name: Check the catalog before committing
         run: python3 scripts/check_catalog_update.py
-      - name: Commit the catalog
-        run: |
-          git add data/catalogs/de-drv.json data/geocode.json data/outlines
-          if git diff --cached --quiet; then
-            echo "No changes."
-          else
-            git config user.name "RowFrog"
-            git config user.email "344322998+RowFrog@users.noreply.github.com"
-            git commit -m "Update club catalog from the DRV club list"
-            git pull --rebase
-            git push
-          fi
+      # A PR instead of a push to main (decision 0118): CI and the PR rules check run
+      # before the owner merges it.
+      - name: Hand the changes in as a pull request
+        uses: ./.github/actions/bot-pr
+        with:
+          paths: data/catalogs/de-drv.json data/geocode.json data/outlines
+          name: drv-catalog
+          title: "Update club catalog from the DRV club list"

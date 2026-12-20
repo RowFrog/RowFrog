@@ -1,0 +1,12 @@
+{
+  "about": "Readability findings per ruff rule in backend/ and scripts/: they may shrink, never grow (decision 0113). Lower a count with python3 scripts/lint_counts.py --write after fixing findings. C901 = too complex (over 10 branches), PLR0913 = more than 5 arguments, B = likely bugs, SIM = simpler form exists.",
+  "select": [
+    "C901",
+    "PLR0913",
+    "B",
+    "SIM"
+  ],
+  "counts": {
+    "C901": 13
+  }
+}

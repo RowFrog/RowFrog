@@ -30,6 +30,8 @@ jobs:
       - uses: ./.github/actions/backend-pins
       - run: pip install -c backend/requirements-publish.txt -e backend eccodes
       - name: Made-up fields
+        shell: bash  # with pipefail, so a crash before tee turns the step red
         run: python3 scripts/interpolation_check.py sample ${{ inputs.lakes }} | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Latest ICON-D2 run
+        shell: bash  # with pipefail, so a crash before tee turns the step red
         run: python3 scripts/interpolation_check.py icon-d2 ${{ inputs.lakes }} | tee -a "$GITHUB_STEP_SUMMARY"

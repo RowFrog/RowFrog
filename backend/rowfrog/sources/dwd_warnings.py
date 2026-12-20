@@ -37,12 +37,12 @@ import io
 import json
 import math
 import re
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable
 
 import httpx
 
@@ -171,8 +171,8 @@ def distance_to_area_m(lon: float, lat: float, rings: list[list[tuple[float, flo
     best = math.inf
     for ring in rings:
         pts = [_to_m(x, y, lon, lat) for x, y in ring]
-        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
-            if (y1 > 0) != (y2 > 0) and 0 < x1 + (0 - y1) * (x2 - x1) / (y2 - y1):
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True):
+            if (y1 > 0) != (y2 > 0) and x1 + (0 - y1) * (x2 - x1) / (y2 - y1) > 0:
                 inside = not inside
             ex, ey = x2 - x1, y2 - y1
             length2 = ex * ex + ey * ey
@@ -359,7 +359,7 @@ def parse_english_cap(data: bytes) -> dict[str, EnglishText]:
                 continue
 
             def text(tag: str) -> str | None:
-                el = info.find(f"{_CAP}{tag}")
+                el = info.find(f"{_CAP}{tag}")  # noqa: B023
                 return el.text.strip() if el is not None and el.text else None
 
             out[_base_identifier(root.findtext(f"{_CAP}identifier", ""))] = EnglishText(

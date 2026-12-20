@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTS = [
@@ -42,7 +43,7 @@ TYPE = re.compile(r"^\s*(?:(?:private|fileprivate|public|final)\s+)*(?:struct|en
 
 
 def coverage_omit():
-    text = open(os.path.join(ROOT, "backend", "pyproject.toml"), encoding="utf-8").read()
+    text = Path(ROOT, "backend", "pyproject.toml").read_text(encoding="utf-8")
     block = re.search(r"\[tool\.coverage\.run\]\s*omit\s*=\s*\[(.*?)\]", text, re.S)
     return re.findall(r'"([^"]+)"', block.group(1)) if block else []
 
@@ -85,7 +86,7 @@ def test_texts(folders, pattern):
         texts = []
         for folder in folders:
             for here, _, files in os.walk(os.path.join(ROOT, folder)):
-                texts += [open(os.path.join(here, f), encoding="utf-8", errors="replace").read()
+                texts += [Path(here, f).read_text(encoding="utf-8", errors="replace")
                           for f in files if re.fullmatch(pattern, f)]
         cache[key] = "\n".join(texts)
     return cache[key]
@@ -99,7 +100,7 @@ def check(paths):
         full = os.path.join(ROOT, path)
         if not part or not os.path.exists(full):
             continue
-        text = open(full, encoding="utf-8", errors="replace").read()
+        text = Path(full).read_text(encoding="utf-8", errors="replace")
         why = skipped(path, text, omit)
         if why:
             rows.append((path, why, True))

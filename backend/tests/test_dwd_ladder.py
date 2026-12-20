@@ -1,6 +1,6 @@
 """The DWD ladder (decision 0096): hourly club forecasts from ICON-D2-RUC, ICON-D2, ICON-EU and ICON global."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -10,7 +10,7 @@ np = pytest.importorskip("numpy")
 from rowfrog.sources import dwd_ladder as dl  # noqa: E402
 from rowfrog.sources.open_meteo import ForecastHour  # noqa: E402
 
-NOW = datetime(2026, 12, 5, 10, 20, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 5, 10, 20, tzinfo=UTC)
 
 
 def flat(model: dl.Model, n: int, **over):
@@ -58,20 +58,20 @@ class FakeStore:
     def newest_complete(self, model, vars, steps):
         return self.runs.get(model)
 
-    def get(self, model, run, var, step, cells):
-        return flat(dl.BY_NAME[model], len(cells), **self.over.get(model, {}))[var][step]
+    def get(self, file, cells):
+        return flat(dl.BY_NAME[file.model], len(cells), **self.over.get(file.model, {}))[file.var][file.step]
 
-    def fill(self, model, run, vars, steps, client, budget_s=None):
-        self.filled.append((model, run))
-        self.runs[model] = run
-        return {"requests": len(vars) * len(steps)}
+    def fill(self, files, client, budget_s=None):
+        self.filled.append((files.model, files.run))
+        self.runs[files.model] = files.run
+        return {"requests": len(files.vars) * len(files.steps)}
 
 
 RUNS = {
-    "icon-d2-ruc": datetime(2026, 12, 5, 9, tzinfo=timezone.utc),
-    "icon-d2": datetime(2026, 12, 5, 6, tzinfo=timezone.utc),
-    "icon-eu": datetime(2026, 12, 5, 0, tzinfo=timezone.utc),
-    "icon": datetime(2026, 12, 5, 0, tzinfo=timezone.utc),
+    "icon-d2-ruc": datetime(2026, 12, 5, 9, tzinfo=UTC),
+    "icon-d2": datetime(2026, 12, 5, 6, tzinfo=UTC),
+    "icon-eu": datetime(2026, 12, 5, 0, tzinfo=UTC),
+    "icon": datetime(2026, 12, 5, 0, tzinfo=UTC),
 }
 
 
@@ -93,7 +93,7 @@ def test_rows_in_open_meteos_meaning():
     assert row["wind_direction_10m"][0] == pytest.approx(270.0), "u > 0 blows from the west"
     assert row["precipitation"][0] == pytest.approx(0.5), "the hour before the time stamp"
     assert row["pressure_msl"][0] == pytest.approx(1013.0)
-    assert row["visibility"][0] == 800
+    assert "visibility" not in row, "DWD stopped publishing VIS for ICON-D2-RUC (8 Dec 2026)"
     start = part.rows[run]
     assert start["temperature_2m"][0] == pytest.approx(10.0), "the run's own hour has a row"
     assert "precipitation" not in start, "no rain of the hour before the run"
@@ -107,8 +107,8 @@ def test_the_current_hour_once_the_new_ruc_run_is_there():
     store = FakeStore(runs, **{"icon-d2-ruc": {"VMAX_10M": lambda s: 0.0 if s == 0 else 6.0}})
     store.NOT_PUBLISHED = {("icon-d2-ruc", "WW", 0)}
     real_get = store.get
-    store.get = lambda m, r, v, s, c: (
-        pytest.fail("asked for WW at step 0") if (m, v, s) == ("icon-d2-ruc", "WW", 0) else real_get(m, r, v, s, c)
+    store.get = lambda f, c: (
+        pytest.fail("asked for WW at step 0") if (f.model, f.var, f.step) == ("icon-d2-ruc", "WW", 0) else real_get(f, c)
     )
     ladder, _ = dl.build(store, [(47.8, 11.3)])
     [(hours, sources)] = dl.forecasts(ladder, 1, NOW.replace(minute=0), 30)
@@ -164,10 +164,10 @@ def test_forecasts_parse_like_open_meteo_and_name_their_model():
     assert first.time == start and first.temperature_c == pytest.approx(10.0)
     assert first.precipitation_mm == pytest.approx(0.5), "rain under the hour it falls (parse)"
     assert first.dew_point_c is not None and first.apparent_temperature_c is not None
-    assert first.visibility_m == 800
+    assert first.visibility_m is None, "no VIS from DWD since 8 Dec 2026"
     assert hours[-1].precipitation_mm is not None, "the last hour keeps its rain"
     assert sources[0] == "ICON-D2-RUC" and sources[-1] == "ICON global"
-    assert hours[40].visibility_m is None, "no visibility after RUC"
+    assert hours[40].visibility_m is None
 
 
 def test_points_outside_a_model_get_none():
@@ -262,7 +262,7 @@ def test_the_shadow_step_compares_and_keeps_a_line(monkeypatch, tmp_path, capsys
     publish.dwd_ladder_shadow(state, tmp_path, [club], {"mrc"}, NOW)
     out = capsys.readouterr().out
     assert "dwd ladder: ICON-D2-RUC" in out and "1 clubs 0-78 h" in out
-    row = json.loads((tmp_path / "compare-2026-12.jsonl").read_text())
+    row = json.loads((tmp_path / "compare_2026-12.jsonl").read_text())
     assert row["vs open-meteo"]["0-27"]["temperature"] == pytest.approx(1.0)
     assert row["vs outlook"]["120-168"]["hours"] > 0
     assert "none" not in row["coverage"]
@@ -299,7 +299,7 @@ def test_switched_on_the_clubs_take_the_ladder_and_ask_open_meteo_nothing(monkey
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
     monkeypatch.setattr(publish, "_batched", lambda *a, **k: pytest.fail("asked Open-Meteo"))
     state = publish.State(None)
     publish.club_weather(state, [club], {"mrc"}, True, NOW)
@@ -314,7 +314,7 @@ def test_a_gap_in_the_ladder_sends_the_club_to_open_meteo(monkeypatch):
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3), gap_at=5))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3), gap_at=5))
     asked = []
 
     async def batched(points, hourly):
@@ -334,7 +334,7 @@ def test_switched_on_the_outlook_is_the_ladder_with_uv_and_yesterday_kept(monkey
 
     publish = _publish()
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
-    monkeypatch.setattr(publish, "LADDER", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
     start = NOW.replace(minute=0)
 
     async def uv(client, lat, lon):
@@ -349,3 +349,30 @@ def test_switched_on_the_outlook_is_the_ladder_with_uv_and_yesterday_kept(monkey
     _, hours = state.outlooks["mrc"]
     assert len(hours) == 24 + 168, "the 24 hours before now kept from the last outlook"
     assert hours[24].time == start and hours[24].temperature_c == 7.0 and hours[24].uv_index == 1.5
+
+
+def test_switched_on_a_short_global_run_ends_the_outlook_early(monkeypatch):
+    from types import SimpleNamespace
+
+    publish = _publish()
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3), gap_at=166))
+
+    async def uv(client, lat, lon):
+        return {}
+
+    monkeypatch.setattr(publish.open_meteo, "fetch_uv", uv)
+    monkeypatch.setattr(publish.open_meteo, "fetch_outlook", lambda *a, **k: pytest.fail("Open-Meteo backup asked"))
+    state = publish.State(None)
+    publish.club_outlooks(state, [club], {"mrc"}, NOW)
+    assert len(state.outlooks["mrc"][1]) == 166, "the outlook ends where the ladder ends"
+
+
+def test_the_ladder_outlook_needs_all_but_the_last_few_hours():
+    publish = _publish()
+    point = (47.9, 11.3)
+    assert len(_ladder_weather(publish, point).outlook(point)) == 168
+    assert len(_ladder_weather(publish, point, gap_at=165).outlook(point)) == 165
+    assert _ladder_weather(publish, point, gap_at=164).outlook(point) is None
+    assert _ladder_weather(publish, point, gap_at=10).outlook(point) is None
+    assert _ladder_weather(publish, (1.0, 2.0)).outlook(point) is None

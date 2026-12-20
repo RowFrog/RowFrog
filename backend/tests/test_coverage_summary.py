@@ -122,7 +122,7 @@ def test_main_exits_1_below_the_floor_and_still_prints_the_table(tmp_path, monke
 
 
 def test_the_floor_file_lists_every_part_the_workflows_check():
-    data = json.load(open(coverage_summary.FLOORS))
+    data = json.loads(Path(coverage_summary.FLOORS).read_text())
     workflows = Path(SCRIPT).parent.parent / ".github" / "workflows"
     used = set()
     for name in ("ci.yml", "website.yml"):

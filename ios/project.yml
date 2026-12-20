@@ -163,6 +163,7 @@ targets:
       - path: RowFrog/NightFold.swift
       - path: RowFrog/OwnPlaces.swift
       - path: RowFrog/RiverModels.swift
+      - path: RowFrog/FileErrors.swift
     entitlements:
       path: RowFrogWidget/RowFrogWidget.entitlements
       properties:

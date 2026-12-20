@@ -296,6 +296,23 @@ test("with a 12-hour clock every time, night and value of the 48 hours fits its 
   await context.close();
 });
 
+test("gusty two-digit winds fit the 48 hours on a phone, as in the app (screenshot set, 13 Dec 2026)", async () => {
+  for (const viewport of [{ width: 375, height: 667 }, { width: 390, height: 844 }]) {
+    const { page, errors, context } = await open(visitor(), viewport);
+    const gusty = { ...forecast, hours: forecast.hours.map((x, i) => ({ ...x, windSpeedMs: 6 + (i % 7), windGustMs: 12 + (i % 8) })) };
+    await context.route((url) => url.pathname.endsWith("/clubs/mrc-1880/forecast"), (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(gusty) }));
+    await page.goto(`${base}/app/#/club/mrc-1880`);
+    await page.locator(".hourly-card .nightline").first().waitFor({ timeout: 20000 });
+    await page.locator(".hourly-card .nightline").first().click();
+    const cells = await page.evaluate(() => [...document.querySelectorAll(".hourly .hrow:not(.hhead) > .num")]
+      .filter((el) => el.clientWidth).map((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth + 0.5 })));
+    assert.ok(cells.some((c) => c.text === "12–19"), "the sample has a gusty two-digit range");
+    assert.deepEqual(cells.filter((c) => c.cut), [], `nothing cut at ${viewport.width} wide`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test("each night of the 48 hours is one line that opens on a tap", async () => {
   const { page, errors, context } = await open(visitor());
   await page.goto(`${base}/app/#/club/mrc-1880`);
@@ -779,6 +796,47 @@ test("the lake view opened twice while the map library loads builds one map (no 
   await page.locator(".lake-layers").waitFor({ timeout: 20000 });
   await page.waitForTimeout(500);
   assert.equal(await page.locator(".leaflet-container").count(), 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("back in the tab, the lake map draws a newer lake view in place: the picked time, the map's position, one map", async () => {
+  // As the app's LakeMapScreen (stale copies audit, after #949): coming back loads the lake view again when the
+  // kept one is ten minutes old, and a newer one keeps the hour that was picked, not its place in the list.
+  const { page, errors, context } = await open(visitor(), { width: 1200, height: 800 });
+  const first = squareLake();
+  const later = new Date(new Date(first.generatedAt).getTime() + 3600e3).toISOString();
+  const newer = { ...first, generatedAt: later, hours: first.hours.slice(1).map((x) => ({ ...x, wavesMm: x.wavesMm.map(() => 400) })) };
+  let served = first, asked = 0;
+  await context.route((url) => url.pathname.endsWith(`/v1/lakes/${club.lakeId}/view`), (route) => {
+    asked++;
+    route.fulfill({ contentType: "application/json", body: JSON.stringify(served) });
+  });
+  await page.goto(`${base}/app/#/lake/${club.lakeId}/${club.id}`);
+  await page.locator("#hour-strip [data-hour]").first().waitFor({ timeout: 20000 });
+  await page.locator('#hour-strip [data-hour="2"]').click();
+  const picked = await page.locator("#hour-strip button.on").getAttribute("aria-label");
+  await page.evaluate(() => document.querySelector(".leaflet-container") && window.dispatchEvent(new Event("resize")));
+  const centre = () => page.evaluate(() => {
+    const pane = document.querySelector(".leaflet-map-pane");
+    return pane.style.transform;
+  });
+  const before = await centre();
+  const back = async () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // Within ten minutes nothing is asked again.
+  await back();
+  await page.waitForTimeout(300);
+  assert.equal(asked, 1);
+  served = newer;
+  await page.clock.fastForward("11:00");
+  await back();
+  await page.waitForFunction(() => document.querySelectorAll("#hour-strip [data-hour]").length === 5, null, { timeout: 10000 });
+  assert.equal(asked, 2);
+  assert.equal(await page.locator("#hour-strip button.on").getAttribute("aria-label"), picked);
+  assert.equal(await page.locator("#hour-strip button.on").getAttribute("data-hour"), "1");
+  assert.equal(await centre(), before);
+  assert.equal(await page.locator(".leaflet-container").count(), 1);
+  assert.match(page.url(), /#\/lake\//);
   assert.deepEqual(errors, []);
   await context.close();
 });

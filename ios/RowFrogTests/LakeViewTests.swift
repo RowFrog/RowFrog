@@ -26,6 +26,36 @@ final class LakeViewTests: XCTestCase {
         try APIClient.decoder.decode(LakeView.self, from: Data(json.utf8))
     }
 
+    /// Stale copies audit #12 (12 Dec 2026): a lake view loaded again while the map is open
+    /// keeps the picked time, not its place in the list.
+    func testAReloadedLakeViewKeepsThePickedTime() {
+        let t = { (h: Int) in Date(timeIntervalSince1970: 1_800_000_000 + Double(h) * 3600) }
+        // The newer file starts an hour later: the picked 3 o'clock moves from place 3 to 2.
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(3), in: (1...6).map(t), else: 3), 2)
+        // The picked hour is over and gone: the first hour.
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(0), in: (1...6).map(t), else: 0), 0)
+        // Not in the new file (3-hour steps later on): the hour running at that time.
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(4), in: [t(1), t(3), t(6)], else: 5), 1)
+        // No time known: the old place, kept inside the list.
+        XCTAssertEqual(LakeView.hourIndex(keeping: nil, in: (1...3).map(t), else: 7), 2)
+        XCTAssertEqual(LakeView.hourIndex(keeping: t(2), in: [], else: 1), 0)
+    }
+
+    /// Stale copies audit #12: a newer file for the same hour redraws the lake's colours.
+    func testANewerFileForTheSameHourIsDrawnAgain() throws {
+        let old = try decode()
+        let later = json.replacingOccurrences(
+            of: "\"generatedAt\": \"2026-10-20T12:00:00+00:00\"", with: "\"generatedAt\": \"2026-10-20T12:30:00+00:00\"")
+        let newer = try APIClient.decoder.decode(LakeView.self, from: Data(later.utf8))
+        XCTAssertNotEqual(old.generatedAt, newer.generatedAt)
+        XCTAssertNotEqual(
+            LakeMapView.shownKey(old, hour: old.hours[0], layer: .light, land: false),
+            LakeMapView.shownKey(newer, hour: newer.hours[0], layer: .light, land: false))
+        XCTAssertEqual(
+            LakeMapView.shownKey(old, hour: old.hours[0], layer: .light, land: false),
+            LakeMapView.shownKey(old, hour: old.hours[0], layer: .light, land: false))
+    }
+
     func testStripesCrossTheLakesLongSide() {
         /// A course 3 km long and 100 m wide near Oberschleißheim, turned `degrees` from east.
         func course(_ degrees: Double) -> [[[Double]]] {
@@ -142,6 +172,43 @@ final class LakeViewTests: XCTestCase {
         // Cell 3 (middle right) is amber at its centre, as its 25 cm say, not a red square.
         let j = (12 * image.width + 12) * 4
         XCTAssertEqual(Array(bytes[j..<j + 3]), [255, 149, 0])
+    }
+
+    /// Starnberger See, 11 Dec 2026, 13:00 (owner's shots): gusts of exactly 7.0 m/s at a forecast point,
+    /// the cold-water gust limit (8 − 1 m/s), made the cell on that point amber on the backend. The file gives
+    /// the point to 5 decimals, 0.7 m off the cell's middle; blended there the gusts came to 6.9999, so the
+    /// backend's amber was kept as one hard square in a green lake. A cell on a point now gets the point's
+    /// own values, as on the backend, and the amber shrinks to the point itself.
+    func testACellOnAPointAtTheLimitIsNotKeptAsASquare() throws {
+        let dLat = 0.0021260176723606585, dLon = 0.003171711716630566
+        func at(_ row: Int, _ col: Int) -> String {
+            let lat = ((47.9 + Double(row) * dLat) * 1e5).rounded() / 1e5, lon = ((11.3 + Double(col) * dLon) * 1e5).rounded() / 1e5
+            return "{\"lat\": \(lat), \"lon\": \(lon)}"
+        }
+        func wind(_ gust: Double) -> String {
+            "{\"speedMs\": 2.5, \"gustMs\": \(gust), \"fromDeg\": 240, \"other\": 0, \"visM\": null, \"storm\": 0, \"rainMm\": 0.0, \"hail\": false}"
+        }
+        let source = """
+            {"lakeId": "test-see", "name": "Test See", "generatedAt": "2026-12-11T12:00:50+00:00", "sample": false,
+             "attribution": [], "waterC": 5.7,
+             "grid": {"south": 47.9, "west": 11.3, "dLat": \(dLat), "dLon": \(dLon), "cols": 3, "rows": 3, "cellM": 236,
+                      "cells": [0, 1, 2, 3, 4, 5, 6, 7, 8], "cellPoint": [1, 1, 2, 1, 0, 2, 3, 3, 4], "cellZone": [0, 0, 0, 0, 0, 0, 0, 0, 0]},
+             "zones": ["middle"], "outline": [], "clubs": [],
+             "points": [\(at(1, 1)), \(at(0, 0)), \(at(0, 2)), \(at(2, 0)), \(at(2, 2))],
+             "hours": [{"time": "2026-12-11T12:00:00+00:00", "lakeWide": {"light": "green", "reasons": []},
+                        "lights": "000010000", "wavesMm": [90, 90, 90, 90, 90, 90, 90, 90, 90],
+                        "wind": [\(wind(7.0)), \(wind(6.2)), \(wind(6.2)), \(wind(6.2)), \(wind(6.2))],
+                        "zones": [{"light": "amber", "maxWaveM": 0.09}]}]}
+            """
+        let view = try APIClient.decoder.decode(LakeView.self, from: Data(source.utf8))
+        let image = try XCTUnwrap(LakeRaster.image(view, hour: view.hours[0], layer: .light))
+        let bytes = try XCTUnwrap(image.dataProvider?.data as Data?)
+        let k = image.width / 3
+        // The middle cell's block: its corners and middle are green, no longer one amber square.
+        for (x, y) in [(k, k), (2 * k - 1, k), (k, 2 * k - 1), (2 * k - 1, 2 * k - 1), (k + k / 2, k + k / 2)] {
+            let j = (y * image.width + x) * 4
+            XCTAssertEqual(Array(bytes[j..<j + 3]), [52, 199, 89], "pixel \(x),\(y)")
+        }
     }
 
     /// Fog is judged per pixel from the blended visibility too, when the backend
@@ -432,6 +499,23 @@ final class LakeViewTests: XCTestCase {
         // Cold water alone stays in the panel: no stripes for months on end.
         XCTAssertNil(wide([("cool_water", .amber)]).stripes)
         XCTAssertNil(wide([("cold_water", .amber), ("single_cold", .amber), ("freezing_water", .amber)]).stripes)
+    }
+
+    /// The sunrise hour turns from "sun down" to green inside the hour: the tile, satellite card and
+    /// lake map must not keep the greyed picture (owner's shot, 9 Dec 2026, 07:54 CET).
+    func testSunriseRedrawsTheGreyedLake() throws {
+        var hour = try XCTUnwrap(decode().hours.first)
+        hour.lakeWide = LakeWide(light: .red, reasons: [Reason(condition: "daylight", light: .red)])
+        let dark = LakeRaster.drawnFor(hour, layer: .light)
+        hour.lakeWide = LakeWide(light: .green, reasons: [])
+        XCTAssertNotEqual(dark, LakeRaster.drawnFor(hour, layer: .light))
+        // The waves are not greyed, so their picture stays.
+        XCTAssertEqual(LakeRaster.drawnFor(hour, layer: .waves), "")
+    }
+
+    /// One green everywhere: the tile, the satellite card and the lake map cover the map equally (owner, 9 Dec 2026).
+    func testOneWaterOpacity() {
+        XCTAssertEqual(LakeRaster.waterOpacity, 0.72)
     }
 
     func testRouteEditInsertOnAStretch() {

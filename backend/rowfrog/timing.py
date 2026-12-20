@@ -12,11 +12,12 @@ and, at level 2 (the default), the slowest items of each kind (club builds, lake
 map steps, pictures, ...) and per-source answer times (p50, p95, max). The numbers also
 go to files next to the job's state (TIMING_DIR, else <state folder>/timing):
 
-- timing_YYYY-MM.csv: one row per run (Date local, UTC_Offset, then one column per
+- <job>_YYYY-MM.csv (publish_YYYY-MM.csv for the forecast run; "-" in a job's name becomes "_"):
+  one row per run (date local, utc_offset, then one column per
   value), the way the Pi's own monitors keep their data, for charts and a Pi tile;
-- items-<UTC>.csv: one row per item of one run (kind, id, seconds, CPU seconds, units),
+- items_<job>_<UTC>.csv: one row per item of one run (kind, id, seconds, CPU seconds, units),
   so a single club or lake can be followed across runs; kept ITEMS_DAYS days;
-- trace-<UTC>.tsv, level 3 only: one row per request and per item; kept TRACE_DAYS days.
+- trace_<job>_<UTC>.tsv, level 3 only: one row per request and per item; kept TRACE_DAYS days.
 
 RW_TIMING=summary (level 1), detail (level 2, the default) or trace (level 3).
 
@@ -41,7 +42,7 @@ import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 LEVELS = {"summary": 1, "detail": 2, "trace": 3}
@@ -104,7 +105,7 @@ class Timing:
         self.folder = folder
         self.level = level()
         self.started = time.monotonic()
-        self.started_at = datetime.now(timezone.utc)
+        self.started_at = datetime.now(UTC)
         self.cpu0 = _cpu_self()
         self.cpu_children0 = _cpu_children()
         self.io0 = _io()
@@ -196,8 +197,8 @@ class Timing:
                 if key in out:
                     out[key]["bytes_in"] = tally.bytes_in
                     out[key]["bytes_out"] = tally.bytes_out
-        except Exception:
-            pass
+        except Exception as e:  # the byte counts are extra: the timing rows stand without them
+            print(f"  timing: byte counts left out: {e!r}", file=sys.stderr)
         return out
 
     def lines(self) -> list[str]:
@@ -210,60 +211,81 @@ class Timing:
         out = [f"  times: run {wall:.0f} s wall, {cpu_main + cpu_helpers:.0f} s CPU (main {cpu_main:.0f}, helpers"
                f" {cpu_helpers:.0f}), peak {main_peak:.0f} MB main / {helper_peak:.0f} MB helpers,"
                f" disk read {(r1 - self.io0[0]) / 1e6:.1f} MB, written {(w1 - self.io0[1]) / 1e6:.1f} MB"]
-        width = max([len(n) for n in self.steps] + [10])
-        counted = 0.0
-        for step in self.steps.values():
-            counted += step.wall
-            net = self._net_wall(step.windows)
-            waited = sum(step.waits.values())
-            named = ", ".join(f"{n} {s:.1f}" for n, s in step.waits.most_common())
-            # side by side, not a sum: net, wait and CPU overlap (radar: net 6.5, wait 6.5, cpu 0.5 in 6.5 s)
-            row = (f"    {step.name:<{width}} {step.wall:6.1f} s · net {net:.1f} · wait {waited:.1f}"
-                   f"{' (' + named + ')' if named else ''} · cpu {step.cpu:.1f}")
-            if step.cpu_helpers >= 0.05:
-                row += f" · helpers cpu {step.cpu_helpers:.1f}"
-            if step.write_bytes >= 100_000:
-                row += f" · wrote {step.write_bytes / 1e6:.1f} MB"
-            if self.level >= 2 and len(step.windows) > 1:
-                row += " (parts " + " + ".join(f"{e - s:.1f}" for s, e in step.windows) + ")"
-            out.append(row)
-        if self.steps:
-            out.append(f"    {'outside steps':<{width}} {max(0.0, wall - counted):6.1f} s")
-        sources = self._per_source()
-        if sources:
-            parts = []
-            for key, e in sorted(sources.items(), key=lambda kv: -kv[1]["seconds"]):
-                text = f"{key} {e['req']} req {e['seconds']:.1f} s"
-                if e.get("bytes_in") is not None:
-                    text += f" {e['bytes_in'] / 1e6:.1f} MB"
-                if e["failed"]:
-                    text += " (" + " ".join(f"{k}×{n}" for k, n in e["failed"].most_common()) + ")"
-                parts.append(text)
-            out.append("  net: " + " · ".join(parts))
-            if self.level >= 2:
-                detail = []
-                for key, e in sorted(sources.items()):
-                    times = sorted(e["times"])
-                    detail.append(f"{key} p50 {_quantile(times, 0.5):.2f} s p95 {_quantile(times, 0.95):.2f} s"
-                                  f" max {times[-1]:.2f} s")
-                out.append("  net answers: " + " · ".join(detail))
+        out += self._step_lines(wall)
+        out += self._net_lines()
         if self.waits:
             out.append("  wait: " + " · ".join(f"{n} {self.wait_counts[n]}× {s:.1f} s" for n, s in self.waits.most_common()))
         else:
             out.append("  wait: none")
-        if self.level >= 2 and self.items:
-            kinds: dict[str, list] = {}
-            for kind, item_id, seconds, cpu, units in self.items:
-                kinds.setdefault(kind, []).append((seconds, item_id))
-            for kind, rows in kinds.items():
-                rows.sort(reverse=True)
-                total = sum(s for s, _ in rows)
-                slow = ", ".join(f"{i} {s:.1f}" for s, i in rows[:SLOWEST])
-                out.append(f"  slowest {kind}: {slow} s ({len(rows)} in {total:.1f} s)")
+        if self.level >= 2:
+            out += self._slowest_lines()
         out.extend(self.extra_lines)
         self.values.update(wall=wall, cpu_main=cpu_main, cpu_helpers=cpu_helpers, peak_main_mb=main_peak,
                            peak_helpers_mb=helper_peak, disk_read_mb=(r1 - self.io0[0]) / 1e6,
                            disk_written_mb=(w1 - self.io0[1]) / 1e6)
+        return out
+
+    def _step_lines(self, wall: float) -> list[str]:
+        """One line per step, then the time outside all steps."""
+        out = []
+        width = max([len(n) for n in self.steps] + [10])
+        counted = 0.0
+        for step in self.steps.values():
+            counted += step.wall
+            out.append(self._step_line(step, width))
+        if self.steps:
+            out.append(f"    {'outside steps':<{width}} {max(0.0, wall - counted):6.1f} s")
+        return out
+
+    def _step_line(self, step, width: int) -> str:
+        net = self._net_wall(step.windows)
+        waited = sum(step.waits.values())
+        named = ", ".join(f"{n} {s:.1f}" for n, s in step.waits.most_common())
+        # side by side, not a sum: net, wait and CPU overlap (radar: net 6.5, wait 6.5, cpu 0.5 in 6.5 s)
+        row = (f"    {step.name:<{width}} {step.wall:6.1f} s · net {net:.1f} · wait {waited:.1f}"
+               f"{' (' + named + ')' if named else ''} · cpu {step.cpu:.1f}")
+        if step.cpu_helpers >= 0.05:
+            row += f" · helpers cpu {step.cpu_helpers:.1f}"
+        if step.write_bytes >= 100_000:
+            row += f" · wrote {step.write_bytes / 1e6:.1f} MB"
+        if self.level >= 2 and len(step.windows) > 1:
+            row += " (parts " + " + ".join(f"{e - s:.1f}" for s, e in step.windows) + ")"
+        return row
+
+    def _net_lines(self) -> list[str]:
+        """The requests per source (and at level 2 their answer times); none without requests."""
+        sources = self._per_source()
+        if not sources:
+            return []
+        parts = []
+        for key, e in sorted(sources.items(), key=lambda kv: -kv[1]["seconds"]):
+            text = f"{key} {e['req']} req {e['seconds']:.1f} s"
+            if e.get("bytes_in") is not None:
+                text += f" {e['bytes_in'] / 1e6:.1f} MB"
+            if e["failed"]:
+                text += " (" + " ".join(f"{k}×{n}" for k, n in e["failed"].most_common()) + ")"
+            parts.append(text)
+        out = ["  net: " + " · ".join(parts)]
+        if self.level >= 2:
+            detail = []
+            for key, e in sorted(sources.items()):
+                times = sorted(e["times"])
+                detail.append(f"{key} p50 {_quantile(times, 0.5):.2f} s p95 {_quantile(times, 0.95):.2f} s"
+                              f" max {times[-1]:.2f} s")
+            out.append("  net answers: " + " · ".join(detail))
+        return out
+
+    def _slowest_lines(self) -> list[str]:
+        """The slowest items of each kind (level 2)."""
+        kinds: dict[str, list] = {}
+        for kind, item_id, seconds, _cpu, _units in self.items:
+            kinds.setdefault(kind, []).append((seconds, item_id))
+        out = []
+        for kind, rows in kinds.items():
+            rows.sort(reverse=True)
+            total = sum(s for s, _ in rows)
+            slow = ", ".join(f"{i} {s:.1f}" for s, i in rows[:SLOWEST])
+            out.append(f"  slowest {kind}: {slow} s ({len(rows)} in {total:.1f} s)")
         return out
 
     # ---- files ---------------------------------------------------------------
@@ -271,7 +293,7 @@ class Timing:
     def _row(self, clubs: str) -> tuple[list[str], list[str]]:
         local = self.started_at.astimezone()
         offset = local.strftime("%z")
-        head = ["Date", "UTC_Offset", "run_utc", "job", "clubs", "wall_s", "cpu_main_s", "cpu_helpers_s",
+        head = ["date", "utc_offset", "run_utc", "job", "clubs", "wall_s", "cpu_main_s", "cpu_helpers_s",
                 "peak_main_mb", "peak_helpers_mb", "disk_read_mb", "disk_written_mb"]
         row = [local.strftime("%Y-%m-%d %H:%M:%S"), f"{offset[:3]}:{offset[3:]}", _utc(self.started_at), self.job, clubs]
         row += [f"{self.values.get(k, 0):.1f}" for k in ("wall", "cpu_main", "cpu_helpers", "peak_main_mb",
@@ -314,7 +336,7 @@ class Timing:
             self.folder.mkdir(parents=True, exist_ok=True)
             head, row = self._row(clubs)
             month = self.started_at.astimezone().strftime("%Y-%m")
-            path = self.folder / f"{self.job}_{month}.csv" if self.job != "publish" else self.folder / f"timing_{month}.csv"
+            path = self.folder / f"{_file_job(self.job)}_{month}.csv"
             path = _matching(path, head)
             new = not path.exists()
             with open(path, "a", newline="", encoding="utf-8") as f:
@@ -324,25 +346,25 @@ class Timing:
                 w.writerow(row)
             stamp = self.started_at.strftime("%Y%m%dT%H%MZ")
             if self.items and self.level >= 2:
-                with open(self.folder / f"items-{self.job}-{stamp}.csv", "w", newline="", encoding="utf-8") as f:
+                with open(self.folder / f"items_{_file_job(self.job)}_{stamp}.csv", "w", newline="", encoding="utf-8") as f:
                     w = csv.writer(f)
                     w.writerow(["kind", "id", "seconds", "cpu_seconds", "units"])
                     for kind, item_id, seconds, cpu, units in self.items:
                         w.writerow([kind, item_id, f"{seconds:.3f}", "" if cpu is None else f"{cpu:.3f}",
                                     "" if units is None else f"{units:.3f}"])
             if self.level >= 3:
-                with open(self.folder / f"trace-{self.job}-{stamp}.tsv", "w", encoding="utf-8") as f:
+                with open(self.folder / f"trace_{_file_job(self.job)}_{stamp}.tsv", "w", encoding="utf-8") as f:
                     f.write("type\tsource_or_kind\tpath_or_id\tstart_s\tseconds\toutcome_or_cpu\n")
                     for source, s, e, outcome, kind in self.requests:
                         f.write(f"request\t{source}\t{kind}\t{s - self.started:.3f}\t{e - s:.3f}\t{outcome}\n")
                     # An item's start: when it was recorded minus its seconds. Exact for what the main
                     # process times itself (club inputs, lake view inputs, pictures); for work done in a
                     # helper process it is when the result came back, so only roughly when it ran.
-                    for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends):
+                    for (kind, item_id, seconds, cpu, _), end in zip(self.items, self.item_ends, strict=True):
                         f.write(f"item\t{kind}\t{item_id}\t{end - seconds - self.started:.3f}\t{seconds:.3f}"
                                 f"\t{'' if cpu is None else f'{cpu:.3f}'}\n")
-            _prune(self.folder, "items-", ITEMS_DAYS)
-            _prune(self.folder, "trace-", TRACE_DAYS)
+            _prune(self.folder, "items_", ITEMS_DAYS)
+            _prune(self.folder, "trace_", TRACE_DAYS)
         except OSError as e:
             print(f"  timing files not written: {e!r}", file=sys.stderr)
 
@@ -358,7 +380,12 @@ def _col(name: str) -> str:
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return t.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _file_job(job: str) -> str:
+    """The job's name as it goes into file names: lower case, "_" between words."""
+    return job.replace("-", "_")
 
 
 def _matching(path: Path, head: list[str]) -> Path:
@@ -385,7 +412,7 @@ def _prune(folder: Path, prefix: str, days: int) -> None:
             if p.stat().st_mtime < cutoff:
                 p.unlink()
         except OSError:
-            pass
+            pass  # gone already or in use: the next run prunes it
 
 
 TIMING: Timing | None = None
@@ -407,7 +434,9 @@ def start(job: str, folder: Path | None = None) -> Timing:
     return TIMING
 
 
-def _on_request(source: str, request, response, error, start: float, end: float) -> None:
+def _on_request(exchange) -> None:
+    """Notes one request (a source_status.Exchange) in the timing."""
+    source, request, response, error, start, end = exchange
     t = TIMING
     if t is None:
         return

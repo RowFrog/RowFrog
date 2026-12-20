@@ -9,12 +9,16 @@
 - `publish_static.py` checks every /v1 file it writes (only files that changed, as only those are written) against its schema in `testdata/schema/v1`. A file's schema is found by the schema's title, such as `/v1/clubs/{id}/forecast`. Files no schema names are not checked.
 - Report only for now: a file that doesn't fit is still published. The first three problems are printed in the run's log as `schema: <file> <problem>`.
 - The run's info (Costs page, job runs) gets `schema` ("ok", "no-schemas" or "DIFF <file> <first problem>"), `schema_checked`, `schema_bad`, `schema_skipped` and `schema_s`. An alert can use `schema` the way it uses `model_run`.
-- The check stops after 10 s in a run (`SCHEMA_BUDGET_S`); the files after that are counted as skipped, so the check never slows the run noticeably.
+- The check stops after 10 s in a run (`SCHEMA_BUDGET_S`); the files after that are counted as skipped, so the check never slows the run noticeably. Raised to 30 s on 12 Dec 2026 (#936, owner: every file checked), since an all-club run's ~935 files need about 17 s on the Pi.
 - The checker moved from the tests into the app (`rowfrog.file_schema`), so CI, the website tests' twin and the run all agree on what "fits" means.
 
 ## Next step (not yet)
 
 After one to two weeks of runs, the owner sees the results (runs with "ok" vs "DIFF", seconds per run). Only then: a file that doesn't fit is not uploaded, and the last good one stays online, as with kept forecasts.
+
+## First week (5-12 Dec 2026, owner 12 Dec)
+
+353 of 354 runs said DIFF, all from null where the schema wanted a number: `hours[].nearby.visM` (DWD stopped publishing visibility; humidity can be missing) and, from 12 Dec, `outlook[].precipitationMm` at the outlook's end. These are real data and the app reads them as optional, so the schema now allows null for `hours[].precipitationMm`, `hours[].visibilityM`, `hours[].nearby.visM` and `outlook[].precipitationMm` (frozen.json `widened`: widening only, no /v2). To still catch a bug that empties them, every field marked `x-count-null` is counted per run in the run info (`schema_nulls`: null and all values per field). All-club runs hit the 10 s limit and skipped about 370 files, so the limit is 30 s (#936). One more report-only week, then keep-last-good is decided.
 
 ## Why
 

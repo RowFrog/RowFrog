@@ -16,7 +16,7 @@ import math
 import os
 import sys
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -32,7 +32,7 @@ SAMPLES = ROOT / "testdata" / "api" / "v1"
 sys.path.insert(0, str(ROOT / "scripts"))
 import publish_static  # noqa: E402  (the publish run's own file writer and refresh block)
 
-NOW = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)  # conftest's fixed clock
+NOW = datetime(2026, 10, 18, 6, tzinfo=UTC)  # conftest's fixed clock
 CLUB = "mrc-1880"
 
 
@@ -147,7 +147,7 @@ def made_up_sources(monkeypatch):
     # The made-up storm and frost warnings that screenshots use, so the files carry both kinds.
     monkeypatch.setattr(api, "SAMPLE_WARNING_CLUBS", {CLUB})
     monkeypatch.setattr(api, "SAMPLE_FROST_CLUBS", {CLUB})
-    caches = (api._cache, api._warnings_cache, api.prepared.ice_temps, api._lake_view_cache, api.prepared.lake_weather)
+    caches = (api.run.forecasts, api.run.warnings, api.prepared.ice_temps, api.run.lake_views, api.prepared.lake_weather)
     for cache in caches:
         cache.clear()
     yield
@@ -227,7 +227,7 @@ def test_the_web_api_answers_the_same_as_the_publish_run(made_up_sources):
     run calls the same functions directly. Both must give the same JSON."""
     served = TestClient(api.app).get(f"/clubs/{CLUB}/forecast")
     assert served.status_code == 200, served.text
-    api._cache.clear()
+    api.run.forecasts.clear()
     direct, problem = publish_static.built(api.club_forecast(CLUB))
     assert problem is None, problem
     assert served.json() == direct

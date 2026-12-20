@@ -1,12 +1,13 @@
 """build_club_forecast turns a club's inputs into its forecast JSON without any
 network (api.py, code review finding 4): the same JSON the API serves."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from rowfrog import api
+from rowfrog import api, club_forecast
 from rowfrog.sources import open_meteo
+from rowfrog.sun import sun_days
 
-NOW = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 18, 6, tzinfo=UTC)
 
 
 def _hour(t: datetime) -> open_meteo.ForecastHour:
@@ -25,7 +26,7 @@ def test_a_forecast_is_built_from_given_inputs_alone(monkeypatch):
     monkeypatch.setattr(api.httpx, "AsyncClient", no_network)
     club = api._locations.clubs["mrc-1880"]
     lake = api._locations.lakes[club.lake_id]
-    inputs = api.ClubInputs(
+    inputs = club_forecast.ClubInputs(
         weather=[_hour(NOW + timedelta(hours=i)) for i in range(48)], outlook=None, station=None, water=None,
         water_history=[], warnings_block={"active": []}, warnings=[], estimate=None, water_model_c=13.5,
         ice_estimate=None, air_days=None, gauge=None, readings=None, level_lake=None, levels=None,
@@ -46,7 +47,7 @@ def test_the_water_near_the_launch_point_sets_the_light(monkeypatch):
     grid = api.lake_grid(club.lake_id, api.outlines.load(club.lake_id))
     hours = [_hour(NOW + timedelta(hours=i)) for i in range(48)]
     foggy = [[replace(h, visibility_m=300.0) for h in hours] for _ in grid.samples]
-    inputs = api.ClubInputs(
+    inputs = club_forecast.ClubInputs(
         weather=hours, outlook=None, station=None, water=None, water_history=[], warnings_block={"active": []},
         warnings=[], estimate=None, water_model_c=16.0, ice_estimate=None, air_days=None, gauge=None, readings=None,
         level_lake=None, levels=None, lake_weather=foggy,
@@ -63,7 +64,7 @@ def test_the_water_near_the_launch_point_sets_the_light(monkeypatch):
 
 
 def _inputs(hours):
-    return api.ClubInputs(
+    return club_forecast.ClubInputs(
         weather=hours, outlook=None, station=None, water=None, water_history=[], warnings_block={"active": []},
         warnings=[], estimate=None, water_model_c=13.5, ice_estimate=None, air_days=None, gauge=None, readings=None,
         level_lake=None, levels=None,
@@ -75,13 +76,13 @@ def test_the_table_finishes_the_night_it_ends_in():
     # dark; the table then goes on to the hour the sun rises in, from the coarser model's hours.
     club = api._locations.clubs["mrc-1880"]
     lake = api._locations.lakes[club.lake_id]
-    now = datetime(2026, 10, 18, 17, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 17, tzinfo=UTC)
     weather = [_hour(now + timedelta(hours=i)) for i in range(api.FETCH_HOURS)]
     body = api.build_club_forecast(club, lake, _inputs(weather), None, now)
     times = [datetime.fromisoformat(h["time"]) for h in body["hours"]]
     assert len(times) > 48
     sunrise = next(
-        d.sunrise for d in api.sun_days(now, now + timedelta(days=3), club.launch_point.lat, club.launch_point.lon)
+        d.sunrise for d in sun_days(now, now + timedelta(days=3), club.launch_point.lat, club.launch_point.lon)
         if d.sunrise > times[47]
     )
     # The last hour ends before sunrise, and the next one would hold it.
@@ -114,7 +115,7 @@ def test_plain_json_is_jsonable_encoder(monkeypatch):
     monkeypatch.setattr(api.httpx, "AsyncClient", None)
     club = api._locations.clubs["mrc-1880"]
     lake = api._locations.lakes[club.lake_id]
-    inputs = api.ClubInputs(
+    inputs = club_forecast.ClubInputs(
         weather=[_hour(NOW + timedelta(hours=i)) for i in range(48)], outlook=None, station=None, water=None,
         water_history=[], warnings_block={"active": []}, warnings=[], estimate=None, water_model_c=13.5,
         ice_estimate=None, air_days=None, gauge=None, readings=None, level_lake=None, levels=None,

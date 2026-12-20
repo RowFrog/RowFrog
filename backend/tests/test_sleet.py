@@ -2,7 +2,7 @@
 
 import importlib.util
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from rowfrog import sleet
@@ -15,7 +15,7 @@ publish = importlib.util.module_from_spec(_spec)
 sys.modules["publish_static_sleet"] = publish
 _spec.loader.exec_module(publish)
 
-NOW = datetime(2026, 11, 15, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, 12, tzinfo=UTC)
 
 
 def _hour(offset: int, temp: float | None, mm: float = 0.0, code: int = 3) -> open_meteo.ForecastHour:
@@ -76,8 +76,8 @@ def test_parse_marks_mixed_hours_only_when_rain_and_snowfall_were_asked():
 
 
 def test_the_extra_cost_is_counted_per_club(monkeypatch):
-    publish.RUN = publish.RunCounts()
-    monkeypatch.setattr(publish, "RUN", publish.RUN)
+    publish.this_run.counts = publish.RunCounts()
+    monkeypatch.setattr(publish.this_run, "counts", publish.this_run.counts)
 
     class Club:
         def __init__(self, i):
@@ -85,7 +85,7 @@ def test_the_extra_cost_is_counted_per_club(monkeypatch):
 
     publish.count_sleet([Club("a"), Club("b")], publish.FETCH_HOURS)
     # 14 variables count 1.4 calls a point, 16 count 1.6: 0.2 more for each club.
-    assert round(publish.RUN.sleet_calls, 2) == 0.4
-    assert publish.RUN.sleet_clubs == {"a", "b"}
+    assert round(publish.this_run.counts.sleet_calls, 2) == 0.4
+    assert publish.this_run.counts.sleet_clubs == {"a", "b"}
     monkeypatch.delenv("RW_SLEET", raising=False)
     assert "2 clubs in the cold band" in publish.sleet_line()

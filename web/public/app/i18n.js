@@ -25,7 +25,9 @@ export function activeLanguage() {
   let developer = false;
   try {
     developer = JSON.parse(localStorage.getItem("rf.developerOptions") ?? "false") === true;
-  } catch {}
+  } catch {
+    // Storage blocked or the value broken: then the developer options are off.
+  }
   return developer ? savedLanguage() : "auto";
 }
 
@@ -37,7 +39,9 @@ export function resolve(choice = activeLanguage()) {
 export async function setLanguage(choice) {
   try {
     localStorage.setItem(STORE, choice);
-  } catch {}
+  } catch (error) {
+    console.warn("RowFrog: saving the language failed", error);
+  }
   language = resolve();
   if (language === "de" && !Object.keys(german).length) {
     try {
@@ -64,6 +68,20 @@ export function t(english, ...args) {
   const text = language === "de" ? german[english] ?? english : english;
   let i = 0;
   return text.replace(/%@|%%/g, (m) => (m === "%%" ? "%" : String(args[i++] ?? "")));
+}
+
+/**
+ * A credit line from the API in the page's language, as the app's trCredit: each " · " part on its own,
+ * and the Commission's Copernicus notices with their years in BKG's German wording of the legal notice
+ * ("Enthält veränderte Copernicus Sentinel-Daten 2026"; decision 0109).
+ */
+export function credit(text) {
+  const sentinel = "Contains modified Copernicus Sentinel data ", service = "Contains modified Copernicus Service information ";
+  return String(text ?? "").split(" · ").map((part) => {
+    if (part.startsWith(sentinel)) return t("Contains modified Copernicus Sentinel data %@", part.slice(sentinel.length));
+    if (part.startsWith(service)) return t("Contains modified Copernicus Service information %@", part.slice(service.length));
+    return part ? t(part) : part;
+  }).join(" · ");
 }
 
 /** As t, for a short English word whose German differs by place: German comes from `key` (the app's tr(_:key:)). */

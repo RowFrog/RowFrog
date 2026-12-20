@@ -94,9 +94,7 @@ export function decodeView(raw) {
     ...raw,
     hours: raw.hours.map((hour) => withWarningFloor({
       ...hour,
-      // Files written before Nov 2026's millimetres (kept lakes until the next all-clubs run) have whole centimetres.
-      wavesMm: hour.wavesMm ?? (hour.wavesCm ?? []).map((cm) => cm * 10),
-      lights: typeof hour.lights === "string" ? [...hour.lights].map((c) => LIGHTS[Number(c)] ?? "green") : hour.lights,
+      lights: [...hour.lights].map((c) => LIGHTS[Number(c)] ?? "green"),
       wind: hour.wind.map((w) => ({ ...w, other: w.other == null ? null : LIGHTS[Math.min(2, w.other)],
         storm: w.storm == null ? null : LIGHTS[Math.min(2, w.storm)] })),
     })),
@@ -110,6 +108,20 @@ export function hourIndex(view, at = new Date()) {
     if (new Date(h.time) <= at) found = i;
   });
   return found;
+}
+
+/**
+ * The hour to show once a newer lake view came in: the same time when the new one has it, else the hour
+ * running at that time, else the first; with no time picked, the old place kept inside the new hours
+ * (LakeView.hourIndex(keeping:)).
+ */
+export function hourIndexKeeping(time, times, index) {
+  if (!times.length) return 0;
+  if (time == null) return Math.min(Math.max(0, index), times.length - 1);
+  const at = new Date(time).getTime();
+  const same = times.findIndex((x) => new Date(x).getTime() === at);
+  if (same >= 0) return same;
+  return hourIndex({ hours: times.map((x) => ({ time: x })) }, new Date(at));
 }
 
 /**

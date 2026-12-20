@@ -137,12 +137,19 @@ async function fetchIndex() {
 
 const gridKey = (index, tile, value) => `${index.run}|${tile}|${value}`;
 
+/**
+ * A value file's path: in its run's folder (the index's "folder"), so a page holding the last
+ * index never reads the next run's file under the last run's hours (stale copies audit #6,
+ * 12 Dec 2026); an index from before the folders names none (WeatherMapIndex.path).
+ */
+export const gridPath = (index, tile, value) => (index.folder ? `maps/${index.folder}/${tile}/${value}` : `maps/${tile}/${value}`);
+
 /** One value of one tile for every hour, as bytes (raw deflate, as Apple's zlib packing writes it). */
 async function loadGrid(index, tile, value) {
   const cacheKey = gridKey(index, tile, value);
   if (cache.grids.has(cacheKey) || cache.failed.has(cacheKey)) return cache.grids.get(cacheKey);
   try {
-    const response = await fetch(`${API}/maps/${tile}/${value}`, { cache: "no-cache" });
+    const response = await fetch(`${API}/${gridPath(index, tile, value)}`, { cache: "no-cache" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const stream = response.body.pipeThrough(new DecompressionStream("deflate-raw"));
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());

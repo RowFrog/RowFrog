@@ -6,7 +6,7 @@ import asyncio
 import gzip
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -15,7 +15,7 @@ import pytest
 from rowfrog import call_costs, call_log, cloudflare_usage, source_status, usage
 from rowfrog.sources import open_meteo
 
-NOW = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -47,9 +47,9 @@ def net(monkeypatch, tmp_path):
     monkeypatch.setattr(source_status, "LISTENERS", [])
     monkeypatch.setattr(call_log, "LOG", None)
     monkeypatch.delenv("SOURCES_STATUS", raising=False)
-    monkeypatch.setenv("CALL_LOG_DIR", str(tmp_path / "state" / "call-log"))
+    monkeypatch.setenv("CALL_LOG_DIR", str(tmp_path / "state" / "call_log"))
     monkeypatch.setenv("CALL_LOG_ARCHIVE", str(tmp_path / "archive"))
-    monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "services-state.json"))
+    monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "services_state.json"))
     monkeypatch.setenv("RW_USAGE_KEY", "secret")
     return answers, posts
 
@@ -63,15 +63,17 @@ def test_every_open_meteo_request_gets_its_category():
         u = httpx.URL(url)
         return call_log.open_meteo_category(u.host, u.path, params)
 
-    club = open_meteo.request_params(47.9, 11.1, 60)
-    lake = open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.LAKE_HOURLY)
-    outlook = open_meteo.request_params(47.9, 11.1, open_meteo.OUTLOOK_HOURS, open_meteo.OUTLOOK_PAST_HOURS)
+    club = open_meteo.request_params((47.9, 11.1), 60)
+    lake = open_meteo.request_params((47.9, 11.1), 60, hourly=open_meteo.LAKE_HOURLY)
+    outlook = open_meteo.request_params((47.9, 11.1), open_meteo.OUTLOOK_HOURS, open_meteo.OUTLOOK_PAST_HOURS)
     uv = {**{k: v for k, v in outlook.items() if k != "models"}, "hourly": "uv_index"}
     assert cat(club) == "club-48h"
     assert cat(lake) == "lake-views"
     assert cat(outlook) == "outlook"
     assert cat(uv) == "uv"
-    assert cat(open_meteo.request_params(47.9, 11.1, 60, models="ecmwf_ifs025")) == "other-models"
+    fog = open_meteo.request_params((47.9, 11.1), 168, 24, hourly=["visibility"], models="ecmwf_ifs")
+    assert cat(fog) == "fog-ifs", "not counted as outlook although it reaches back 24 hours"
+    assert cat(open_meteo.request_params((47.9, 11.1), 60, models="ecmwf_ifs025")) == "other-models"
     assert cat(open_meteo.daily_params(47.9, 11.1)) == "daily-mean"
     assert cat({"daily": "temperature_2m_mean"}, open_meteo.ARCHIVE_URL) == "archive"
     assert cat({}, open_meteo.META_URL.format(model="dwd_icon_d2")) == "model-run-check"
@@ -123,10 +125,10 @@ def test_a_run_sends_its_lines_once_and_keeps_them_on_the_pi(net, tmp_path):
             with call_log.part(True):
                 # 2 used clubs in the cold band: 16 variables, Schneeregen's 2 on a line of their own.
                 await open_meteo._get(client, open_meteo.BASE_URL, {
-                    **open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.HOURLY + ["rain", "snowfall"]),
+                    **open_meteo.request_params((47.9, 11.1), 60, hourly=open_meteo.HOURLY + ["rain", "snowfall"]),
                     "latitude": "47.9,47.8", "longitude": "11.1,11.2"})
             with call_log.part(False):
-                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params(47.9, 11.1, 60, hourly=open_meteo.LAKE_HOURLY))
+                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params((47.9, 11.1), 60, hourly=open_meteo.LAKE_HOURLY))
 
     asyncio.run(go())
     with httpx.Client() as client:
@@ -146,10 +148,10 @@ def test_a_run_sends_its_lines_once_and_keeps_them_on_the_pi(net, tmp_path):
     assert lines[("dwd", "radar", "all")] == {**lines[("dwd", "radar", "all")], "requests": 1, "calls": 0, "points": 0}
     assert posts == [post] and post["job"] == "publish" and post["day"] == "2026-11-28"
 
-    day_file = tmp_path / "state" / "call-log" / "2026-11-28.jsonl"
+    day_file = tmp_path / "state" / "call_log" / "2026-11-28.jsonl"
     kept = [json.loads(l) for l in day_file.read_text().splitlines()]
     assert len(kept) == 1 and kept[0]["run"] == post["run"] and kept[0]["net"] == "ok"
-    assert not (tmp_path / "state" / "call-log" / "outbox.json").exists()
+    assert not (tmp_path / "state" / "call_log" / "outbox.json").exists()
     assert call_log.finish(now=NOW) is None  # finished: nothing more to send
 
 
@@ -157,14 +159,14 @@ def test_unsent_lines_wait_in_the_outbox_and_go_with_the_next_run(net, tmp_path)
     answers, posts = net
     answers["calls"] = 503
     answers["www.gkd.bayern.de"] = httpx.ConnectError("no network")
-    (tmp_path / "services-state.json").write_text(json.dumps({"state": "down", "time": "2026-11-28T11:58:00Z"}))
+    (tmp_path / "services_state.json").write_text(json.dumps({"state": "down", "time": "2026-11-28T11:58:00Z"}))
     call_log.start("publish")
     with httpx.Client() as client, pytest.raises(httpx.ConnectError):
         client.get("https://www.gkd.bayern.de/en/lakes/watertemperature/bayern/1/current-values/table")
     first = call_log.finish(now=NOW)
     gkd = by_key(first)[("gkd", "water-temperature", "all")]
     assert gkd["failed"] == 1 and gkd["offline"] == 1
-    outbox = tmp_path / "state" / "call-log" / "outbox.json"
+    outbox = tmp_path / "state" / "call_log" / "outbox.json"
     assert json.loads(outbox.read_text()) == [first] and posts == []
 
     answers["calls"] = 200
@@ -175,7 +177,7 @@ def test_unsent_lines_wait_in_the_outbox_and_go_with_the_next_run(net, tmp_path)
     assert [p["run"] for p in posts] == [first["run"], second["run"]]
     assert by_key(second)[("bafu", "water-stations", "all")]["offline"] == 0  # the connection monitor's state is too old now
     assert not outbox.exists()
-    assert len((tmp_path / "state" / "call-log" / "2026-11-28.jsonl").read_text().splitlines()) == 2
+    assert len((tmp_path / "state" / "call_log" / "2026-11-28.jsonl").read_text().splitlines()) == 2
 
 
 def test_without_a_key_the_lines_stay_on_the_pi(net, tmp_path, monkeypatch):
@@ -188,7 +190,7 @@ def test_without_a_key_the_lines_stay_on_the_pi(net, tmp_path, monkeypatch):
             "models": "icon_d2,ecmwf_ifs025", "forecast_hours": "48"})
     post = call_log.finish(now=NOW)
     assert by_key(post)[("open-meteo", "other-models", "all")]["calls"] == 2.0  # 2 models count twice
-    assert posts == [] and not (tmp_path / "state" / "call-log" / "outbox.json").exists()
+    assert posts == [] and not (tmp_path / "state" / "call_log" / "outbox.json").exists()
 
 
 def test_the_daily_limit_answer_gets_a_line(net):
@@ -199,7 +201,7 @@ def test_the_daily_limit_answer_gets_a_line(net):
     async def go():
         async with httpx.AsyncClient() as client:
             with pytest.raises(httpx.HTTPStatusError):
-                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params(47.9, 11.1, 60))
+                await open_meteo._get(client, open_meteo.BASE_URL, open_meteo.request_params((47.9, 11.1), 60))
 
     asyncio.run(go())
     lines = by_key(call_log.finish(now=NOW))
@@ -208,14 +210,14 @@ def test_the_daily_limit_answer_gets_a_line(net):
 
 
 def test_past_months_are_packed(tmp_path, monkeypatch):
-    base = tmp_path / "state" / "call-log"
+    base = tmp_path / "state" / "call_log"
     base.mkdir(parents=True)
     monkeypatch.setenv("CALL_LOG_ARCHIVE", str(tmp_path / "archive"))
     (base / "2026-10-30.jsonl").write_text('{"run":"a"}\n')
     (base / "2026-10-31.jsonl").write_text('{"run":"b"}\n')
     (base / "2026-11-01.jsonl").write_text('{"run":"c"}\n')
     packs = call_log.pack_months(base, date(2026, 11, 28))
-    assert packs == [tmp_path / "archive" / "2026" / "call-log-2026-10.jsonl.gz"]
+    assert packs == [tmp_path / "archive" / "2026" / "call_log_2026-10.jsonl.gz"]
     assert gzip.decompress(packs[0].read_bytes()).decode() == '{"run":"a"}\n{"run":"b"}\n'
     assert sorted(p.name for p in base.iterdir()) == ["2026-11-01.jsonl"]
     # A late day file of a packed month goes into the same pack.
@@ -226,7 +228,7 @@ def test_past_months_are_packed(tmp_path, monkeypatch):
 
 def test_the_archive_sits_next_to_the_state(monkeypatch):
     monkeypatch.delenv("CALL_LOG_ARCHIVE", raising=False)
-    assert call_log.archive_folder(Path("/home/rowfrog/data/rowfrog/state/call-log")) == Path("/home/rowfrog/data/rowfrog/archive")
+    assert call_log.archive_folder(Path("/home/rowfrog/data/rowfrog/state/call_log")) == Path("/home/rowfrog/data/rowfrog/archive")
 
 
 ROWS = [
@@ -321,7 +323,7 @@ def test_a_run_sends_its_info_with_failures_and_reasons(net, tmp_path):
     answers, posts = net
     answers["maps.dwd.de"] = 503
     answers["www.gkd.bayern.de"] = httpx.ReadTimeout("slow")
-    (tmp_path / "services-state.json").write_text(json.dumps({"state": "partial", "time": "2026-11-28T11:58:00Z"}))
+    (tmp_path / "services_state.json").write_text(json.dumps({"state": "partial", "time": "2026-11-28T11:58:00Z"}))
     call_log.start("publish")
     with httpx.Client() as client:
         client.get("https://maps.dwd.de/geoserver/dwd/wms")
@@ -361,7 +363,7 @@ def test_the_connection_state_for_the_info(tmp_path, monkeypatch):
 
 
 def test_each_line_carries_its_bytes_without_a_status_file(net):
-    """The DWD model files on lines of their own, with what they brought (no sources-status.json set)."""
+    """The DWD model files on lines of their own, with what they brought (no sources_status.json set)."""
     call_log.start("dwd-download")
     with httpx.Client() as client:
         client.get("https://opendata.dwd.de/weather/nwp/v1/m/icon-d2-ruc/p/VIS/r/2026-12-06T12:00/s/PT003H00M.grib2")
@@ -409,3 +411,13 @@ def test_an_upload_batch_is_a_line_per_kind(monkeypatch):
     assert lines[("r2", "club-forecast")] == {**lines[("r2", "club-forecast")], "requests": 2, "failed": 0, "bytes_out": 150}
     assert lines[("r2", "lake-view")]["bytes_out"] == 3000
     assert lines[("r2", "maps")]["failed"] == 1 and lines[("r2", "maps")]["bytes_out"] == 0
+
+
+def test_services_state_path(tmp_path, monkeypatch):
+    """SERVICES_STATE when set, else services_state.json in ~/data/connection (decision 0100)."""
+    monkeypatch.delenv("SERVICES_STATE", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert call_log.services_state_path() == tmp_path / "data" / "connection" / "services_state.json"
+    monkeypatch.setenv("SERVICES_STATE", str(tmp_path / "elsewhere.json"))
+    assert call_log.services_state_path() == tmp_path / "elsewhere.json"
+

@@ -24,3 +24,7 @@ All start-up numbers so far came from the Mac's simulator (Instruments, 4 Dec 20
 ## Open
 
 Fixes follow once the owner's log has a few days of starts and returns. The watcher and lines may be removed with the diagnosis log before an App Store release (owner decision of 12 Nov 2026 on the diagnosis log).
+
+## Changes
+
+- 9 Dec 2026 (owner's iPhone and iPad logs of 5-7 Dec): iOS also sends "will enter foreground" during a fresh start, which restarted the clock, so every fresh start was written as `back:` and timed from that moment. It now counts as part of the start. The watcher's summary is written when the app is left within the 15 s, so the app switcher's picture and the time away are not counted as blocks (`until leaving after … s`).

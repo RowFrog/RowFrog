@@ -269,8 +269,6 @@ final class AppSettings {
         static let myBoats = "RWMyBoats"
         static let boatLimits = "RWBoatLimits"
         static let clubBoats = "RWClubBoats"
-        /// No longer used: the lake maps follow the ticked boat. Kept so it is cleared.
-        static let mapBoat = "RWMapBoat"
         static let developer = "RWDeveloperOptions"
         static let pickedModels = "RWPickedModels"
         static let columnFill = "RWColumnFill"
@@ -291,7 +289,7 @@ final class AppSettings {
 
         static let all = [
             appearance, language, landscape, temperature, wind, waves, rain, distance, pressure, timeFormat, dateFormat,
-            background, pageBackgrounds, clubBackgrounds, blur, tileStyle, userPictures, boat, myBoats, boatLimits, clubBoats, mapBoat,
+            background, pageBackgrounds, clubBackgrounds, blur, tileStyle, userPictures, boat, myBoats, boatLimits, clubBoats,
             developer, pickedModels, columnFill, nightHours, pageLayout, clubPageLayouts, widgetBackground, clubWidgetBackgrounds, widgetBlur, saveMobileData,
             widgetUpdates, mapStartZoom, mapApp, launchPointInHeader, combinedTopTile,
         ]
@@ -318,12 +316,11 @@ final class AppSettings {
         mapApp = value(Keys.mapApp, .apple)
         launchPointInHeader = defaults.object(forKey: Keys.launchPointInHeader) == nil || defaults.bool(forKey: Keys.launchPointInHeader)
         combinedTopTile = defaults.object(forKey: Keys.combinedTopTile) == nil || defaults.bool(forKey: Keys.combinedTopTile)
-        // Only a launch argument opens it; the state saved by earlier versions goes.
+        // Only a launch argument opens it.
         allTopTilesOpen =
             defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Keys.topTileOpen] as? Bool
             ?? (defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Keys.topTileOpen] as? String).map { $0 == "YES" || $0 == "1" || $0 == "true" }
             ?? false
-        defaults.removeObject(forKey: Keys.topTileOpen)
         // Launch arguments give the limits' numbers as text, e.g. `-RWBoatLimits '{small = {windAmber = 7;};}'`.
         if let data = defaults.data(forKey: Keys.myBoats) ?? defaults.string(forKey: Keys.myBoats)?.data(using: .utf8) {
             myBoats = (try? JSONDecoder().decode([Boat].self, from: data)) ?? []
@@ -351,8 +348,6 @@ final class AppSettings {
                     return (limit, number)
                 })
         }
-        // The lake maps had a boat of their own until they followed the ticked one.
-        defaults.removeObject(forKey: Keys.mapBoat)
         allPagesBackground = defaults.string(forKey: Keys.background).flatMap(BackgroundChoice.init(rawValue:)) ?? .noPicture
         let pages = defaults.dictionary(forKey: Keys.pageBackgrounds) as? [String: String] ?? [:]
         pageBackgrounds = Dictionary(
@@ -925,10 +920,7 @@ struct PageLayout: Codable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // Unknown names (from a newer version) are skipped instead of failing.
         let order = try c.decode([String].self, forKey: .order).compactMap(PageCard.init(rawValue:))
-        var hidden = Set(try c.decodeIfPresent([String].self, forKey: .hidden)?.compactMap(PageCard.init(rawValue:)) ?? [])
-        // Orders saved before the rain tile took over the radar switch its card
-        // off once; switched on again later, it stays on.
-        if try c.decodeIfPresent(Bool.self, forKey: .radarInTile) != true { hidden.insert(.radar) }
+        let hidden = Set(try c.decodeIfPresent([String].self, forKey: .hidden)?.compactMap(PageCard.init(rawValue:)) ?? [])
         self.init(order: order, hidden: hidden)
     }
 
@@ -936,10 +928,9 @@ struct PageLayout: Codable, Hashable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(order.map(\.rawValue), forKey: .order)
         try c.encode(hidden.map(\.rawValue).sorted(), forKey: .hidden)
-        try c.encode(true, forKey: .radarInTile)
     }
 
-    private enum CodingKeys: String, CodingKey { case order, hidden, radarInTile }
+    private enum CodingKeys: String, CodingKey { case order, hidden }
 
     /// The same order with the current conditions just above the rain radar
     /// when the radar came first.

@@ -95,7 +95,9 @@ enum WidgetBridge {
     @MainActor
     static func preparePictures(_ locations: LocationStore) async {
         guard let folder = WidgetPictures.folder, await hasWidgets() else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        FileErrors.attempt("making the widget picture folder") {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
         let settings = AppSettings.shared
         let shared = WidgetShared.defaults
         var changed = false
@@ -130,7 +132,7 @@ enum WidgetBridge {
                 } else if choice == .noPicture, let file = WidgetPictures.file(club.id, .picture),
                     FileManager.default.fileExists(atPath: file.path)
                 {
-                    try? FileManager.default.removeItem(at: file)
+                    FileErrors.remove(file, "removing a widget picture")
                     shared.removeObject(forKey: WidgetPictures.sourceKey(club.id, .picture))
                     changed = true
                 }

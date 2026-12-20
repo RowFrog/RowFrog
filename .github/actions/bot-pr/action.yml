@@ -1,0 +1,67 @@
+name: Bot pull request
+description: >-
+  Hands a data workflow's changes in as a pull request instead of pushing them to main
+  (plan row 31, owner's pick 14 Dec 2026, decision 0118). Commits the given paths on a new
+  branch bot/<name>-<date>-<run>, opens a PR with the "bot-data" label, then starts CI and
+  the PR rules check on that branch: a PR opened with the workflow's own token starts no
+  workflow by itself, a workflow_dispatch from the same token does. Nothing is merged here;
+  the PR waits for the owner like any other. Needs contents, pull-requests, issues and
+  actions write permissions.
+inputs:
+  paths:
+    description: Files and folders to commit, separated by spaces
+    required: true
+  name:
+    description: Short name of the workflow for the branch, e.g. drv-catalog
+    required: true
+  title:
+    description: Commit message and PR title
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        PATHS: ${{ inputs.paths }}
+        NAME: ${{ inputs.name }}
+        TITLE: ${{ inputs.title }}
+        BASE_BRANCH: ${{ github.ref_name }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -euo pipefail
+        # shellcheck disable=SC2086 # the paths are a space-separated list on purpose
+        git add $PATHS
+        if git diff --cached --quiet; then
+          echo "No changes."
+          exit 0
+        fi
+        base_sha=$(git rev-parse HEAD)
+        branch="bot/$NAME-$(date -u +%Y-%m-%d)-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        git -c user.name=RowFrog -c user.email=344322998+RowFrog@users.noreply.github.com commit -q -m "$TITLE"
+        git push -q origin "HEAD:refs/heads/$branch"
+        changed=$(git diff --stat HEAD^ HEAD | tail -n 1)
+        body="## What and why
+
+        Data update by the workflow \`$NAME\` ([run]($RUN_URL)): $changed.
+
+        A bot opened this PR instead of pushing to main (decision 0118). It started CI and the PR rules check on this branch itself; merge only after a look at the diff and green checks.
+
+        ## Checks
+
+        - [ ] Follows \`docs/coding-guideline.md\` for the code it touches; clean-up of other code is in its own \`Refactor:\` PR (data only, no code)
+        - [ ] Tests added or changed for the new behaviour (or: no behaviour change, tests unchanged) (data only; CI runs the data file tests)
+        - [ ] An owner decision, if any, has its file in \`docs/decisions/\` (none)
+        - [ ] App change has its website side, or is app-only on purpose (no app change)
+        - [x] No personal data: no names, logins, e-mail addresses, hidden comments, assignee or review request"
+        if ! pr=$(gh api "repos/$REPO/pulls" -f title="$TITLE" -f head="$branch" -f base="$BASE_BRANCH" -f body="$body" --jq .number 2>pr-error.txt); then
+          cat pr-error.txt
+          # Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests" may be off.
+          echo "::error::The changes are on the branch $branch, but the PR could not be opened: https://github.com/$REPO/compare/$BASE_BRANCH...$branch?expand=1"
+          exit 1
+        fi
+        gh api "repos/$REPO/issues/$pr/labels" -f "labels[]=bot-data" > /dev/null || echo "::warning::Label bot-data not set"
+        gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref="$branch" -f "inputs[base]=$base_sha"
+        gh api -X POST "repos/$REPO/actions/workflows/pr-rules.yml/dispatches" -f ref="$branch" -f "inputs[pr]=$pr"
+        echo "Opened https://github.com/$REPO/pull/$pr and started CI and the PR rules check on $branch." | tee -a "$GITHUB_STEP_SUMMARY"

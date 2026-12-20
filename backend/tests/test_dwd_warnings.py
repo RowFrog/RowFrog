@@ -1,13 +1,13 @@
 import asyncio
 import io
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from fastapi.testclient import TestClient
 
-from rowfrog import api, locations
-from rowfrog.forecast import rowing_forecast, warning_topic
+from rowfrog import api, club_forecast, locations
+from rowfrog.forecast import Around, rowing_forecast, warning_topic
 from rowfrog.score import Light
 from rowfrog.sources import dwd_warnings, open_meteo
 
@@ -75,7 +75,7 @@ def test_parse_warnings_drops_tests_and_cancels():
     assert len(parsed) == 1
     cell, w = parsed[0]
     assert cell == 1 and w.level == 2
-    assert w.onset == datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    assert w.onset == datetime(2026, 10, 18, 6, tzinfo=UTC)
 
 
 def _club():
@@ -87,24 +87,24 @@ def _club():
 
 def test_lake_storm_warning_turns_its_hours_red():
     (_, storm), = dwd_warnings.parse_warnings({"features": [_warning(1, "STURM", "Severe")]}, "lake")
-    calm, windy = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, [storm])
+    calm, windy = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=[storm]))
     assert ("lake_warning", Light.RED) in calm.assessment.reasons
     assert all(name != "lake_warning" for name, _ in windy.assessment.reasons)  # expired by 07:00
 
 
 def test_minor_weather_warning_is_amber_and_thunderstorm_red():
     ws = [w for _, w in dwd_warnings.parse_warnings({"features": [_warning(1, "WINDBÖEN", "Minor")]}, "local")]
-    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
     assert ("weather_warning", Light.AMBER) in hour.assessment.reasons
     ws = [w for _, w in dwd_warnings.parse_warnings({"features": [_warning(1, "GEWITTER", "Minor")]}, "local")]
-    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
     assert ("weather_warning", Light.RED) in hour.assessment.reasons
 
 
 def test_frost_and_heat_warnings_leave_the_light_alone():
     for event in ("FROST", "STRENGER FROST", "GLÄTTE", "GLATTEIS", "TAUWETTER", "HITZE"):
         ws = [w for _, w in dwd_warnings.parse_warnings({"features": [_warning(1, event, "Moderate")]}, "local")]
-        (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+        (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
         assert all(name != "weather_warning" for name, _ in hour.assessment.reasons), event
         assert hour.warning_topic is None
 
@@ -127,10 +127,10 @@ def test_worst_weather_warning_names_the_topic():
             "local",
         )
     ]
-    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, None, ws)
+    (hour, _) = rowing_forecast(_club(), open_meteo.parse(PAYLOAD), None, Around(warnings=ws))
     assert ("weather_warning", Light.RED) in hour.assessment.reasons
     assert hour.warning_topic == "wind"
-    assert {"condition": "weather_warning", "light": "red", "topic": "wind"} in api._hour_json(hour)["reasons"]
+    assert {"condition": "weather_warning", "light": "red", "topic": "wind"} in club_forecast._hour_json(hour)["reasons"]
 
 
 def test_sample_frost_warning_shows_but_leaves_the_light_alone(monkeypatch):
@@ -177,12 +177,12 @@ def _serve(handler):
 
 
 def _reset():
-    api._cache.clear()
-    api._warnings_cache.clear()
-    api._lake_areas = None
-    api._swiss_alerts = None
-    api._lake_warnings = None
-    api._english = None
+    api.run.forecasts.clear()
+    api.run.warnings.clear()
+    api.run.lake_areas = None
+    api.run.swiss_alerts = None
+    api.run.lake_warnings = None
+    api.run.english = None
     api.prepared.local_warnings.clear()
 
 
@@ -249,7 +249,7 @@ def test_failed_check_shows_the_last_good_one(monkeypatch):
     (owner's screenshot, MRC 1880, 17 Nov 2026: "could not be loaded" while a gust warning was out)."""
     _fake_weather(monkeypatch)
     monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
-    checked = datetime(2026, 10, 18, 5, tzinfo=timezone.utc)
+    checked = datetime(2026, 10, 18, 5, tzinfo=UTC)
     gusts = {"event": "WINDBÖEN", "expires": "2026-10-18T09:00:00+00:00"}
     ended = {"event": "FROST", "expires": "2026-10-18T05:30:00+00:00"}
     block = {"status": "ok", "lakeArea": "Starnberger See", "items": [gusts, ended], "local": {}}
@@ -266,7 +266,7 @@ def test_failed_check_shows_the_last_good_one(monkeypatch):
 def test_last_good_check_is_not_kept_for_ever(monkeypatch):
     _fake_weather(monkeypatch)
     monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
-    old = datetime(2026, 10, 18, 2, tzinfo=timezone.utc)  # four hours before the test's "now"
+    old = datetime(2026, 10, 18, 2, tzinfo=UTC)  # four hours before the test's "now"
     api.prepared.last_warnings["mrc-1880"] = (old, {"status": "ok", "lakeArea": None, "items": [], "local": {}}, [])
     monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(503)))
     _reset()
@@ -283,7 +283,7 @@ def test_a_club_checked_every_6_h_keeps_its_last_check_until_an_hour_past_the_ne
     _fake_weather(monkeypatch)
     monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0, 0))
     monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(503)))
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)  # the test's "now"
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)  # the test's "now"
     block = {"status": "ok", "lakeArea": None, "items": [], "local": {}}
     for age, every, status in ((6, 6, "ok"), (7.5, 6, "unavailable"), (6, 0.5, "unavailable"), (9, 12, "unavailable")):
         api.prepared.last_warnings["mrc-1880"] = (now - timedelta(hours=age), block, [], timedelta(hours=every))
@@ -298,7 +298,7 @@ def test_a_new_check_keeps_the_time_since_the_one_before(monkeypatch):
 
     _fake_weather(monkeypatch)
     monkeypatch.setattr(api.httpx, "AsyncClient", _serve(lambda request: httpx.Response(200, json={"features": []})))
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     api.prepared.last_warnings["mrc-1880"] = (now - timedelta(hours=6), {"status": "ok", "items": []}, [])
     _reset()
     TestClient(api.app).get("/clubs/mrc-1880/forecast")
@@ -408,7 +408,7 @@ def test_local_warnings_for_many_cells_take_a_few_queries(monkeypatch):
 def test_warn_cell_lookup_reads_the_municipality(monkeypatch):
     def handler(request):
         assert request.url.params["typeName"] == "dwd:Warngebiete_Gemeinden"
-        assert "INTERSECTS(SHAPE,POINT(47.99 11.34))" == request.url.params["CQL_FILTER"]
+        assert request.url.params["CQL_FILTER"] == "INTERSECTS(SHAPE,POINT(47.99 11.34))"
         return httpx.Response(200, json={"features": [{"properties": {"WARNCELLID": 809188139}}]})
 
     async def run():
@@ -536,18 +536,18 @@ def test_the_lake_areas_note_says_unchanged_changed_or_failed(monkeypatch):
 
     monkeypatch.setattr(dwd_warnings, "fetch_lake_areas", fetch)
     club = _club_at(*areas[0].rings[0][0])
-    api.lake_areas_note = None
+    api.run.lake_areas_note = None
     api.kept_lake_areas(areas, 3600)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note is None  # the kept copy served, nothing was asked
+    assert api.run.lake_areas_note is None  # the kept copy served, nothing was asked
     api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 1)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note == f"re-fetched, {len(areas)} unchanged"
+    assert api.run.lake_areas_note == f"re-fetched, {len(areas)} unchanged"
     api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 1)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note == f"re-fetched, changed ({len(areas) - 1} areas, were {len(areas)})"
+    assert api.run.lake_areas_note == f"re-fetched, changed ({len(areas) - 1} areas, were {len(areas)})"
     api.kept_lake_areas(areas, api.LAKE_AREAS_CACHE_SECONDS + 7200)
     asyncio.run(api._lake_area(None, club))
-    assert api.lake_areas_note.startswith("DWD failed, kept copy 26 h old used (ConnectError(")
-    api.lake_areas_note = None
+    assert api.run.lake_areas_note.startswith("DWD failed, kept copy 26 h old used (ConnectError(")
+    api.run.lake_areas_note = None
     _reset()

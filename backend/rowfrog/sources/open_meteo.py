@@ -19,7 +19,7 @@ import os
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -30,6 +30,8 @@ BASE_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 # When Open-Meteo last took in a run of a model; free, and not counted as a call.
 META_URL = "https://api.open-meteo.com/data/{model}/static/meta.json"
+# How long one ask of meta.json waits for an answer.
+META_TIMEOUT_S = 20
 # Dew point and feels-like temperature are worked out from these (derive()),
 # and daylight comes from the sun times, which keeps a club at 14 variables.
 HOURLY = [
@@ -130,13 +132,13 @@ class ForecastHour:
 
 
 def request_params(
-    lat: float,
-    lon: float,
+    point: tuple[float, float],
     hours: int = 48,
     past_hours: int = 0,
     hourly: list[str] = HOURLY,
     models: str = "icon_seamless",
 ) -> dict[str, str]:
+    lat, lon = point
     params = {
         "latitude": f"{lat:.4f}",
         "longitude": f"{lon:.4f}",
@@ -189,7 +191,7 @@ def parse(payload: dict) -> list[ForecastHour]:
     if "rain" in h and "snowfall" in h:
         codes = [
             sleet.mixed_code(None if c is None else int(c), p, r, s)
-            for c, p, r, s in zip(codes, col("precipitation"), col("rain"), col("snowfall"))
+            for c, p, r, s in zip(codes, col("precipitation"), col("rain"), col("snowfall"), strict=False)
         ]
 
     rows = zip(
@@ -211,11 +213,11 @@ def parse(payload: dict) -> list[ForecastHour]:
         col("pressure_msl"),
         col("cloud_cover_mid"),
         col("cloud_cover_high"),
-        col("uv_index"),
+        col("uv_index"), strict=False,
     )
     hours = [
         ForecastHour(
-            time=datetime.fromisoformat(t).replace(tzinfo=timezone.utc),
+            time=datetime.fromisoformat(t).replace(tzinfo=UTC),
             temperature_c=temp,
             wind_speed_ms=ws,
             wind_gust_ms=wg,
@@ -281,6 +283,11 @@ _failed_in_row = 0
 _down_until = 0.0
 
 
+def resting() -> bool:
+    """True while Open-Meteo counts as down here (DOWN_AFTER failures in a row): calls fail at once."""
+    return time.monotonic() < _down_until
+
+
 def _tape_file(url: str, params: dict[str, str]) -> Path | None:
     """Where an answer is kept on the tape, or None without one.
 
@@ -309,7 +316,7 @@ async def _get(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> d
 
 async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str]) -> dict:
     global calls_counted, _failed_in_row, _down_until
-    if time.monotonic() < _down_until:
+    if resting():
         raise httpx.ConnectError("Open-Meteo did not answer the last calls; not asked again yet")
     weight = params_weight(params)
     # Live checks on GitHub saw about one connect timeout in six calls, so
@@ -334,7 +341,7 @@ async def _get_live(client: httpx.AsyncClient, url: str, params: dict[str, str])
 
 
 async def fetch(client: httpx.AsyncClient, lat: float, lon: float, hours: int = 48, models: str = "icon_seamless") -> list[ForecastHour]:
-    return parse(await _get(client, BASE_URL, request_params(lat, lon, hours, models=models)))
+    return parse(await _get(client, BASE_URL, request_params((lat, lon), hours, models=models)))
 
 
 OUTLOOK_PAST_HOURS = 24
@@ -347,14 +354,14 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
     ICON has no UV index, so it comes from Open-Meteo's default model mix in a
     second, small call; without it the outlook simply has no UV values.
     """
-    params = request_params(lat, lon, OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=hourly)
+    params = request_params((lat, lon), OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=hourly)
     hours = parse(await _get(client, BASE_URL, params))
     if all(h.uv_index is None for h in hours):
         uv_params = {k: v for k, v in params.items() if k != "models"}
         uv_params["hourly"] = "uv_index"
         try:
             payload = (await _get(client, BASE_URL, uv_params))["hourly"]
-            uv = {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [])}
+            uv = {datetime.fromisoformat(t).replace(tzinfo=UTC): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
             hours = [replace(h, uv_index=uv.get(h.time)) for h in hours]
         except (httpx.HTTPError, KeyError, ValueError):
             pass
@@ -363,10 +370,10 @@ async def fetch_outlook(client: httpx.AsyncClient, lat: float, lon: float, hourl
 
 async def fetch_uv(client: httpx.AsyncClient, lat: float, lon: float) -> dict[datetime, float | None]:
     """The UV index for the outlook's hours from Open-Meteo's default model mix (DWD has none)."""
-    params = request_params(lat, lon, OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=["uv_index"])
+    params = request_params((lat, lon), OUTLOOK_HOURS, OUTLOOK_PAST_HOURS, hourly=["uv_index"])
     del params["models"]
     payload = (await _get(client, BASE_URL, params))["hourly"]
-    return {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): v for t, v in zip(payload["time"], payload.get("uv_index") or [])}
+    return {datetime.fromisoformat(t).replace(tzinfo=UTC): v for t, v in zip(payload["time"], payload.get("uv_index") or [], strict=False)}
 
 
 async def fetch_many(
@@ -378,7 +385,7 @@ async def fetch_many(
 ) -> list[list[ForecastHour]]:
     """Forecasts for several points in one request (Open-Meteo takes comma-separated
     coordinates and answers with a list). Open-Meteo still counts calls per point."""
-    params = request_params(points[0][0], points[0][1], hours, hourly=hourly, models=models)
+    params = request_params(points[0], hours, hourly=hourly, models=models)
     params["latitude"] = ",".join(f"{lat:.4f}" for lat, _ in points)
     params["longitude"] = ",".join(f"{lon:.4f}" for _, lon in points)
     payload = await _get(client, BASE_URL, params)
@@ -400,7 +407,7 @@ def daily_params(lat: float, lon: float, past_days: int = 92, forecast_days: int
 def parse_daily(payload: dict) -> list[tuple[date, float]]:
     """(day, mean °C) oldest first; days without a value are left out."""
     d = payload["daily"]
-    return [(date.fromisoformat(t), v) for t, v in zip(d["time"], d["temperature_2m_mean"]) if v is not None]
+    return [(date.fromisoformat(t), v) for t, v in zip(d["time"], d["temperature_2m_mean"], strict=False) if v is not None]
 
 
 async def fetch_daily_mean(client: httpx.AsyncClient, lat: float, lon: float) -> list[tuple[date, float]]:
@@ -429,14 +436,16 @@ class ModelRun:
     available: datetime
 
 
-async def newest_run(client: httpx.AsyncClient, model: str = "dwd_icon_d2") -> ModelRun:
+async def newest_run(client: httpx.AsyncClient, model: str = "dwd_icon_d2", timeout: float = META_TIMEOUT_S,
+                     busy_is_not_down: bool = False) -> ModelRun:
     """Open-Meteo's own record of its newest run of `model` (meta.json). Redirects are followed:
     since 2 Dec 2026 dwd_icon_d2 forwards to dwd_icon_d2_native, and the old file stayed at the
     30 Nov 15 UTC run before that (publish_static.check_model_run also ignores a run that old)."""
-    resp = await client.get(META_URL.format(model=model), timeout=20, follow_redirects=True)
+    extensions = {outage.BUSY_IS_NOT_DOWN: True} if busy_is_not_down else None
+    resp = await client.get(META_URL.format(model=model), timeout=timeout, follow_redirects=True, extensions=extensions)
     resp.raise_for_status()
     meta = resp.json()
     return ModelRun(
-        started=datetime.fromtimestamp(int(meta["last_run_initialisation_time"]), timezone.utc),
-        available=datetime.fromtimestamp(int(meta["last_run_availability_time"]), timezone.utc),
+        started=datetime.fromtimestamp(int(meta["last_run_initialisation_time"]), UTC),
+        available=datetime.fromtimestamp(int(meta["last_run_availability_time"]), UTC),
     )

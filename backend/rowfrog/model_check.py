@@ -27,9 +27,10 @@ import math
 import re
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from statistics import mean
+from typing import NamedTuple
 
 import httpx
 
@@ -125,20 +126,20 @@ def rows_from_payload(payload, points: list[Point], model: str, issued: datetime
     `issued` None means archived forecasts, whose lead time is unknown."""
     answers = payload if isinstance(payload, list) else [payload]
     rows = []
-    for point, answer in zip(points, answers):
+    for point, answer in zip(points, answers, strict=False):
         h = answer.get("hourly") or {}
         times = h.get("time") or []
 
         def col(name: str) -> list:
-            return h.get(name) or [None] * len(times)
+            return h.get(name) or [None] * len(times)  # noqa: B023
 
         for t, ws, wg, wd, tt, pr in zip(
             times, col("wind_speed_10m"), col("wind_gusts_10m"), col("wind_direction_10m"),
-            col("temperature_2m"), col("precipitation"),
+            col("temperature_2m"), col("precipitation"), strict=False,
         ):
             if ws is None:
                 continue
-            valid = datetime.fromisoformat(t).replace(tzinfo=timezone.utc)
+            valid = datetime.fromisoformat(t).replace(tzinfo=UTC)
             lead = "" if issued is None else round((valid - issued).total_seconds() / 3600)
             rows.append({
                 "issued": "archive" if issued is None else issued.strftime("%Y-%m-%dT%H:%MZ"),
@@ -262,7 +263,7 @@ def parse_measurements(text: str, column: str) -> dict[datetime, float]:
         parts = [p.strip() for p in line.split(";")]
         try:
             v = float(parts[i_value])
-            t = datetime.strptime(parts[i_time], "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+            t = datetime.strptime(parts[i_time], "%Y%m%d%H%M").replace(tzinfo=UTC)
         except (ValueError, IndexError):
             continue
         if v > -998:
@@ -378,6 +379,9 @@ class Score:
         self.wind_err, self.gust_err, self.temp_err, self.water_err = [], [], [], []
 
 
+NOTHING = (None, None, None, None)  # no wind, gust, temp or water measured
+
+
 def score(rows: list[dict], obs: dict, apart: set[str] = frozenset()) -> dict[tuple[str, str, str], Score]:
     """Scores keyed by (point, model, bucket); 'all' as point is every point together,
     without the points in `apart` (on a lake) and without the app's rows (only some points have them)."""
@@ -386,30 +390,38 @@ def score(rows: list[dict], obs: dict, apart: set[str] = frozenset()) -> dict[tu
         point_obs = obs.get(r["point"])
         if not point_obs:
             continue
-        valid = datetime.strptime(r["valid"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
-        ow, og, ot, oa = (point_obs.get(k, {}).get(valid) for k in ("wind", "gust", "temp", "water"))
-        if ow is None and og is None and ot is None and oa is None:
+        valid = datetime.strptime(r["valid"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=UTC)
+        get = point_obs.get
+        observed = (get("wind", {}).get(valid), get("gust", {}).get(valid), get("temp", {}).get(valid), get("water", {}).get(valid))
+        if observed == NOTHING:
             continue
-        fw, fg, ft, fa = _f(r.get("wind")), _f(r.get("gust")), _f(r.get("temp")), _f(r.get("water"))
+        forecast = (_f(r.get("wind")), _f(r.get("gust")), _f(r.get("temp")), _f(r.get("water")))
         keys = [(r["point"], r["model"], bucket(r))]
         if r["model"] != APP and r["point"] not in apart:
             keys.append(("all", r["model"], bucket(r)))
         for key in keys:
-            s = scores.setdefault(key, Score())
-            s.n += 1
-            if ow is not None and fw is not None:
-                s.wind_err.append(fw - ow)
-            if og is not None and fg is not None:
-                s.gust_err.append(fg - og)
-            if ot is not None and ft is not None:
-                s.temp_err.append(ft - ot)
-            if oa is not None and fa is not None:
-                s.water_err.append(fa - oa)
-            lo, lf = light(ow, og), light(fw, fg)
-            if lo is not None and lf is not None:
-                s.light_n += 1
-                s.light_wrong += lo != lf
+            _add_hour(scores.setdefault(key, Score()), forecast, observed)
     return scores
+
+
+def _add_hour(s: Score, forecast: tuple, observed: tuple) -> None:
+    """One forecast hour against what was measured (wind, gust, temp, water): the error of each
+    value both have, and whether the light agrees."""
+    fw, fg, ft, fa = forecast
+    ow, og, ot, oa = observed
+    s.n += 1
+    if ow is not None and fw is not None:
+        s.wind_err.append(fw - ow)
+    if og is not None and fg is not None:
+        s.gust_err.append(fg - og)
+    if ot is not None and ft is not None:
+        s.temp_err.append(ft - ot)
+    if oa is not None and fa is not None:
+        s.water_err.append(fa - oa)
+    lo, lf = light(ow, og), light(fw, fg)
+    if lo is not None and lf is not None:
+        s.light_n += 1
+        s.light_wrong += lo != lf
 
 
 def disagreements(rows: list[dict], model: str = CURRENT, reference: str = REFERENCE) -> list[dict]:
@@ -576,13 +588,24 @@ def _lake_land_lines(points: list[Point], obs: dict, land: dict) -> list[str]:
     ]
 
 
-def summary(points: list[Point], rows: list[dict], obs: dict, used: dict, now: datetime, gkd: dict | None = None) -> dict:
+class CheckData(NamedTuple):
+    """What a check scores: the points, the stored forecast rows, the measurements per point
+    and the stations used per point."""
+
+    points: list[Point]
+    rows: list[dict]
+    obs: dict
+    used: dict
+
+
+def summary(data: CheckData, now: datetime, gkd: dict | None = None) -> dict:
     """The headline numbers as data (summary.json; the Pi's RowFrog tile): the errors of what
     the app showed, day 1, over all its points together. Without app rows (GitHub) the
     model the app uses today (CURRENT) over "All points" stands in."""
+    points, rows, obs, used = data
     scores = score(rows, obs, {p.id for p in points if p.on_lake})
     pooled = Score()
-    for (pid, model, buck), s in scores.items():
+    for (_pid, model, buck), s in scores.items():
         if model == APP and buck == "day 1":
             pooled.n += s.n
             pooled.wind_err += s.wind_err
@@ -613,7 +636,7 @@ def summary(points: list[Point], rows: list[dict], obs: dict, used: dict, now: d
     stations = {v["station"] for st in used.values() for k, v in st.items() if not str(v.get("name", "")).startswith("GKD")}
     return {
         "version": 1,
-        "time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "time": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model": model,
         "lead": "day 1",
         "points": len(points),
@@ -625,8 +648,9 @@ def summary(points: list[Point], rows: list[dict], obs: dict, used: dict, now: d
     }
 
 
-def report(points: list[Point], rows: list[dict], obs: dict, used: dict, now: datetime, land: dict | None = None) -> str:
+def report(data: CheckData, now: datetime, land: dict | None = None) -> str:
     """`land`: the DWD measurements for the points whose own ones come from GKD (for the lake vs land section)."""
+    points, rows, obs, used = data
     apart = {p.id for p in points if p.on_lake}
     scores = score(rows, obs, apart)
     runs = sorted({r["issued"] for r in rows if r["issued"] != "archive"})

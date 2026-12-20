@@ -1,5 +1,5 @@
 {
- "about": "River gauge per river club, written by scripts/river_gauge_survey.py --write: the nearest PEGELONLINE gauge with a water level on the club's river within 15 km. values: the gauge's characteristic values per series (W in cm, Q in m³/s). Data: WSV PEGELONLINE, DL-DE Zero 2.0.",
+ "about": "River gauge per river club, written by scripts/river_gauge_survey.py --write: the nearest PEGELONLINE gauge with a water level on the club's river within 15 km. values: the gauge's characteristic values per series (W in cm, Q in m³/s); qMinCm: the level below which the gauge gives no discharge (station remark). Data: WSV PEGELONLINE, DL-DE Zero 2.0.",
  "clubs": {
   "akademische-rudergesellschaft-zu-berlin": {
    "network": "pegelonline",
@@ -128,7 +128,8 @@
      "HSW": 260.0,
      "HW": 531.0
     }
-   }
+   },
+   "qMinCm": 221.0
   },
   "anklamer-ruderklub": {
    "network": "pegelonline",
@@ -627,7 +628,8 @@
      "MHW": 835.0,
      "HSW": 1130.0
     }
-   }
+   },
+   "qMinCm": 120.0
   },
   "donau-ruder-club-ingolstadt": {
    "network": "pegelonline",
@@ -1330,7 +1332,8 @@
      "HSW": 260.0,
      "HW": 531.0
     }
-   }
+   },
+   "qMinCm": 221.0
   },
   "heilbronner-rudergesellschaft-schwaben-von-1879": {
    "network": "pegelonline",
@@ -1398,7 +1401,8 @@
      "MHW": 835.0,
      "HSW": 1130.0
     }
-   }
+   },
+   "qMinCm": 120.0
   },
   "karlsruher-rheinklub-alemannia": {
    "network": "pegelonline",
@@ -2970,7 +2974,8 @@
      "HSW": 1060.0,
      "MHW": 804.0
     }
-   }
+   },
+   "qMinCm": 70.0
   },
   "ruder-verein-nienburg": {
    "network": "pegelonline",
@@ -3428,7 +3433,8 @@
      "HSW": 260.0,
      "HW": 531.0
     }
-   }
+   },
+   "qMinCm": 221.0
   },
   "rudergesellschaft-kassel-1927": {
    "network": "pegelonline",

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 # Free limits: Open-Meteo's non-commercial API (open-meteo.com/en/pricing),
 # the free Copernicus Data Space account (about 10,000 Sentinel Hub requests and
@@ -44,7 +44,7 @@ ALERT = 0.85
 LEVELS = ("ok", "warn", "alert")
 
 
-# Names for people (budget-latest.json, the Pi's RowFrog tile).
+# Names for people (budget_latest.json, the Pi's RowFrog tile).
 NAMES = {
     "open-meteo": "Weather API (Open-Meteo)",
     "copernicus": "Satellite pictures (Copernicus)",
@@ -151,7 +151,7 @@ def storage_finding(storage: dict | None) -> Finding | None:
 
 
 def run_calls(entries: list[dict], service: str) -> list[tuple[datetime, datetime, float]]:
-    """(start, end, calls) of each run in the Pi's call-log entries (call_log day files) with calls to `service`.
+    """(start, end, calls) of each run in the Pi's call log entries (call_log day files) with calls to `service`.
     A run without its start (before decision 0074) counts as starting when it ended."""
     out = []
     for e in entries:
@@ -192,7 +192,7 @@ def window_check(entries: list[dict], now: datetime, days: int = 7) -> list[Find
         for period, (seconds, limit) in windows.items():
             used, at = busiest_window(runs, seconds)
             share = used / limit
-            when = at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if at else ""
+            when = at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") if at else ""
             findings.append(Finding(
                 service, _level(share),
                 f"{service}: {WINDOW_TEXT[period]} of the last {days} days {used:,.0f} calls (window from {when}) = {share:.0%} of {limit:,}.",
@@ -229,7 +229,7 @@ def report(findings: list[Finding], today: date) -> str:
 
 
 def summary(findings: list[Finding] | None, now: datetime) -> dict:
-    """The check's numbers as data (budget-latest.json on the Pi, read by its RowFrog tile).
+    """The check's numbers as data (budget_latest.json on the Pi, read by its RowFrog tile).
     `findings` None: the usage counter did not answer."""
     services = [
         {"key": f.service, "name": NAMES.get(f.service, f.service), "period": f.period,
@@ -242,7 +242,7 @@ def summary(findings: list[Finding] | None, now: datetime) -> dict:
     level = worst(findings or []) if findings is not None else "warn"
     return {
         "version": 1,
-        "time": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "time": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "level": level,
         "warn_from": WARN,
         "alert_from": ALERT,

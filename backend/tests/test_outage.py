@@ -1,7 +1,7 @@
 """The outage rule (outage.py): sources and the network that are down are not waited for."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -86,7 +86,7 @@ def test_a_success_resets_the_count(clock):
 
 
 def test_a_source_that_failed_last_run_goes_down_at_its_first_failure(clock, tmp_path):
-    status = tmp_path / "sources-status.json"
+    status = tmp_path / "sources_status.json"
     status.write_text(json.dumps({"version": 1, "sources": {
         "dwd": {"last_ok": "2026-11-24T06:40:00Z", "last_fail": "2026-11-24T07:55:00Z"},
         "gkd": {"last_ok": "2026-11-24T08:00:00Z", "last_fail": "2026-11-24T07:00:00Z"},
@@ -137,8 +137,8 @@ def test_only_a_dropped_get_is_retried():
 
 
 def test_monitor_hint_counts_only_down_or_lan_under_6_minutes(tmp_path):
-    path = tmp_path / "services-state.json"
-    now = datetime(2026, 11, 24, 7, 50, tzinfo=timezone.utc)
+    path = tmp_path / "services_state.json"
+    now = datetime(2026, 11, 24, 7, 50, tzinfo=UTC)
 
     def put(state, age_min):
         t = (now - timedelta(minutes=age_min)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -180,7 +180,7 @@ def test_the_request_hook_skips_a_down_source_without_sending(monkeypatch):
     monkeypatch.setattr(source_status, "GUARD", g)
     monkeypatch.setattr(source_status, "source_for", lambda host: "dwd" if host == "127.0.0.1" else None)
     seen = []
-    monkeypatch.setattr(source_status, "TIMERS", [lambda *a: seen.append(a[3])])
+    monkeypatch.setattr(source_status, "TIMERS", [lambda exchange: seen.append(exchange.error)])
     with httpx.Client() as client:
         for _ in range(3):
             with pytest.raises(httpx.ConnectError) as e:
@@ -190,3 +190,28 @@ def test_the_request_hook_skips_a_down_source_without_sending(monkeypatch):
             client.get(f"http://127.0.0.1:{port}/x")
     assert len(seen) == 3  # the fourth was never sent
     assert isinstance(outage.SourceDown("x"), httpx.ConnectError)  # callers handle it as a failed connect
+
+
+def test_dropped_and_other_errors_are_not_counted_outside_a_test_call(clock):
+    g = guard()
+    for _ in range(5):
+        g.after("gkd", req(), None, httpx.ReadError("dropped"))
+        g.after("gkd", req(), None, ValueError("bad body"))
+    g.before("gkd", req())  # still sent
+    assert g.line() == "  outage: none"
+
+
+def test_a_busy_answer_while_down_only_moves_the_next_test_call(clock):
+    g = guard()
+    for _ in range(3):
+        g.after("dwd", req(), None, httpx.ConnectError("no"))
+    clock[0] += 30
+    busy = httpx.Request("GET", "https://maps.dwd.de/x", extensions={outage.BUSY_IS_NOT_DOWN: True})
+    g.before("dwd", busy)  # the test call goes out
+    g.after("dwd", busy, httpx.Response(503), None)
+    assert g.sources["dwd"].timeouts == 0
+    clock[0] += 59
+    with pytest.raises(outage.SourceDown):
+        g.before("dwd", req())  # the next test waits 60 s from the busy answer
+    clock[0] += 1
+    g.before("dwd", req())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the backend's answers as static files, for hosting on GitHub Pages.
+"""Write the backend's answers as static files, which api.rowfrog.com serves.
 
 Usage (from the repository root, after `pip install -e backend`):
     python3 scripts/publish_static.py OUT_DIR [--clubs confirmed|all] [--state FILE]
@@ -25,18 +25,18 @@ After each new ICON-D2 run (every 3 hours) it also writes the weather maps
 from DWD's open model data (rowfrog.sources.icon_d2_maps), no Open-Meteo calls:
     OUT_DIR/maps/index, OUT_DIR/maps/<tile>/<value>
 
-"confirmed" rebuilds the clubs people use (until the usage counter is set up,
-the clubs in data/locations.json), "all" every club in the catalogs too.
+"confirmed" rebuilds the clubs people use (when the usage counter is missing or does not
+answer, the clubs in data/locations.json), "all" every club in the catalogs too.
 Warnings, water temperatures and, for the clubs people use, DWD's rain
 radar (the widget's radar line) are fresh in every file, but weather is
 loaded only when the weather model
 has a new run for it (WEATHER_HOURS), to stay within Open-Meteo's free
-10,000 calls a day; between loads the --state file (kept by the workflow's
-cache) holds the last forecast. A club whose forecast fails keeps its
+10,000 calls a day; between loads the --state file (kept between runs)
+holds the last forecast. A club whose forecast fails keeps its
 previous file, which still shows when it was made.
 
 Which clubs and lakes are "used" comes from the usage counter in front of
-api.rowfrog.com (rowfrog.usage, when it is set up); without it the
+api.rowfrog.com (rowfrog.usage); when it is missing or silent, the
 confirmed clubs count as used and the rest follow the fixed schedule.
 """
 
@@ -64,17 +64,46 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import httpx
-# Starlette's: the one rowfrog.api raises, and the base of FastAPI's.
-from starlette.exceptions import HTTPException
-from fastapi.encoders import jsonable_encoder
 
-from rowfrog import api, call_log, file_schema, helper_plan, ice, lake_view, locations, outage, outlines, place_log, sleet, source_status, timing, water_estimate, water_log, water_stations, weather_models
+from rowfrog import (
+    api,
+    call_log,
+    club_forecast,
+    file_schema,
+    helper_plan,
+    ice,
+    lake_view,
+    locations,
+    outage,
+    outlines,
+    place_log,
+    run_state,
+    sleet,
+    source_status,
+    timing,
+    water_estimate,
+    water_log,
+    water_stations,
+    weather_models,
+)
 from rowfrog.api import LOCAL
-from rowfrog.sources import dwd_radar, dwd_warnings, gkd, lake_ice_satellite, lake_temperature_satellite, open_meteo, sentinel2
+from rowfrog.errors import Unavailable
+from rowfrog.plain_json import plain
+from rowfrog.sources import (
+    dwd_radar,
+    dwd_warnings,
+    fog_blend,
+    gkd,
+    lake_ice_satellite,
+    lake_temperature_satellite,
+    open_meteo,
+    sentinel2,
+)
 
 try:  # the usage counter (PR #15) may not be part of this checkout yet
     from rowfrog import usage
@@ -84,6 +113,8 @@ except ImportError:
 # Offline runs only (Pi simulator, tests): RW_TRANSPORT answers every request with sample data,
 # RW_FROZEN_NOW fixes the clock (rowfrog/offline.py, decision 0086). Unset, this does nothing.
 # Here at import, so the "spawn" worker processes install them too.
+import contextlib
+
 from rowfrog import offline  # noqa: E402
 
 offline.install()
@@ -92,8 +123,11 @@ offline.install()
 # requests instead of one per point; single requests from GitHub's shared
 # runners often timed out or were refused.
 BATCH = 50
-# Waits before retrying a failed batch, in seconds; Open-Meteo's limit is per minute.
+# Waits before retrying a failed batch, in seconds. After "429 too many requests" past Open-Meteo's
+# per-minute limit; after a 503 or a timeout only briefly: from 23 Nov to 13 Dec 2026 (985 runs) a
+# batch failed once in 3 runs, always a 503 or timeout, and the next attempt always worked.
 RETRY_WAITS = (65, 120)
+BUSY_RETRY_WAITS = (10, 30)
 # Hours loaded per forecast: two days from now, the longest wait for the next load and the
 # night after the two days (api.FETCH_HOURS).
 FETCH_HOURS = api.FETCH_HOURS
@@ -107,6 +141,15 @@ MODEL_RUNS_KEPT = 112
 # about 1.5 hours after it starts): the runs fall back to the clock, as when Open-Meteo can't be asked.
 # Open-Meteo's meta.json for dwd_icon_d2 stayed at the 30 Nov 15 UTC run, and no weather loaded until 2 Dec.
 MODEL_RUN_MAX_AGE = timedelta(hours=6)
+# Open-Meteo answers meta.json with 503 now and then at the full hour (14 of 704 runs, 29 Nov to
+# 13 Dec 2026, all at :00, the :30 run always got through). After a 503 or a timeout the check asks
+# again, at these seconds from its start; an ask that ran past its time is followed at once, and
+# no ask waits beyond MODEL_RUN_CHECK_S, so the check never holds a run longer than that.
+# A 503 to these asks does not count toward the outage rule's "down" for Open-Meteo (outage.py,
+# point 8); a timeout does, so the check stops one short of DOWN_AFTER_TIMEOUT counted failures:
+# the check alone never takes Open-Meteo down for the run's weather calls.
+MODEL_RUN_ASKS_AT_S = (0, 10, 30)
+MODEL_RUN_CHECK_S = 40
 WEATHER_HOURS = {"used": 3, "other": 6, "other with usage": 12}
 # Finding 10 of the code review (2026-11-04): anyone can request forecasts,
 # so someone could mark hundreds of different clubs as used, which moves them
@@ -119,6 +162,8 @@ NEW_USED_PER_DAY = 0
 # (14 variables plus a UV call), so it is loaded for used clubs only, after
 # every model run (3 hours): about 19 calls a day per used club.
 OUTLOOK_HOURS = 3
+# With the DWD ladder, an outlook may end this many hours short of 168 (decision 0096).
+OUTLOOK_SHORT_OK = 3
 # Lakes nobody uses are loaded twice a day, at a different hour from the clubs
 # (04:00 and 16:00 UTC), so no single run takes too many calls.
 LAKE_OTHER_HOURS = 12
@@ -146,16 +191,16 @@ SHARP_RETRY = timedelta(hours=3)
 
 # Each club's DWD warn cell (its municipality) is looked up once and again
 # after this many days; then a few queries read the local warnings of every
-# club, instead of one query per club and run.
+# club, instead of one query per club and run. The cell is kept with the launch
+# point it was looked up for: a club whose launch point moves is looked up again
+# in the next run, so it never gets another town's warnings (stale copies audit #9).
 WARN_CELL_DAYS = 90
+# Cells kept before the launch point was stored (Dec 2026) are looked up again a
+# few per run, so the first run after the change isn't slowed by every club at once.
+WARN_CELL_RENEW_OLD = 64
 # Cell lookups at the same time (only the first run looks up every club).
 WARN_CELL_LOOKUPS = 8
 
-
-# Open-Meteo's newest ICON-D2 run, asked at the start of each run (meta.json).
-# With it a run loads weather only once the new model run is really there,
-# however late it comes; without it (the question failed) READY_AFTER is assumed.
-MODEL_RUN: open_meteo.ModelRun | None = None
 
 # A lake view whose weather was loaded longer ago than this counts as old in
 # the run's log line: the 12-hour schedule for lakes nobody uses plus an hour.
@@ -178,27 +223,66 @@ class RunCounts:
         self.old_water = 0  # club forecasts with a water reading older than gkd.MAX_AGE
         self.sleet_clubs: set[str] = set()  # clubs asked for rain and snowfall (sleet.py)
         self.sleet_calls = 0.0  # what that cost in Open-Meteo calls, also inside open_meteo.calls_counted
-        # Club forecast reuse, measured only (Nov 2026): clubs whose inputs were all the same as in the
-        # last run, how many were compared, and which inputs changed how often (see input_prints).
-        self.same_inputs = 0
-        self.compared_inputs = 0
-        self.changed_inputs: dict[str, int] = {}
         # The ICON-D2 run Open-Meteo named (its start, ISO), "unknown" when it could not be asked,
         # "too-old" when the run it named was older than MODEL_RUN_MAX_AGE; None when not asked.
         self.model_run: str | None = None
 
 
-RUN = RunCounts()
+class PublishRun:
+    """What one publish run knows while it runs, in one place instead of module globals.
+    main() fills it in; the steps read it and add to it (finding 2 of the code review).
+    A plain class: the tests load this script without a module entry, which dataclasses need."""
+
+    def __init__(self) -> None:
+        # Open-Meteo's newest ICON-D2 run, asked at the start of each run (meta.json).
+        # With it a run loads weather only once the new model run is really there,
+        # however late it comes; without it (the question failed) READY_AFTER is assumed.
+        self.model_run: open_meteo.ModelRun | None = None
+        self.counts = RunCounts()
+        # The ladder of this run (RW_DWD_LADDER=on: loaded before the club weather; shadow: at the end).
+        self.ladder: LadderWeather | None = None
+        # Sentinel-2 tiles the run may still load for sharp lake pictures.
+        self.sharp_tiles_left = SHARP_TILES_PER_RUN
+        # The run's State.file_prints; None writes as before, comparing with each published file in full.
+        self.file_prints: dict[str, tuple[str, int, int]] | None = None
+        # The output folder; the prints are kept by path inside it, so they stay short in the state file.
+        self.file_prints_root: Path | None = None
+        # Each changed /v1 file is checked against its schema before it is written (decision 0094).
+        self.schema_check: file_schema.Checker | None = None
+        self.schema_seconds = 0.0
+        self.schema_skipped = 0
+        # Sends each written file to R2 while the run goes on (PUBLISH_UPLOAD); None when not set.
+        self.uploader: Uploader | None = None
+        # Lakes whose pictures Copernicus refused twice (429) in a run: first in the next run.
+        self.deferred_pictures: Path | None = None
+        # Folder of the long-running water temperature log (water_log.py); set next to --state, else no log.
+        self.water_log: Path | None = None
+        # Folder of the weather maps' kept tile cells (decision 0124); set next to --state, else none kept.
+        self.map_cells: Path | None = None
+        # What this run's saves wrote: (file, bytes), and the seconds spent reading and saving the state.
+        self.state_writes: list[tuple[str, int]] = []
+        self.state_seconds = {"load": 0.0, "save": 0.0}
+
+this_run = PublishRun()
 
 
 def _utc(t: datetime) -> str:
-    return t.astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
+    return t.astimezone(UTC).strftime("%d %b %H:%M UTC")
 
 
-def weather_line(what: str, due_ids: list[str], fresh: set[str], points: int, saved: dict, ids: list[str]) -> str:
+class Load(NamedTuple):
+    """One weather load: the ids that were due, those that came fresh and the forecast points asked."""
+
+    due_ids: list[str]
+    fresh: set[str]
+    points: int
+
+
+def weather_line(what: str, load: Load, saved: dict, ids: list[str]) -> str:
     """One line on a weather load: how many were due, came fresh, failed, kept
     their earlier forecast (and how old the oldest is) or have none at all.
     `saved` is the state's id -> (loaded, ...) after the load."""
+    due_ids, fresh, points = load
     kept = [i for i in ids if i not in fresh and i in saved]
     oldest = min((saved[i][0] for i in kept), default=None)
     none = [i for i in ids if i not in saved]
@@ -213,27 +297,27 @@ def view_is_empty(body: dict) -> bool:
     """A lake view with no wind speed or no wave height in any hour: the map would show nothing."""
     hours = body.get("hours") or []
     wind = any(w.get("speedMs") is not None for h in hours for w in h.get("wind") or [])
-    waves = any(h.get("wavesMm") or h.get("wavesCm") for h in hours)
+    waves = any(h.get("wavesMm") for h in hours)
     return not (wind and waves)
 
 
 def count_club_water(club: locations.Club, body: dict, now: datetime, lakes: dict[str, locations.Lake] | None = None) -> None:
     """Counts the club forecasts without a measured water temperature (with or
     without a station) and those whose reading is older than gkd.MAX_AGE."""
-    RUN.forecasts += 1
+    this_run.counts.forecasts += 1
     water = body.get("waterTemperature")
     if water is None:
         # Reading the catalog again for every club cost about 0.3 s of Pi CPU per club.
         lake = (lakes if lakes is not None else locations.load().lakes).get(club.lake_id)
         station = water_stations.for_club(club, lake) if lake else None
-        RUN.no_water["station without reading" if station else "no station"] += 1
+        this_run.counts.no_water["station without reading" if station else "no station"] += 1
     elif now - datetime.fromisoformat(water["measuredAt"]) > gkd.MAX_AGE:
-        RUN.old_water += 1
+        this_run.counts.old_water += 1
 
 
 def water_lines() -> list[str]:
     """One line per water network (GKD, PEGELONLINE, BAFU): what its stations did this run."""
-    return [api.water_counts[n].line(n) for n in api.WATER_NETWORK_NAMES]
+    return [api.run.water_counts[n].line(n) for n in run_state.WATER_NETWORK_NAMES]
 
 
 def run_summary(started: datetime, finished: datetime) -> str:
@@ -244,15 +328,15 @@ def run_summary(started: datetime, finished: datetime) -> str:
         return f"{values.count('fresh')} fresh/{values.count('kept')} kept/{values.count('none')} none"
 
     water = ", ".join(
-        f"{name} {len(api.water_counts[n].readings)}/{len(api.water_counts[n].asked)}"
-        for n, name in api.WATER_NETWORK_NAMES.items()
+        f"{name} {len(api.run.water_counts[n].readings)}/{len(api.run.water_counts[n].asked)}"
+        for n, name in run_state.WATER_NETWORK_NAMES.items()
     )
     minutes = (finished - started).total_seconds() / 60
     return (
-        f"run summary ({_utc(started)}, {minutes:.1f} min): clubs {states(RUN.clubs)} · lakes {states(RUN.lakes)}"
+        f"run summary ({_utc(started)}, {minutes:.1f} min): clubs {states(this_run.counts.clubs)} · lakes {states(this_run.counts.lakes)}"
         f" · water with a value/asked {water}"
-        f" · forecasts {RUN.forecasts}, {sum(RUN.no_water.values())} without water"
-        f" · lake views {len(RUN.views)}, {len(RUN.empty_views)} empty, {len(RUN.old_views)} older than"
+        f" · forecasts {this_run.counts.forecasts}, {sum(this_run.counts.no_water.values())} without water"
+        f" · lake views {len(this_run.counts.views)}, {len(this_run.counts.empty_views)} empty, {len(this_run.counts.old_views)} older than"
         f" {VIEW_WEATHER_OLD.total_seconds() / 3600:.0f} h"
     )
 
@@ -265,56 +349,105 @@ def run_counts() -> dict:
         return {k: values.count(k) for k in ("fresh", "kept", "none")}
 
     return {
-        "clubs": states(RUN.clubs),
-        "lakes": states(RUN.lakes),
-        "forecasts": RUN.forecasts,
-        "without_water": sum(RUN.no_water.values()),
-        "views": len(RUN.views),
-        "empty_views": len(RUN.empty_views),
-        "old_views": len(RUN.old_views),
-        "model_run": RUN.model_run,
-        "water": {name: [len(api.water_counts[n].readings), len(api.water_counts[n].asked)]
-                  for n, name in api.WATER_NETWORK_NAMES.items()},
+        "clubs": states(this_run.counts.clubs),
+        "lakes": states(this_run.counts.lakes),
+        "forecasts": this_run.counts.forecasts,
+        "without_water": sum(this_run.counts.no_water.values()),
+        "views": len(this_run.counts.views),
+        "empty_views": len(this_run.counts.empty_views),
+        "old_views": len(this_run.counts.old_views),
+        "model_run": this_run.counts.model_run,
+        "water": {name: [len(api.run.water_counts[n].readings), len(api.run.water_counts[n].asked)]
+                  for n, name in run_state.WATER_NETWORK_NAMES.items()},
     }
 
 
 def last_ready(now: datetime, every_hours: int, offset: timedelta = timedelta()) -> datetime:
     """When the newest forecast run (every `every_hours` from 00 UTC) became ready."""
     delay, latest = READY_AFTER, now
-    if MODEL_RUN and MODEL_RUN.available <= now:
+    if this_run.model_run and this_run.model_run.available <= now:
         # Nothing newer than Open-Meteo's newest run counts, and its delay stands for the older runs too.
-        delay, latest = max(MODEL_RUN.available - MODEL_RUN.started, timedelta()), MODEL_RUN.available
+        delay, latest = max(this_run.model_run.available - this_run.model_run.started, timedelta()), this_run.model_run.available
     base = latest - delay - offset
     run = base.replace(hour=base.hour - base.hour % every_hours, minute=0, second=0, microsecond=0)
     return run + delay + offset
 
 
-def check_model_run(state: "State", now: datetime) -> None:
+def seconds_now() -> float:
+    """The clock the model run check keeps its times by (a function so the tests can step it)."""
+    return time.monotonic()
+
+
+def busy(error: httpx.HTTPError) -> bool:
+    """A failure worth asking again: a server error (5xx) or no answer in time. Not a failed
+    connect (the outage rule checks the network then) and not a request the rule held back."""
+    if outage.is_down(error):
+        return False
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TimeoutException) and not isinstance(error, httpx.ConnectTimeout)
+
+
+def counts_for_outage(error: httpx.HTTPError) -> bool:
+    """Whether the outage rule counts this failed ask toward "down" (a 5xx of the check does not, outage.py point 8)."""
+    return not isinstance(error, httpx.HTTPStatusError)
+
+
+def last_seen_run(state: State, now: datetime) -> open_meteo.ModelRun | None:
+    """The newest run noted in an earlier publish, while not older than MODEL_RUN_MAX_AGE.
+    One failed ask of Open-Meteo's meta.json then keeps the club page's "Model run" line
+    and the loads by run; on 13 Dec 2026 12 UTC a failed ask loaded the used clubs again
+    by the clock and wrote their files without the run (decision 0039)."""
+    if not state.model_runs:
+        return None
+    last = state.model_runs[-1]
+    run = open_meteo.ModelRun(datetime.fromisoformat(last["started"]), datetime.fromisoformat(last["available"]))
+    return run if now - run.started <= MODEL_RUN_MAX_AGE else None
+
+
+def check_model_run(state: State, now: datetime) -> None:
     """Asks Open-Meteo for its newest ICON-D2 run and notes when each run came,
     so the timer can later be set to when the runs really arrive."""
-    global MODEL_RUN
 
     async def ask() -> open_meteo.ModelRun:
+        start, counted = seconds_now(), 0
         async with httpx.AsyncClient() as client:
-            return await open_meteo.newest_run(client)
+            for n, at in enumerate(MODEL_RUN_ASKS_AT_S):
+                await asyncio.sleep(max(at - (seconds_now() - start), 0))
+                left = MODEL_RUN_CHECK_S - (seconds_now() - start)
+                try:
+                    return await open_meteo.newest_run(client, timeout=min(open_meteo.META_TIMEOUT_S, left),
+                                                       busy_is_not_down=True)
+                except httpx.HTTPError as e:
+                    asks_left = MODEL_RUN_ASKS_AT_S[n + 1:]
+                    counted += counts_for_outage(e)
+                    # Never the failure that would take Open-Meteo down for the run's weather calls.
+                    if (not asks_left or not busy(e) or seconds_now() - start >= MODEL_RUN_CHECK_S
+                            or counted >= outage.DOWN_AFTER_TIMEOUT - 1):
+                        raise
+                    what = f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else e.__class__.__name__
+                    print(f"  newest model run: {what} after {seconds_now() - start:.0f} s, asking again at {asks_left[0]} s")
 
     try:
-        MODEL_RUN = asyncio.run(ask())
+        this_run.model_run = asyncio.run(ask())
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
-        MODEL_RUN = None
-        RUN.model_run = "unknown"
-        print(f"  newest model run unknown ({e!r}); assuming each is ready {READY_AFTER} after it starts")
+        this_run.counts.model_run = "unknown"
+        this_run.model_run = last_seen_run(state, now)
+        if this_run.model_run:
+            print(f"  newest model run unknown ({e!r}); keeping the run seen last, {this_run.model_run.started:%d %b %H:%M}Z")
+        else:
+            print(f"  newest model run unknown ({e!r}); assuming each is ready {READY_AFTER} after it starts")
         return
-    run = MODEL_RUN
+    run = this_run.model_run
     print(f"  ICON-D2 run {run.started:%d %b %H:%M}Z on Open-Meteo since {run.available:%H:%M}Z "
           f"({(run.available - run.started).total_seconds() / 3600:.2f} h after it started), asked {now:%H:%M}Z")
     if now - run.started > MODEL_RUN_MAX_AGE:
-        MODEL_RUN = None
-        RUN.model_run = "too-old"
+        this_run.model_run = None
+        this_run.counts.model_run = "too-old"
         print(f"  WARNING: that run is {(now - run.started).total_seconds() / 3600:.1f} h old, more than "
               f"{MODEL_RUN_MAX_AGE.total_seconds() / 3600:.0f} h; not believed, assuming each is ready {READY_AFTER} after it starts")
         return
-    RUN.model_run = run.started.isoformat()
+    this_run.counts.model_run = run.started.isoformat()
     if not state.model_runs or state.model_runs[-1]["started"] != run.started.isoformat():
         state.model_runs.append({"started": run.started.isoformat(), "available": run.available.isoformat(),
                                  "seen": now.replace(microsecond=0).isoformat()})
@@ -346,19 +479,20 @@ class State:
         self.water_satellite: tuple[date | None, dict, dict[str, list]] = (None, {}, {})
         # What the water temperature log (water_log.py) has written, so nothing is written twice.
         self.water_logged: dict[str, str] = {}
-        self.warn_cells: dict[str, tuple[datetime, int | None]] = {}  # club -> looked up, DWD warn cell (None outside Germany)
+        # Landsat scene ids read by the satellite water look, with the day each was taken.
+        self.landsat_read: dict[str, str] = {}
+        # club -> (looked up, DWD warn cell or None, launch point "lat,lon" it was looked up for)
+        self.warn_cells: dict[str, tuple] = {}
         # The ICON-D2 run the weather maps were last made from.
         self.maps_run: datetime | None = None
         # When each ICON-D2 run started, came to Open-Meteo and was first seen by a run.
         self.model_runs: list[dict[str, str]] = []
         # Per club, the model run its saved forecast came from ({"started", "available"}).
         self.club_runs: dict[str, dict[str, str]] = {}
-        # Per club, a fingerprint of each of its forecast's inputs in the last run (input_prints).
-        self.club_inputs: dict[str, dict[str, str]] = {}
         # Fingerprints of what save() last wrote (or load found), so an unchanged part is not written again.
         self._written: dict[str, str] = {}
         # Per published file, a print of what it says apart from its build time, and its size and
-        # modification time once written (FILE_PRINTS), so the next run need not read it back.
+        # modification time once written (this_run.file_prints), so the next run need not read it back.
         self.file_prints: dict[str, tuple[str, int, int]] = {}
         # DWD's lake warning areas (fixed shapes) and when they were loaded, so not every run asks for them.
         self.lake_areas: tuple[datetime | None, list] = (None, [])
@@ -366,21 +500,19 @@ class State:
             try:
                 started = time.perf_counter()
                 saved = self._load(path)
-                STATE_SECONDS["load"] += time.perf_counter() - started
-                if not saved.get("rain_at_hour_start"):
-                    # Saved before decision 0043: move their rain to the hour it fell once, as parse now does.
-                    for key in ("clubs", "lakes", "outlooks", "models"):
-                        saved[key] = {k: _rain_to_hour_start(v) for k, v in saved.get(key, {}).items()}
+                this_run.state_seconds["load"] += time.perf_counter() - started
                 self.clubs, self.lakes, self.ice_map = saved["clubs"], saved["lakes"], saved["ice_map"]
                 self.outlooks = saved.get("outlooks", {})
                 self.models = saved.get("models", {})
                 self.water_satellite = saved.get("water_satellite", (None, {}, {}))
                 self.water_logged = saved.get("water_logged", {})
+                self.landsat_read = saved.get("landsat_read", {})
                 self.warn_cells = saved.get("warn_cells", {})
                 self.maps_run = saved.get("maps_run")
                 self.model_runs = saved.get("model_runs", [])
                 self.club_runs = saved.get("club_runs", {})
-                self.club_inputs = saved.get("club_inputs", {})
+                fog_blend.CACHE.clear()
+                fog_blend.CACHE.update(saved.get("ifs_vis", {}))
                 self.file_prints = saved.get("file_prints", {})
                 self.lake_areas = saved.get("lake_areas", (None, []))
                 helper_plan.load(saved.get("helpers"))
@@ -394,23 +526,23 @@ class State:
     def weather_path(self) -> Path:
         """The weather parts (clubs, lakes, ice temperatures, outlooks, models, club runs) live in their own file next to the state file."""
         assert self.path
-        return self.path.with_name(f"{self.path.stem}-weather{self.path.suffix}")
+        return self.path.with_name(f"{self.path.stem}_weather{self.path.suffix}")
 
     def _load(self, path: Path) -> dict:
-        """The saved state as one dict: today's two files, or the single file of before."""
+        """The saved state as one dict, from its two files."""
         saved = _unpack(path.read_bytes())
-        if saved.get("format") == STATE_FORMAT:
-            weather = _unpack(self.weather_path().read_bytes())
-            self._written = {"weather": saved.get("weather_print", ""), "rest": _print(saved)}
-            saved = {**saved, **weather}
-        return saved
+        if saved.get("format") != STATE_FORMAT:
+            raise ValueError(f"state format {saved.get('format')!r}, this code reads {STATE_FORMAT}")
+        weather = _unpack(self.weather_path().read_bytes())
+        self._written = {"weather": saved.get("weather_print", ""), "rest": _print(saved)}
+        return {**saved, **weather}
 
     def save(self, weather: bool = True) -> None:
         """`weather=False`: only the small rest can have changed since the last save (as after the weather
         maps), so the weather parts are not even packed up to compare."""
         started = time.perf_counter()
         self._save(weather)
-        STATE_SECONDS["save"] += time.perf_counter() - started
+        this_run.state_seconds["save"] += time.perf_counter() - started
 
     def _save(self, with_weather: bool) -> None:
         """Writes the state for the next run. The weather parts (about 95 % of the bytes) change only in
@@ -427,23 +559,23 @@ class State:
             "outlooks": self.outlooks,
             "models": self.models,
             "club_runs": self.club_runs,
+            "ifs_vis": fog_blend.CACHE,  # per point, ECMWF IFS visibility and when it was asked (decision 0106)
         }
         rest = {
             "format": STATE_FORMAT,
             "ice_map": self.ice_map,
             "water_satellite": self.water_satellite,
             "water_logged": self.water_logged,
+            "landsat_read": self.landsat_read,
             "water": api.prepared.last_water,
             "levels": api.prepared.last_levels,
             "warnings": api.prepared.last_warnings,
             "warn_cells": self.warn_cells,
             "maps_run": self.maps_run,
             "model_runs": self.model_runs,
-            "club_inputs": self.club_inputs,
             "file_prints": self.file_prints,
             "lake_areas": self.lake_areas,
             "helpers": helper_plan.HISTORY,  # per-item and start CPU of the last runs (decision 0101)
-            "rain_at_hour_start": True,  # decision 0043
         }
         if with_weather or "weather" not in self._written or not self.weather_path().exists():
             blob = pickle.dumps(weather, protocol=5)
@@ -452,29 +584,26 @@ class State:
             weather_print = self._written["weather"]
         if weather_print != self._written.get("weather") or not self.weather_path().exists():
             _write_whole(self.weather_path(), _pack(blob))
-            STATE_WRITES.append(("weather", self.weather_path().stat().st_size))
+            this_run.state_writes.append(("weather", self.weather_path().stat().st_size))
             self._written["weather"] = weather_print
         rest["weather_print"] = weather_print
         rest_print = _print(rest)
         if rest_print != self._written.get("rest"):
             _write_whole(self.path, _pack(pickle.dumps(rest, protocol=5)))
-            STATE_WRITES.append(("rest", self.path.stat().st_size))
+            this_run.state_writes.append(("rest", self.path.stat().st_size))
             self._written["rest"] = rest_print
 
 
-# The state file's layout: 2 = the small rest in --state, the weather parts in <stem>-weather<suffix>.
+# The state file's layout: 2 = the small rest in --state, the weather parts in <stem>_weather<suffix>.
 STATE_FORMAT = 2
 # How the state files are packed: "gzip1" (default), "lzma0" or "none"; reading takes any of them.
 STATE_PACK = os.environ.get("STATE_PACK", "gzip1")
-# What this run's saves wrote: (file, bytes), for the run log.
-STATE_WRITES: list[tuple[str, int]] = []
-STATE_SECONDS = {"load": 0.0, "save": 0.0}
 
 
 def state_line() -> str:
     """One line on what the state cost this run: time to read and write it, and the files written."""
-    wrote = ", ".join(f"{name} {size / 1e6:.2f} MB" for name, size in STATE_WRITES) or "nothing"
-    return (f"  state: read {STATE_SECONDS['load']:.2f} s, saves {STATE_SECONDS['save']:.2f} s, wrote {wrote}"
+    wrote = ", ".join(f"{name} {size / 1e6:.2f} MB" for name, size in this_run.state_writes) or "nothing"
+    return (f"  state: read {this_run.state_seconds['load']:.2f} s, saves {this_run.state_seconds['save']:.2f} s, wrote {wrote}"
             f" (packed {STATE_PACK})")
 
 
@@ -516,31 +645,31 @@ def _write_whole(path: Path, data: bytes) -> None:
         pass
 
 
-def _rain_to_hour_start(value):
-    """A saved entry with its forecast hours' rain moved to the hour it fell (open_meteo.rain_to_hour_start)."""
-    if isinstance(value, list) and value and all(isinstance(h, open_meteo.ForecastHour) for h in value):
-        return open_meteo.rain_to_hour_start(value)
-    if isinstance(value, (list, tuple)):
-        return type(value)(_rain_to_hour_start(v) for v in value)
-    return value
-
-
 def _without_visibility(hourly: list[str]) -> list[str]:
-    """icon_seamless has had no visibility of its own since 30 Nov 2026; it comes from DWD (dwd_visibility)."""
+    """icon_seamless has had no visibility of its own since 30 Nov 2026; it is blended in (fog_blend)."""
     return [v for v in hourly if v != "visibility"]
 
 
-def _dwd_visibility(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
-    try:
-        from rowfrog.sources import dwd_visibility  # needs numpy and eccodes, like the maps
-    except ImportError as e:
-        print(f"  visibility from DWD: not installed ({e})")
-        return forecasts
-    return dwd_visibility.fill(points, forecasts, dwd_visibility.get(datetime.now(timezone.utc), FETCH_HOURS))
+def _fog(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
+    """Visibility for the hours: blend of ECMWF IFS and the forecast's own humidity (fog_blend, decision 0106)."""
+    return asyncio.run(_fog_async(points, forecasts))
+
+
+async def _fog_async(points: list[tuple[float, float]], forecasts: list[list | None]) -> list[list | None]:
+    return fog_blend.fill(forecasts, await fog_blend.ifs_for(points))
+
+
+def batch_retry_wait(error: Exception, attempt: int) -> float | None:
+    """Seconds before the next attempt at a failed batch, or None for no next attempt: none
+    while Open-Meteo counts as down (outage rule, or its own count in open_meteo), and none after the last."""
+    if attempt >= len(RETRY_WAITS) or outage.is_down(error) or open_meteo.resting():
+        return None
+    too_many = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429
+    return (RETRY_WAITS if too_many else BUSY_RETRY_WAITS)[attempt]
 
 
 async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tuple[list[list | None], list[str]]:
-    """Forecasts for `points` in batches of BATCH, visibility from DWD; None where a batch failed."""
+    """Forecasts for `points` in batches of BATCH, visibility blended (fog_blend); None where a batch failed."""
     out: list[list | None] = []
     problems = []
     hourly = _without_visibility(hourly)
@@ -548,16 +677,19 @@ async def _batched(points: list[tuple[float, float]], hourly: list[str]) -> tupl
         for start in range(0, len(points), BATCH):
             batch = points[start : start + BATCH]
             forecasts = None
-            for attempt, wait in enumerate((0, *RETRY_WAITS)):
-                await asyncio.sleep(wait)
+            for attempt in range(1 + len(RETRY_WAITS)):
                 try:
                     forecasts = await open_meteo.fetch_many(client, batch, FETCH_HOURS, hourly)
                     break
                 except (httpx.HTTPError, ValueError, KeyError) as e:
                     detail = e.response.text[:200] if isinstance(e, httpx.HTTPStatusError) else ""
                     problems.append(f"batch {start // BATCH + 1} attempt {attempt + 1}: {e!r} {detail}")
+                    wait = batch_retry_wait(e, attempt)
+                    if wait is None:
+                        break
+                    await asyncio.sleep(wait)
             out += forecasts if forecasts else [None] * len(batch)
-    return _dwd_visibility(points, out), problems
+    return await _fog_async(points, out), problems
 
 
 def count_sleet(clubs: list[locations.Club], hours: int) -> None:
@@ -568,8 +700,8 @@ def count_sleet(clubs: list[locations.Club], hours: int) -> None:
     days = hours / 24
     base = len(open_meteo.HOURLY)
     extra = open_meteo.call_weight(base + len(sleet.HOURLY), 1, days) - open_meteo.call_weight(base, 1, days)
-    RUN.sleet_clubs.update(c.id for c in clubs)
-    RUN.sleet_calls += extra * len(clubs)
+    this_run.counts.sleet_clubs.update(c.id for c in clubs)
+    this_run.counts.sleet_calls += extra * len(clubs)
 
 
 def sleet_line() -> str:
@@ -578,93 +710,132 @@ def sleet_line() -> str:
         return "  Schneeregen: off (RW_SLEET=off)"
     low, high = sleet.band()
     return (
-        f"  Schneeregen: {len(RUN.sleet_clubs)} clubs in the cold band ({low:g} to {high:g} °C),"
-        f" +{RUN.sleet_calls:.1f} Open-Meteo calls"
+        f"  Schneeregen: {len(this_run.counts.sleet_clubs)} clubs in the cold band ({low:g} to {high:g} °C),"
+        f" +{this_run.counts.sleet_calls:.1f} Open-Meteo calls"
     )
 
 
 def club_weather(state: State, clubs: list[locations.Club], used: set[str], with_usage: bool, now: datetime) -> None:
     """Loads the forecasts that are due and hands every club's last forecast to the API."""
     other = WEATHER_HOURS["other with usage" if with_usage else "other"]
-    # The DWD ladder (RW_DWD_LADDER=on, decision 0096): every club whose launch point has all its hours
-    # from DWD takes them, in every run (no Open-Meteo call); the others go to Open-Meteo as before.
-    from_ladder = {}
-    if LADDER is not None:
-        for c in clubs:
-            hours = LADDER.full((c.launch_point.lat, c.launch_point.lon), FETCH_HOURS)
-            if hours is not None:
-                from_ladder[c.id] = hours
-        for c in clubs:
-            if c.id in from_ladder:
-                state.clubs[c.id] = (now, from_ladder[c.id])
-                if LADDER.run is not None:
-                    state.club_runs[c.id] = {"started": LADDER.run.isoformat(), "available": now.isoformat(), "model": "ICON-D2-RUC"}
-        print(f"  club weather from the DWD ladder: {len(from_ladder)} of {len(clubs)} clubs, the rest from Open-Meteo")
+    from_ladder = _ladder_weather(state, clubs, now) if this_run.ladder is not None else {}
     stale = [
         c for c in clubs
         if c.id not in from_ladder and due(state.clubs.get(c.id, (None,))[0], now, WEATHER_HOURS["used"] if c.id in used else other)
     ]
     points = 0
     if stale:
-        # Clubs in the cold band also get rain and snowfall, for Schneeregen (sleet.py); the others cost nothing extra.
-        def cold_(c: locations.Club) -> bool:
-            return sleet.in_cold_band(state.clubs.get(c.id, (None, None))[1], now)
-
-        # Clubs that share a launch point share one forecast: each point is asked once, and a club
-        # that is not due yet comes along with a due one at its point (same cold band), for free.
-        def spot(c: locations.Club) -> tuple[float, float, bool]:
-            return (c.launch_point.lat, c.launch_point.lon, cold_(c))
-
-        at: dict[tuple[float, float, bool], list[locations.Club]] = {}
-        for c in clubs:
-            at.setdefault(spot(c), []).append(c)
-        due_spots = list(dict.fromkeys(spot(c) for c in stale))
-        riders = {c.id for s in due_spots for c in at[s]} - {c.id for c in stale}
-        # Used and other points in batches of their own, so the call log can tell their costs apart
-        # (decision 0069); a point counts as used when any club there is used.
-        groups = []
-        for cold in (True, False):
-            for in_use in (True, False):
-                group = [s for s in due_spots if s[2] == cold and any(c.id in used for c in at[s]) == in_use]
-                groups.append((group, open_meteo.HOURLY + sleet.HOURLY if cold else open_meteo.HOURLY, in_use))
-        forecasts: dict[tuple[float, float, bool], list | None] = {}
-        problems: list[str] = []
-        for group, hourly, in_use in groups:
-            if group:
-                with call_log.part(in_use):
-                    loaded, trouble = asyncio.run(_batched([(s[0], s[1]) for s in group], hourly))
-                forecasts.update(zip(group, loaded))
-                problems += trouble
-        points = len(due_spots)
-        count_sleet([at[s][0] for s in due_spots if s[2]], FETCH_HOURS)
-        RUN.sleet_clubs.update(c.id for s in due_spots if s[2] for c in at[s])
-        for line in problems:
-            print("  weather", line)
-        if riders:
-            print(f"  club weather: {len(riders)} not yet due came along with a club at the same launch point")
-        stale = [c for s in due_spots for c in at[s]]
-        # Each club's share of its launch point's cost (decision 0076): clubs at one point share it.
-        point_share = {c.id: 1 / len(at[s]) for s in due_spots for c in at[s]}
-        for club in stale:
-            weather = forecasts.get(spot(club))
-            if weather is not None:
-                state.clubs[club.id] = (now, weather)
-                place_log.note("club", club.id, club.id in used, point_share[club.id])
-                # Which model run this is, for the app's "Forecast from" line (unknown when Open-Meteo was not asked).
-                if MODEL_RUN and MODEL_RUN.available <= now:
-                    state.club_runs[club.id] = {"started": MODEL_RUN.started.isoformat(),
-                                                "available": MODEL_RUN.available.isoformat()}
-                else:
-                    state.club_runs.pop(club.id, None)
+        stale, points = _load_due_points(state, clubs, stale, used, now)
     fresh = {c.id for c in stale if state.clubs.get(c.id, (None,))[0] == now} | set(from_ladder)
     stale = stale + [c for c in clubs if c.id in from_ladder]
     ids = [c.id for c in clubs]
-    print(weather_line("club", [c.id for c in stale], fresh, points, state.clubs, ids))
+    print(weather_line("club", Load([c.id for c in stale], fresh, points), state.clubs, ids))
     for i in ids:
-        RUN.clubs[i] = "fresh" if i in fresh else "kept" if i in state.clubs else "none"
+        this_run.counts.clubs[i] = "fresh" if i in fresh else "kept" if i in state.clubs else "none"
     for club in clubs:
         if club.id in state.clubs:
             api.prepared.weather[club.id] = state.clubs[club.id][1]
+
+
+def _ladder_weather(state: State, clubs: list[locations.Club], now: datetime) -> dict[str, list]:
+    """The DWD ladder (RW_DWD_LADDER=on, decision 0096): every club whose launch point has all its hours
+    from DWD takes them, in every run (no Open-Meteo call); the others go to Open-Meteo as before.
+    Stores them in `state` and returns them by club id."""
+    from_ladder = {}
+    for c in clubs:
+        hours = this_run.ladder.full((c.launch_point.lat, c.launch_point.lon), FETCH_HOURS)
+        if hours is not None:
+            from_ladder[c.id] = hours
+    if from_ladder:
+        ids = list(from_ladder)
+        spots = [next((c.launch_point.lat, c.launch_point.lon) for c in clubs if c.id == i) for i in ids]
+        with call_log.part(True):
+            foggy = _fog(spots, [from_ladder[i] for i in ids])
+        from_ladder = dict(zip(ids, foggy, strict=True))
+    for c in clubs:
+        if c.id in from_ladder:
+            state.clubs[c.id] = (now, from_ladder[c.id])
+            if this_run.ladder.run is not None:
+                state.club_runs[c.id] = {"started": this_run.ladder.run.isoformat(), "available": now.isoformat(), "model": "ICON-D2-RUC"}
+    print(f"  club weather from the DWD ladder: {len(from_ladder)} of {len(clubs)} clubs, the rest from Open-Meteo")
+    return from_ladder
+
+
+Spot = tuple[float, float, bool]
+
+
+def _club_spot(state: State, c: locations.Club, now: datetime) -> Spot:
+    """A club's launch point and whether it is in the cold band. Clubs in the cold band also get
+    rain and snowfall, for Schneeregen (sleet.py); the others cost nothing extra."""
+    return (c.launch_point.lat, c.launch_point.lon, sleet.in_cold_band(state.clubs.get(c.id, (None, None))[1], now))
+
+
+def _load_due_points(state: State, clubs: list[locations.Club], stale: list[locations.Club], used: set[str],
+                     now: datetime) -> tuple[list[locations.Club], int]:
+    """Asks Open-Meteo for the launch points of the `stale` clubs and stores what came back.
+
+    Clubs that share a launch point share one forecast: each point is asked once, and a club
+    that is not due yet comes along with a due one at its point (same cold band), for free.
+    Returns every club that was asked for (riders included) and the number of points asked.
+    """
+    at: dict[Spot, list[locations.Club]] = {}
+    for c in clubs:
+        at.setdefault(_club_spot(state, c, now), []).append(c)
+    due_spots = list(dict.fromkeys(_club_spot(state, c, now) for c in stale))
+    riders = {c.id for s in due_spots for c in at[s]} - {c.id for c in stale}
+    forecasts, problems = _load_points(due_spots, at, used)
+    count_sleet([at[s][0] for s in due_spots if s[2]], FETCH_HOURS)
+    this_run.counts.sleet_clubs.update(c.id for s in due_spots if s[2] for c in at[s])
+    for line in problems:
+        print("  weather", line)
+    if riders:
+        print(f"  club weather: {len(riders)} not yet due came along with a club at the same launch point")
+    asked = [c for s in due_spots for c in at[s]]
+    # Each club's share of its launch point's cost (decision 0076): clubs at one point share it.
+    point_share = {c.id: 1 / len(at[s]) for s in due_spots for c in at[s]}
+    for club in asked:
+        weather = forecasts.get(_club_spot(state, club, now))
+        if weather is not None:
+            state.clubs[club.id] = (now, weather)
+            place_log.note("club", club.id, club.id in used, point_share[club.id])
+            _note_model_run(state, club.id, now)
+    return asked, len(due_spots)
+
+
+def _load_points(due_spots: list[Spot], at: dict[Spot, list[locations.Club]],
+                 used: set[str]) -> tuple[dict[Spot, list | None], list[str]]:
+    """Loads the forecasts of `due_spots` from Open-Meteo, with the problems it reported.
+
+    Used and other points go in batches of their own, so the call log can tell their costs apart
+    (decision 0069); a point counts as used when any club there is used.
+    """
+    forecasts: dict[Spot, list | None] = {}
+    problems: list[str] = []
+    for cold in (True, False):
+        for in_use in (True, False):
+            group = [s for s in due_spots if s[2] == cold and any(c.id in used for c in at[s]) == in_use]
+            if group:
+                hourly = open_meteo.HOURLY + sleet.HOURLY if cold else open_meteo.HOURLY
+                with call_log.part(in_use):
+                    loaded, trouble = asyncio.run(_batched([(s[0], s[1]) for s in group], hourly))
+                forecasts.update(zip(group, loaded, strict=True))
+                problems += trouble
+    return forecasts, problems
+
+
+def _note_model_run(state: State, club_id: str, now: datetime) -> None:
+    """Which model run a club's new forecast is from, for the app's "Forecast from" line
+    (unknown when Open-Meteo was not asked)."""
+    if this_run.model_run and this_run.model_run.available <= now:
+        state.club_runs[club_id] = {"started": this_run.model_run.started.isoformat(),
+                                    "available": this_run.model_run.available.isoformat()}
+    else:
+        state.club_runs.pop(club_id, None)
+
+
+def warn_point(club: locations.Club) -> str:
+    """The launch point a warn cell was looked up for, to about 10 m."""
+    return f"{club.launch_point.lat:.4f},{club.launch_point.lon:.4f}"
 
 
 def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> None:
@@ -676,32 +847,7 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
 
     # DWD's warn cells cover Germany only; the API skips local warnings elsewhere.
     clubs = [c for c in clubs if c.country == "de"]
-
-    async def load() -> tuple[int, dict[int, list] | None]:
-        due_ = [
-            c for c in clubs
-            if c.id not in state.warn_cells or now - state.warn_cells[c.id][0] > timedelta(days=WARN_CELL_DAYS)
-        ]
-        gate = asyncio.Semaphore(WARN_CELL_LOOKUPS)
-        async with httpx.AsyncClient() as client:
-
-            async def look_up(club: locations.Club) -> None:
-                async with gate:
-                    try:
-                        cell = await dwd_warnings.fetch_warn_cell(client, club.launch_point.lon, club.launch_point.lat)
-                    except (httpx.HTTPError, ValueError, KeyError):
-                        return
-                    state.warn_cells[club.id] = (now, cell)
-
-            await asyncio.gather(*(look_up(c) for c in due_))
-            cells = {state.warn_cells[c.id][1] for c in clubs if c.id in state.warn_cells} - {None}
-            try:
-                return len(due_), await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
-            except (httpx.HTTPError, ValueError, KeyError) as e:
-                print(f"  local warnings for all clubs failed, each club asks DWD itself: {e!r}")
-                return len(due_), None
-
-    looked, by_cell = asyncio.run(load())
+    looked, by_cell = asyncio.run(_load_local_warnings(state, clubs, now))
     if by_cell is None:
         return
     primed = 0
@@ -712,6 +858,49 @@ def local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> 
             primed += 1
     queries = -(-len(by_cell) // dwd_warnings.CELLS_PER_QUERY)
     print(f"  local warnings for {primed} of {len(clubs)} clubs in {queries} DWD queries ({looked} warn cells looked up)")
+
+
+def _warn_cell_reason(state: State, club: locations.Club, now: datetime) -> str | None:
+    """Why the club's warn cell is looked up again ("new", "old", "unplaced", "moved"), or None."""
+    kept = state.warn_cells.get(club.id)
+    if kept is None:
+        return "new"
+    if now - kept[0] > timedelta(days=WARN_CELL_DAYS):
+        return "old"
+    if len(kept) < 3:
+        return "unplaced"
+    return None if kept[2] == warn_point(club) else "moved"
+
+
+async def _load_local_warnings(state: State, clubs: list[locations.Club], now: datetime) -> tuple[int, dict[int, list] | None]:
+    """Looks up the warn cells that are due, then the warnings of all cells; (cells looked up, warnings by cell),
+    the warnings None when that query failed."""
+    why = {c.id: _warn_cell_reason(state, c, now) for c in clubs}
+    unplaced = [c for c in clubs if why[c.id] == "unplaced"][:WARN_CELL_RENEW_OLD]
+    due_ = [c for c in clubs if why[c.id] in ("new", "old", "moved")] + unplaced
+    moved = sum(why[c.id] == "moved" for c in clubs)
+    if moved:
+        print(f"  warn cells: {moved} clubs moved their launch point, looked up again")
+    gate = asyncio.Semaphore(WARN_CELL_LOOKUPS)
+    async with httpx.AsyncClient() as client:
+
+        async def look_up(club: locations.Club) -> None:
+            async with gate:
+                try:
+                    cell = await dwd_warnings.fetch_warn_cell(client, club.launch_point.lon, club.launch_point.lat)
+                except (httpx.HTTPError, ValueError, KeyError):
+                    if why[club.id] == "moved":  # the kept cell is another town's: the club asks DWD itself
+                        state.warn_cells.pop(club.id, None)
+                    return
+                state.warn_cells[club.id] = (now, cell, warn_point(club))
+
+        await asyncio.gather(*(look_up(c) for c in due_))
+        cells = {state.warn_cells[c.id][1] for c in clubs if c.id in state.warn_cells} - {None}
+        try:
+            return len(due_), await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            print(f"  local warnings for all clubs failed, each club asks DWD itself: {e!r}")
+            return len(due_), None
 
 
 def refresh_block(used: bool) -> dict:
@@ -731,11 +920,11 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
     async def uv_only(stale: list[locations.Club]) -> None:
         """With the DWD ladder: DWD has no UV, so one small Open-Meteo call per club (default model
         mix), the 168 hours from the ladder, and the 24 hours before now from the last outlook."""
-        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         async with httpx.AsyncClient() as client:
             for club in stale:
                 point = (club.launch_point.lat, club.launch_point.lon)
-                hours = LADDER.full(point, open_meteo.OUTLOOK_HOURS)
+                hours = this_run.ladder.outlook(point)
                 before = [
                     h for h in (state.outlooks.get(club.id, (None, None))[1] or [])
                     if start - timedelta(hours=open_meteo.OUTLOOK_PAST_HOURS) <= h.time < start
@@ -746,6 +935,7 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                     print(f"  outlook UV {club.id}: {e!r}")
                     uv = {}
                 hours = [dataclasses.replace(h, uv_index=uv.get(h.time)) for h in hours]
+                hours = (await _fog_async([point], [hours]))[0]
                 state.outlooks[club.id] = (now, before + hours)
 
     async def load(stale: list[locations.Club]) -> None:
@@ -761,12 +951,12 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
                 except (httpx.HTTPError, ValueError, KeyError) as e:
                     print(f"  outlook {club.id}: {e!r}")
                     continue
-                state.outlooks[club.id] = (now, _dwd_visibility([point], [hours])[0])
+                state.outlooks[club.id] = (now, (await _fog_async([point], [hours]))[0])
 
     stale = [c for c in clubs if c.id in used and due(state.outlooks.get(c.id, (None,))[0], now, OUTLOOK_HOURS)]
     ladder = [
         c for c in stale
-        if LADDER is not None and LADDER.full((c.launch_point.lat, c.launch_point.lon), open_meteo.OUTLOOK_HOURS) is not None
+        if this_run.ladder is not None and this_run.ladder.outlook((c.launch_point.lat, c.launch_point.lon)) is not None
     ]
     rest = [c for c in stale if c not in ladder]
     with call_log.part(True):
@@ -779,17 +969,16 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
         api.prepared.outlook[club.id] = saved[1] if saved else None
 
 
-class LadderWeather:
+class LadderWeather(NamedTuple):
     """The ladder's forecasts at the club launch points, built once per run (dwd_ladder, decision 0096).
-    A plain class: the tests load this script without registering it, which a dataclass needs."""
+    A NamedTuple, not a dataclass: the tests load this script without registering it, which a dataclass needs."""
 
-    def __init__(self, at: dict, run: datetime | None, lines: list[str], describe: str, coverage: dict[str, int], seconds: float):
-        self.at = at  # (lat, lon) -> (hours, model of each hour)
-        self.run = run  # the run of the first (finest) model
-        self.lines = lines
-        self.describe = describe
-        self.coverage = coverage
-        self.seconds = seconds
+    at: dict  # (lat, lon) -> (hours, model of each hour)
+    run: datetime | None  # the run of the first (finest) model
+    lines: list[str]
+    describe: str
+    coverage: dict[str, int]
+    seconds: float
 
     def full(self, point: tuple[float, float], hours: int) -> list | None:
         """The point's first `hours` hours when a model has every one of them, else None."""
@@ -798,16 +987,37 @@ class LadderWeather:
             return None
         return got[0][:hours]
 
+    def outlook(self, point: tuple[float, float]) -> list | None:
+        """The point's outlook hours from the ladder, up to the first hour no model has. Twice a day the
+        newest complete ICON global run is 14-15 hours old and ends 1-2 hours short of 168; the outlook then
+        simply ends there (owner, 20 Dec 2026: no Open-Meteo backup for those hours). None when more than
+        OUTLOOK_SHORT_OK hours are missing."""
+        got = self.at.get(point)
+        if got is None:
+            return None
+        sources = got[1][: open_meteo.OUTLOOK_HOURS]
+        have = sources.index("") if "" in sources else len(sources)
+        return got[0][:have] if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
 
-# The ladder of this run (RW_DWD_LADDER=on: loaded before the club weather; shadow: at the end).
-LADDER: LadderWeather | None = None
+
+def _fog_inputs(step) -> list[str]:
+    """Runs one step of the fog-inputs test (fog_inputs, decision 0107): its lines, prefixed. Never
+    raises, so the test can't stop the ladder."""
+    from rowfrog.sources import fog_inputs
+
+    if not fog_inputs.on():
+        return []
+    try:
+        return [f"fog inputs {line}" for line in (step() or [])]
+    except Exception as e:
+        return [f"fog inputs failed: {type(e).__name__}: {e}"]
 
 
 def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | None:
     """Downloads what is new (run store, time budget) and builds every club point's 168 hours.
     None when the ladder is off, not installed or failed; never raises."""
     try:
-        from rowfrog.sources import dwd_ladder, dwd_store
+        from rowfrog.sources import dwd_ladder, dwd_store, fog_inputs
     except ImportError as e:
         print(f"  dwd ladder: not installed ({e})")
         return None
@@ -817,16 +1027,20 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
     try:
         points = list(dict.fromkeys((c.launch_point.lat, c.launch_point.lon) for c in clubs))
         dwd_ladder.register(dwd_store, points)
+        _dwd_lakes_register(dwd_store)
+        _fog_inputs(lambda: fog_inputs.register(dwd_store))
         with httpx.Client(follow_redirects=True) as client:
             lines = dwd_ladder.refresh(dwd_store, client, now)
+            lines += _fog_inputs(lambda: fog_inputs.refresh(dwd_store, client))
         ladder, _ = dwd_ladder.build(dwd_store, points)
-        start = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        lines += _fog_inputs(lambda: fog_inputs.log(dwd_store, now))
+        start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         built = dwd_ladder.forecasts(ladder, len(points), start, open_meteo.OUTLOOK_HOURS)
     except Exception as e:  # the ladder must never stop the forecasts; Open-Meteo takes over
         print(f"  dwd ladder failed: {type(e).__name__}: {e}")
         return None
     out = LadderWeather(
-        at=dict(zip(points, built)),
+        at=dict(zip(points, built, strict=True)),
         run=ladder.parts[0].run if ladder.parts else None,
         lines=lines,
         describe=ladder.describe(now),
@@ -836,8 +1050,74 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
     for line in lines:
         print(f"  dwd ladder {line}")
     print(f"  dwd ladder: {out.describe}; {len(points)} points, hours per model {out.coverage}, {out.seconds:.0f} s")
-    timing.value("dwd_ladder_s", out.seconds)
     return out
+
+
+def _dwd_lakes_register(store) -> None:
+    """The lake points of the shadow (dwd_lakes, decision 0127) into the run store, as the download job does."""
+    from rowfrog import dwd_lakes
+
+    dwd_lakes.register(store)
+
+
+def dwd_lakes_shadow(plan: RunPlan, folder: Path | None) -> None:
+    """Decision 0127, phase 1: the lake weather of this run's new lakes from the DWD ladder, compared
+    with Open-Meteo's (dwd_lakes); a line in the log and a JSON line per run in
+    <state folder>/dwd_lakes/compare_YYYY-MM.jsonl. Changes nothing the app reads; never stops the run."""
+    try:
+        from rowfrog import dwd_lakes
+        from rowfrog.sources import dwd_store
+    except ImportError as e:
+        print(f"  dwd lakes shadow: not installed ({e})")
+        return
+    if dwd_lakes.mode() != "shadow" or ladder_mode() == "off":
+        return
+    try:
+        row = _dwd_lakes_row(plan, dwd_lakes, dwd_store)
+    except Exception as e:  # the trial must never stop the run
+        print(f"  dwd lakes shadow failed: {type(e).__name__}: {e}")
+        return
+    if row is not None:
+        print("  " + dwd_lakes.line(row))
+        _append_json_line(folder, f"compare_{plan.now:%Y-%m}.jsonl", row)
+
+
+def _dwd_lakes_row(plan: RunPlan, dwd_lakes, store) -> dict | None:
+    """The shadow's comparison row, or None (with a line saying why) when there is nothing to compare yet."""
+    grids = {}
+    for lake_id in plan.all_lakes:
+        try:
+            grids[lake_id] = api.lake_grid(lake_id, outlines.load(lake_id))
+        except Exception:  # a broken outline has no lake view either (_due_lakes says so)
+            continue
+    added = dwd_lakes.save_points([(lat, lon) for g in grids.values() for lon, lat in g.samples])
+    lakes = [
+        dwd_lakes.Lake(i, grids[i], plan.state.lakes[i][2])
+        for i, got in this_run.counts.lakes.items()
+        if got == "fresh" and i in grids and len(plan.state.lakes[i][2]) == len(grids[i].samples)
+    ]
+    points = [(lat, lon) for lake in lakes for lon, lat in lake.grid.samples]
+    if not lakes:
+        print(f"  dwd lakes shadow: no new lake weather in this run ({added} lake points added)")
+        return None
+    if added or not dwd_lakes.kept(store, points):
+        print(f"  dwd lakes shadow: the run store does not keep the lake cells yet ({added} lake points added;"
+              " the next download job or ladder step registers them)")
+        return None
+    light_ids = dwd_lakes.pick_light_lakes([lake.lake_id for lake in lakes], plan.used_lakes, plan.now)
+    return dwd_lakes.shadow(store, lakes, light_ids, plan.now)
+
+
+def _append_json_line(folder: Path | None, name: str, row: dict) -> None:
+    """Adds `row` as one JSON line to folder/name; a full disk only costs the line."""
+    if folder is None:
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / name, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as e:
+        print(f"  {name}: line not saved ({e})")
 
 
 def ladder_mode() -> str:
@@ -857,7 +1137,7 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
     """Trial of the DWD ladder (dwd_ladder, decision 0096), phase 1: builds every club point's forecast
     from DWD's own runs and compares it with the Open-Meteo forecasts the app shows; changes nothing
     the app reads. One line per model (run, downloads), one with the comparison, a JSON line per run
-    in <state folder>/dwd-ladder/compare-YYYY-MM.jsonl. Must never stop the run."""
+    in <state folder>/dwd_ladder/compare_YYYY-MM.jsonl. Must never stop the run."""
     try:
         from rowfrog.sources import dwd_ladder
     except ImportError as e:
@@ -894,11 +1174,11 @@ def dwd_ladder_shadow(state: State, folder: Path | None, clubs: list[locations.C
     try:
         folder.mkdir(parents=True, exist_ok=True)
         row = {
-            "at": now.astimezone(timezone.utc).isoformat(), "seconds": round(seconds, 1), "refresh": built_ladder.lines,
+            "at": now.astimezone(UTC).isoformat(), "seconds": round(seconds, 1), "refresh": built_ladder.lines,
             "runs": built_ladder.describe, "coverage": cover,
             "clubs": len(mine), "used clubs": len(mine_long), "vs open-meteo": near, "vs outlook": far,
         }
-        with open(folder / f"compare-{now:%Y-%m}.jsonl", "a") as f:
+        with open(folder / f"compare_{now:%Y-%m}.jsonl", "a") as f:
             f.write(json.dumps(row) + "\n")
     except OSError as e:
         print(f"  dwd ladder: comparison not saved ({e})")
@@ -908,7 +1188,7 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
     """The other weather models the confirmed clubs offer (the app's hidden model
     picker), loaded every 3 hours with one request per model. Returns the
     (club, model) pairs that have a forecast."""
-    confirmed = [c for c in clubs if api.offers_choices(c)]
+    confirmed = [c for c in clubs if club_forecast.offers_choices(c)]
     by_model: dict[str, list[locations.Club]] = {}
     for club in confirmed:
         for choice in weather_models.choices_for(club.launch_point.lat, club.launch_point.lon):
@@ -927,7 +1207,7 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
     for model, model_clubs in by_model.items():
         stale = [c for c in model_clubs if due(state.models.get(f"{c.id}@{model}", (None,))[0], now, WEATHER_HOURS["used"])]
         if stale:
-            for club, weather in zip(stale, asyncio.run(load(model, stale)) or []):
+            for club, weather in zip(stale, asyncio.run(load(model, stale)) or [], strict=False):
                 state.models[f"{club.id}@{model}"] = (now, weather)
         for club in model_clubs:
             key = f"{club.id}@{model}"
@@ -939,6 +1219,26 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
 
 def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetime) -> list[str]:
     """The same for the lake views; returns the lakes that have a forecast."""
+    stale = _due_lakes(state, lake_ids, used, now)
+    owners, points = [], []
+    for lake_id, grid in stale:
+        for lon, lat in grid.samples:
+            owners.append(lake_id)
+            points.append((lat, lon))
+    fresh = _load_lake_points(state, owners, points, used, now) if points else set()
+    print(weather_line("lake", Load([i for i, _ in stale], fresh, len(points)), state.lakes, lake_ids))
+    for i in lake_ids:
+        this_run.counts.lakes[i] = "fresh" if i in fresh else "kept" if i in state.lakes else "none"
+    ready = []
+    for lake_id in lake_ids:
+        if lake_id in state.lakes:
+            api.prepared.lake_weather[lake_id] = state.lakes[lake_id][2]
+            ready.append(lake_id)
+    return ready
+
+
+def _due_lakes(state: State, lake_ids: list[str], used: set[str], now: datetime) -> list[tuple[str, lake_view.Grid]]:
+    """The lakes whose forecast is due (or whose grid changed), with their grids, used lakes first."""
     stale = []
     for lake_id in lake_ids:
         samples = lake_view.USED_SAMPLES if lake_id in used else lake_view.MAX_SAMPLES
@@ -955,40 +1255,34 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
             stale.append((lake_id, grid))
     # Used lakes first, in batches of their own (see club_weather).
     stale.sort(key=lambda s: s[0] not in used)
-    owners, points = [], []
-    for lake_id, grid in stale:
-        for lon, lat in grid.samples:
-            owners.append(lake_id)
-            points.append((lat, lon))
+    return stale
+
+
+def _load_lake_points(state: State, owners: list[str], points: list[tuple[float, float]], used: set[str],
+                      now: datetime) -> set[str]:
+    """Loads the forecasts of the lakes' sample points (`owners` names each point's lake, used lakes
+    first) and keeps a lake's new forecast only when every one of its points came back.
+    Returns the lakes that got a new forecast."""
+    forecasts, problems = [], []
+    n_used = sum(1 for o in owners if o in used)
+    for in_use, some in ((True, points[:n_used]), (False, points[n_used:])):
+        if some:
+            with call_log.part(in_use):
+                loaded, trouble = asyncio.run(_batched(some, open_meteo.LAKE_HOURLY))
+            forecasts += loaded
+            problems += trouble
+    for line in problems:
+        print("  lake weather", line)
+    per_lake: dict[str, list] = {}
+    for lake_id, weather in zip(owners, forecasts, strict=True):
+        per_lake.setdefault(lake_id, []).append(weather)
     fresh: set[str] = set()
-    if points:
-        forecasts, problems = [], []
-        n_used = sum(1 for o in owners if o in used)
-        for in_use, some in ((True, points[:n_used]), (False, points[n_used:])):
-            if some:
-                with call_log.part(in_use):
-                    loaded, trouble = asyncio.run(_batched(some, open_meteo.LAKE_HOURLY))
-                forecasts += loaded
-                problems += trouble
-        for line in problems:
-            print("  lake weather", line)
-        per_lake: dict[str, list] = {}
-        for lake_id, weather in zip(owners, forecasts):
-            per_lake.setdefault(lake_id, []).append(weather)
-        for lake_id, weathers in per_lake.items():
-            if all(w is not None for w in weathers):
-                state.lakes[lake_id] = (now, len(weathers), weathers)
-                fresh.add(lake_id)
-                place_log.note("lake", lake_id, lake_id in used, len(weathers))
-    print(weather_line("lake", [i for i, _ in stale], fresh, len(points), state.lakes, lake_ids))
-    for i in lake_ids:
-        RUN.lakes[i] = "fresh" if i in fresh else "kept" if i in state.lakes else "none"
-    ready = []
-    for lake_id in lake_ids:
-        if lake_id in state.lakes:
-            api.prepared.lake_weather[lake_id] = state.lakes[lake_id][2]
-            ready.append(lake_id)
-    return ready
+    for lake_id, weathers in per_lake.items():
+        if all(w is not None for w in weathers):
+            state.lakes[lake_id] = (now, len(weathers), weathers)
+            fresh.add(lake_id)
+            place_log.note("lake", lake_id, lake_id in used, len(weathers))
+    return fresh
 
 
 def ice_kept_path(state: State) -> Path | None:
@@ -1047,7 +1341,7 @@ def satellite_ice(state: State, lake_ids: list[str], now: datetime) -> None:
 
 def water_log_archive() -> str | None:
     """Where the water log is copied once a day, off the Pi: WATER_LOG_ARCHIVE (an rclone
-    destination), else the bucket PUBLISH_UPLOAD sends /v1 to, under archive/water-log
+    destination), else the bucket PUBLISH_UPLOAD sends /v1 to, under archive/water_log
     (outside /v1, so api.rowfrog.com does not serve it). None: no copy.
     The bucket target may end in "/v1" or "/v1/". The archive ends in "/": a target that ends
     in a slash is a folder to rclone, so it does not first ask R2 whether it is a single file
@@ -1057,17 +1351,17 @@ def water_log_archive() -> str | None:
     for word in shlex.split(os.environ.get("PUBLISH_UPLOAD", "")):
         bucket = word.removesuffix("/")
         if bucket.endswith("/v1") and ":" in bucket:
-            return bucket[: -len("/v1")] + "/archive/water-log/"
+            return bucket[: -len("/v1")] + "/archive/water_log/"
     return None
 
 
 def archive_water_log() -> None:
     """Copies the water log to the archive (rclone copy: adds and updates, never deletes there)."""
     target = water_log_archive()
-    if not WATER_LOG or not target or not WATER_LOG.exists():
+    if not this_run.water_log or not target or not this_run.water_log.exists():
         return
     try:
-        command = ["rclone", "copy", str(WATER_LOG), target, "--checksum", "--stats", "0", "--log-level", "NOTICE"]
+        command = ["rclone", "copy", str(this_run.water_log), target, "--checksum", "--stats", "0", "--log-level", "NOTICE"]
         result = subprocess.run(command, timeout=300, check=False)
         source_status.note_command(command, result.returncode)
         print(f"  water log copied to {target} (exit {result.returncode})")
@@ -1078,7 +1372,7 @@ def archive_water_log() -> None:
 
 def log_station_water(state: State, now: datetime) -> None:
     """Appends the new hourly readings of the lake stations clubs read to the water log (water_log.py)."""
-    if not WATER_LOG:
+    if not this_run.water_log:
         return
     clubs = locations.load().clubs
     names: dict[str, str] = {}
@@ -1096,7 +1390,7 @@ def log_station_water(state: State, now: datetime) -> None:
                 lakes[key].append(lake.id)
     history = {key: saved[1] for key, saved in api.prepared.last_water.items() if key in lakes and saved and saved[1]}
     try:
-        n = water_log.log_stations(WATER_LOG, history, names, lakes, state.water_logged, now)
+        n = water_log.log_stations(this_run.water_log, water_log.Stations(history, names, lakes), state.water_logged, now)
         print(f"  water log: {n} station rows")
     except OSError as e:
         print(f"  water log not written: {e!r}")
@@ -1106,7 +1400,7 @@ def station_lake_water(state: State, now: datetime) -> None:
     """Once a night, asks the GKD stations of water_log.STATION_LAKES for their
     page (about a day of readings) and logs the hours. One request per station,
     no retry; after a firewall rejection the rest wait for the next night."""
-    if not WATER_LOG or now.hour not in STATION_LAKE_HOURS:
+    if not this_run.water_log or now.hour not in STATION_LAKE_HOURS:
         return
     today = now.date().isoformat()
     if state.water_logged.get("station-night") == today:
@@ -1116,7 +1410,6 @@ def station_lake_water(state: State, now: datetime) -> None:
     async def ask() -> dict[str, list]:
         found = {}
         async with httpx.AsyncClient() as client:
-            # TODO: once a persisted GKD pause (gkd_due in api, branch gkd-ask-less) is on main, skip while it says no.
             for i, s in enumerate(water_log.STATION_LAKES):
                 if i:
                     await asyncio.sleep(STATION_LAKE_PAUSE_S)
@@ -1135,7 +1428,7 @@ def station_lake_water(state: State, now: datetime) -> None:
     names = {s.key: s.name for s in water_log.STATION_LAKES}
     lakes = {s.key: [s.id] for s in water_log.STATION_LAKES}
     try:
-        n = water_log.log_stations(WATER_LOG, history, names, lakes, state.water_logged, now)
+        n = water_log.log_stations(this_run.water_log, water_log.Stations(history, names, lakes), state.water_logged, now)
         print(f"  water log: {n} rows from {len(history)} of {len(water_log.STATION_LAKES)} station lakes")
     except OSError as e:
         print(f"  water log not written: {e!r}")
@@ -1155,17 +1448,17 @@ def satellite_water(state: State, lake_ids: list[str], now: datetime) -> None:
             rings = outlines.load(lake_id) if lake and lake.kind == "lake" else None
             if rings:
                 shores[lake_id] = rings[0]
-        if WATER_LOG:
+        if this_run.water_log:
             # Lakes with a GKD station and no club, for the log only (no lake in the app has these ids).
             for s in water_log.STATION_LAKES:
                 shores.setdefault(s.id, water_log.circle(s.lon, s.lat, s.radius_m))
-        # Landsat scenes stay readable, so after the first look only the last days are searched.
-        days = 4 if readings else lake_temperature_satellite.LANDSAT_DAYS
+        # Every look searches LANDSAT_DAYS back, since the catalogue adds scenes days late; scenes
+        # read on an earlier day are skipped.
         lake_temperature_satellite.landsat_looks.clear()
-        found = lake_temperature_satellite.fetch(shores, today, files, days)
-        if WATER_LOG:
+        found = lake_temperature_satellite.fetch(shores, today, files, landsat_read=state.landsat_read)
+        if this_run.water_log:
             try:
-                n = water_log.log_satellite(WATER_LOG, found, lake_temperature_satellite.landsat_looks, state.water_logged, now)
+                n = water_log.log_satellite(this_run.water_log, found, lake_temperature_satellite.landsat_looks, state.water_logged, now)
                 print(f"  water log: {n} satellite rows")
             except OSError as e:  # the log must never stop a publish run
                 print(f"  water log not written: {e!r}")
@@ -1217,19 +1510,39 @@ def publish_ice_map(out: Path, lake_ids: list[str], today: date) -> None:
             "iceShare": round(newest.ice_share, 2),
             "bbox": [round(v, 5) for v in newest.bbox],
             "image": "ice.png",
-            "attribution": "Copernicus Land Monitoring Service, Lake Ice Extent",
+            "attribution": club_forecast.ice_credit(newest.day.year),
             "v": _picture_version(png_path),  # always ice.png: the apps add the mark to its address
         }
         write(meta_path, meta)
 
 
-def publish_pictures(
-    out: Path, lake_ids: list[str], used: set[str], now: datetime, places: dict | None = None, areas: dict | None = None
-) -> None:
-    """Looks for newer Sentinel-2 pictures of the lakes whose last look is old enough.
+# Lakes whose pictures are looked for side by side: 2 since the Pi trial of 10-17 Dec 2026 (decision
+# 0105; 7-20 % faster, no 429s); 1 is one after another. Copernicus' pace limit (sentinel2.PACER)
+# is shared, so the big refresh runs, held by the units per minute, gain little.
+PICTURES_AT_ONCE = 2
 
-    `places` are pictures without a lake outline (see club_places), by id with their ring.
-    `areas` are the used clubs' squares by lake (see club_areas), for the cloud around each club.
+
+def pictures_at_once() -> int:
+    try:
+        return max(1, int(os.environ.get("PICTURES_AT_ONCE", PICTURES_AT_ONCE)))
+    except ValueError:
+        return PICTURES_AT_ONCE
+
+
+class PictureAreas(NamedTuple):
+    """`places`: pictures without a lake outline (see club_places), by id with their ring.
+    `areas`: the used clubs' squares by lake (see club_areas), for the cloud around each club."""
+
+    places: dict | None = None
+    areas: dict | None = None
+
+
+NO_PICTURE_AREAS = PictureAreas()
+
+
+def publish_pictures(out: Path, lake_ids: list[str], used: set[str], now: datetime, extra: PictureAreas = NO_PICTURE_AREAS) -> None:
+    """Looks for newer Sentinel-2 pictures of the lakes whose last look is old enough
+    (with `extra`, also of places without an outline, and the cloud around the used clubs).
 
     Two per lake: the latest pass, whatever the cloud, and the latest clear
     one. Looks come at most 5 days apart and cover 30 days, so the clear one
@@ -1239,76 +1552,165 @@ def publish_pictures(
     client = sentinel2.client()
     if client is None:
         return
-    today = now.date()
-    looked = 0
-    deferred_before = set(_read_json(DEFERRED_PICTURES).get("lakes", [])) if DEFERRED_PICTURES else set()
+    places, areas = extra
+    run = PictureLooks(out, used, now, places or {}, areas or {})
+    run.clients.append(client)
+    deferred_before = set(_read_json(this_run.deferred_pictures).get("lakes", [])) if this_run.deferred_pictures else set()
     queue = sorted(lake_ids, key=lambda i: (i not in deferred_before, i not in used, i))
-    deferred: list[str] = []
-    again: set[str] = set()
     try:
-        for lake_id in _queue(queue, deferred, again):
-            rings = (places or {}).get(lake_id) or outlines.load(lake_id)
-            meta_path = out / "lakes" / lake_id / "satellite"
-            old = _read_json(meta_path)
-            version = old.get("searchVersion", 0)
-            first = version < PICTURE_FIRST_SEARCH_BEFORE
-            checked = None if version != PICTURE_SEARCH_VERSION or "checkedAt" not in old else datetime.fromisoformat(old["checkedAt"])
-            refresh = PICTURE_REFRESH["used" if lake_id in used else "other"]
-            sharp_ok = lake_id in used
-            call_log.set_part(lake_id in used)
-            if sharp_ok and rings and checked and now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
-                checked = None  # look again until every picture has its tiles
-            if lake_id not in again and (not rings or (checked and now - checked < refresh) or looked >= PICTURES_PER_RUN):
-                continue
-            if lake_id not in again:
-                looked += 1
-            days = sentinel2.FIRST_SEARCH_DAYS if first else sentinel2.SEARCH_DAYS
-            started, units = time.monotonic(), sentinel2.units_spent
-            try:
-                latest, mostly_clear, clearest = sentinel2.choose(
-                    sentinel2.cloud_by_day(client, rings[0], today - timedelta(days=days), today)
-                )
-                body = _picture_meta(client, out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, sharp_ok)
-                if body.get("latest"):
-                    _club_cloud(client, body["latest"], (areas or {}).get(lake_id, {}), old.get("latest"))
-            except sentinel2.Deferred:
-                timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_spent - units)
-                if lake_id in again:
-                    print(f"  picture {lake_id}: Copernicus refused it twice again (429); first in the next run")
-                    deferred.append(lake_id)
-                else:
-                    print(f"  picture {lake_id}: Copernicus refused it twice (429); asked again at the end")
-                    again.add(lake_id)
-                continue
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code == 401:  # the sign-in lasts minutes; renew it once
-                    client.close()
-                    client = sentinel2.client()
-                    if client is None:
-                        return
-                print(f"  picture {lake_id}: HTTP {e.response.status_code} {e.response.text[:200]}")
-                continue
-            except (httpx.HTTPError, KeyError, ValueError) as e:
-                print(f"  picture {lake_id}: {e!r}")
-                continue
-            timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_spent - units)
-            body.update(checkedAt=now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
-            _upload_waiting()  # the pictures first, then the file that names them
-            write(meta_path, body)
-            shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
-            print(f"  picture {lake_id}: latest {shown['latest']}, clearest {shown['clearest']}")
+        run.look_at(queue, pictures_at_once())
     finally:
         call_log.set_part(None)
-        if client is not None:
-            client.close()
-        if DEFERRED_PICTURES is not None and (deferred or deferred_before):
-            try:
-                if deferred:
-                    DEFERRED_PICTURES.write_text(json.dumps({"lakes": sorted(deferred)}), encoding="utf-8")
+        for c in run.clients:
+            c.close()
+        _keep_deferred(run.deferred, deferred_before)
+
+
+class PictureJob(NamedTuple):
+    """One lake's look in this run."""
+
+    lake_id: str
+    rings: list
+    old: dict  # the lake's satellite file so far
+    first: bool  # searched over a whole year
+    sharp_ok: bool  # may fetch sharp tiles (used lakes)
+
+
+class PictureLooks:
+    """One run's picture looks: which lakes are due, each lake's look, and the lakes Copernicus refused."""
+
+    def __init__(self, out: Path, used: set[str], now: datetime, places: dict, areas: dict) -> None:
+        self.out, self.used, self.now, self.places, self.areas = out, used, now, places, areas
+        self.today = now.date()
+        self.clients: list = []  # the sign-in's clients; a 401 renews it, the old ones are closed at the end
+        self.renew = threading.Lock()
+        self.signed_out = threading.Event()
+        self.looked = 0
+        self.deferred: list[str] = []  # refused twice again: first in the next run
+        self.again: set[str] = set()  # refused twice: asked again at the end of this run
+
+    def look_at(self, queue: list[str], at_once: int) -> None:
+        if at_once <= 1:
+            for lake_id in _queue(queue, self.deferred, self.again):
+                job = self.due(lake_id)
+                if job is not None:
+                    self.outcome(lake_id, self.look(job))
+            return
+        # PICTURES_AT_ONCE lakes side by side (trial, owner 10 Dec 2026); the pacer keeps the
+        # requests and units of all of them below Copernicus' limits. Lakes refused twice are
+        # asked again at the end, one after another, as with one at a time.
+        jobs = [job for job in (self.due(lake_id) for lake_id in queue) if job is not None]
+        with ThreadPoolExecutor(at_once, thread_name_prefix="pictures") as pool:
+            for job, result in zip(jobs, pool.map(self.look, jobs), strict=True):
+                self.outcome(job.lake_id, result)
+        for lake_id in sorted(self.again):
+            job = self.due(lake_id)
+            if job is not None:
+                self.outcome(lake_id, self.look(job))
+
+    def due(self, lake_id: str) -> PictureJob | None:
+        """The lake's look when it is to be looked at in this run, else None."""
+        if self.signed_out.is_set():
+            return None
+        rings = self.places.get(lake_id) or outlines.load(lake_id)
+        old = _read_json(self.out / "lakes" / lake_id / "satellite")
+        version = old.get("searchVersion", 0)
+        first = version < PICTURE_FIRST_SEARCH_BEFORE
+        checked = None if version != PICTURE_SEARCH_VERSION or "checkedAt" not in old else datetime.fromisoformat(old["checkedAt"])
+        refresh = PICTURE_REFRESH["used" if lake_id in self.used else "other"]
+        sharp_ok = lake_id in self.used
+        if sharp_ok and rings and checked and self.now - checked >= SHARP_RETRY and _lacks_sharp(old, rings[0]):
+            checked = None  # look again until every picture has its tiles
+        if lake_id not in self.again and (not rings or (checked and self.now - checked < refresh) or self.looked >= PICTURES_PER_RUN):
+            return None
+        if lake_id not in self.again:
+            self.looked += 1
+        return PictureJob(lake_id, rings, old, first, sharp_ok)
+
+    def look(self, job: PictureJob) -> str:
+        """One lake's look: "done", "deferred" (refused twice) or "failed"."""
+        lake_id = job.lake_id
+        if self.signed_out.is_set():
+            return "failed"
+        call_log.set_part(lake_id in self.used)
+        started, units = time.monotonic(), sentinel2.units_here()
+        c = self.clients[-1]
+        try:
+            body, staged = self.search(c, job)
+        except sentinel2.Deferred:
+            timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
+            return "deferred"
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 401:  # the sign-in lasts minutes; renew it once
+                self.sign_in_again(c)
+            print(f"  picture {lake_id}: HTTP {e.response.status_code} {e.response.text[:200]}")
+            return "failed"
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            print(f"  picture {lake_id}: {e!r}")
+            return "failed"
+        finally:
+            call_log.set_part(None)
+        timing.item("pictures", lake_id, time.monotonic() - started, None, sentinel2.units_here() - units)
+        body.update(checkedAt=self.now.replace(microsecond=0).isoformat(), searchVersion=PICTURE_SEARCH_VERSION)
+        _commit_staged(staged)  # the new pictures take their places with the file that names them
+        _upload_waiting()  # the pictures first, then the file that names them
+        write(self.out / "lakes" / lake_id / "satellite", body)
+        shown = {k: (body.get(k) or {}).get("date") for k in ("latest", "clearest")}
+        print(f"  picture {lake_id}: latest {shown['latest']}, clearest {shown['clearest']}")
+        return "done"
+
+    def search(self, c, job: PictureJob) -> tuple[dict, list]:
+        """Searches the lake's passes and stages its pictures; returns the new satellite file and the staged pictures.
+        On any error the staged pictures are dropped and the old ones stay with the old file."""
+        lake_id, rings, old = job.lake_id, job.rings, job.old
+        days = sentinel2.FIRST_SEARCH_DAYS if job.first else sentinel2.SEARCH_DAYS
+        staged: list = []
+        try:
+            latest, mostly_clear, clearest = sentinel2.choose(
+                sentinel2.cloud_by_day(c, rings[0], self.today - timedelta(days=days), self.today)
+            )
+            body = _picture_meta(
+                self.out / "lakes" / lake_id, rings[0], old, Found(latest, clearest, mostly_clear), Render(c, job.sharp_ok, staged)
+            )
+            if body.get("latest"):
+                _club_cloud(c, body["latest"], self.areas.get(lake_id, {}), old.get("latest"))
+        except BaseException:
+            _discard_staged(staged)
+            raise
+        return body, staged
+
+    def sign_in_again(self, c) -> None:
+        """After a 401 with client `c`: one new sign-in for all threads; none means no more pictures in this run."""
+        with self.renew:
+            if self.clients[-1] is c:
+                fresh = sentinel2.client()
+                if fresh is None:
+                    self.signed_out.set()
                 else:
-                    DEFERRED_PICTURES.unlink(missing_ok=True)
-            except OSError as e:
-                print(f"  deferred pictures not kept: {e!r}")
+                    self.clients.append(fresh)
+
+    def outcome(self, lake_id: str, result: str) -> None:
+        if result != "deferred":
+            return
+        if lake_id in self.again:
+            print(f"  picture {lake_id}: Copernicus refused it twice again (429); first in the next run")
+            self.deferred.append(lake_id)
+        else:
+            print(f"  picture {lake_id}: Copernicus refused it twice (429); asked again at the end")
+            self.again.add(lake_id)
+
+
+def _keep_deferred(deferred: list[str], deferred_before: set[str]) -> None:
+    """Keeps the lakes refused twice again for the next run (or drops the file when there are none)."""
+    if this_run.deferred_pictures is None or not (deferred or deferred_before):
+        return
+    try:
+        if deferred:
+            this_run.deferred_pictures.write_text(json.dumps({"lakes": sorted(deferred)}), encoding="utf-8")
+        else:
+            this_run.deferred_pictures.unlink(missing_ok=True)
+    except OSError as e:
+        print(f"  deferred pictures not kept: {e!r}")
 
 
 def _queue(lakes: list[str], deferred: list[str], again: set[str]):
@@ -1419,14 +1821,14 @@ def _upload(path: Path) -> None:
     with the Pi's daily full copy, while the satellite file naming them went up at
     once: phones then kept an older picture under the new day's address.
     """
-    if UPLOADER is not None:
-        UPLOADER.add(path)
+    if this_run.uploader is not None:
+        this_run.uploader.add(path)
 
 
 def _upload_waiting() -> None:
     """Sends what is waiting now, so pictures are online before the file that names them."""
-    if UPLOADER is not None:
-        UPLOADER.send()
+    if this_run.uploader is not None:
+        this_run.uploader.send()
 
 
 def _same_drawing(before: dict | None, entry: dict) -> dict | None:
@@ -1443,7 +1845,85 @@ def _same_drawing(before: dict | None, entry: dict) -> dict | None:
     return before if before.get("v", entry.get("v")) == entry.get("v") else None
 
 
-def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostly_clear=None, sharp_ok: bool = True) -> dict:
+STAGED = ".new"
+
+
+def _staged(path: Path, staged: list) -> Path:
+    """Where a new picture file (or tiles folder) is written until its lake's look is complete.
+
+    A look writes several files: the pictures, their tiles and overview, then the cloud around
+    each club. When a later step failed, the new jpg was already in place beside the old
+    satellite file, which then named it with the old day and frame (stale copies audit #14,
+    12 Dec 2026). Now the new files wait under "<name>.new" and take their places, with
+    their uploads, only together with the satellite file that names them (_commit_staged).
+    """
+    tmp = path.with_name(path.name + STAGED)
+    if tmp.is_dir():
+        shutil.rmtree(tmp)
+    staged.append((tmp, path))
+    return tmp
+
+
+def _current(path: Path, staged: list) -> Path:
+    """The file as this look has it: the staged one when it wrote a new one, else the one in place."""
+    return next((tmp for tmp, final in staged if final == path), path)
+
+
+def _commit_staged(staged: list) -> None:
+    """Puts a look's new files in their places and hands them to the uploader; then the clean-ups."""
+    for item in staged:
+        if callable(item):
+            continue
+        tmp, final = item
+        if tmp.is_dir():
+            shutil.rmtree(final, ignore_errors=True)
+            tmp.rename(final)
+            for tile in sorted(final.iterdir()):
+                _upload(tile)
+        else:
+            os.replace(tmp, final)
+            _upload(final)
+    for item in staged:
+        if callable(item):
+            item()
+    staged.clear()
+
+
+def _discard_staged(staged: list) -> None:
+    """Drops a failed look's new files: the old ones stay beside the old satellite file."""
+    for item in staged:
+        if callable(item):
+            continue
+        tmp = item[0]
+        if tmp.is_dir():
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            tmp.unlink(missing_ok=True)
+    staged.clear()
+
+
+class Found(NamedTuple):
+    """The passes a look chose (sentinel2.choose); None where nothing is new."""
+
+    latest: object
+    clearest: object
+    mostly_clear: object = None
+
+
+class Render(NamedTuple):
+    """How a look draws: its Copernicus client, whether the lake gets its 10 m tiles (`sharp_ok`), and
+    `staged`, the look's list of new files (_staged), put in place by the caller with the satellite
+    file; without it they are put in place before _picture_meta returns."""
+
+    client: object = None
+    sharp_ok: bool = True
+    staged: list | None = None
+
+
+DRAW_HERE = Render()
+
+
+def _picture_meta(folder: Path, ring, old: dict, found: Found, render: Render = DRAW_HERE) -> dict:
     """The satellite file's picture part, rendering the pictures that are new.
 
     A third, "mostly clear" picture is added only when it is newer than the
@@ -1453,6 +1933,8 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
     while someone uses them (`sharp_ok`): for all 19 they would take about
     44 % of the free Copernicus processing units (owner's pick 2026-10-26).
     """
+    latest, clearest, mostly_clear = found
+    client, sharp_ok, staged = render
     bbox, width, height = sentinel2.frame(ring)
     sharp = sentinel2.sharp_size(bbox) if sharp_ok else None
     body = {k: v for k, v in old.items() if k in ("ice",)}
@@ -1466,84 +1948,118 @@ def _picture_meta(client, folder: Path, ring, old: dict, latest, clearest, mostl
             "rows": grid[-1][0] + 1,
             "columns": grid[-1][1] + 1,
         }
+    own = staged is None
+    staged = [] if own else staged
+    _drop_left_staged(folder)
+    frame = PictureFrame(client, folder, bbox, width, height, sharp, staged)
     # The tiles follow from the frame, so gaining or losing them keeps the pictures.
     old_frame = old.get("bbox") == body["bbox"] and old.get("width") == width
-    for kind, found in (("latest", latest), ("clearest", clearest)):
+    if latest is not None or clearest is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+    for kind, chosen in (("latest", latest), ("clearest", clearest)):
         before = old.get(kind) if old_frame else None
-        if found is None:  # nothing new: keep showing the last one
+        if chosen is None:  # nothing new: keep showing the last one
             if before:
                 body[kind] = before if sharp else {k: v for k, v in before.items() if k not in ("tiles", "overview")}
             continue
-        entry = {"date": found.day.isoformat(), "lakeCloud": round(found.lake_cloud, 2), "image": f"satellite-{kind}.jpg"}
-        path = folder / entry["image"]
-        folder.mkdir(parents=True, exist_ok=True)
-        if before and before.get("date") == entry["date"] and path.exists():
-            if before.get("gap"):
-                entry["gap"] = before["gap"]  # already there
-        elif kind == "clearest" and latest is not None and found.day == latest.day:
-            path.write_bytes((folder / "satellite-latest.jpg").read_bytes())  # the same pass
-            _upload(path)
-            if body["latest"].get("gap"):
-                entry["gap"] = body["latest"]["gap"]
-        else:
-            data, gap = sentinel2.picture(client, bbox, width, height, found.day)
-            path.write_bytes(data)
-            _upload(path)
-            if gap:
-                entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
-        entry["v"] = _picture_version(path)
-        if sharp:
-            same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
-            entry.update(_sharp(client, folder, kind, bbox, sharp, found.day, _same_drawing(before, entry), same))
-        body[kind] = entry
+        same = body["latest"] if kind == "clearest" and latest is not None and chosen.day == latest.day else None
+        body[kind] = _picture_entry(frame, kind, chosen, before, same)
     clear_day = (body.get("clearest") or {}).get("date", "")
     if mostly_clear and latest and mostly_clear.day != latest.day and mostly_clear.day.isoformat() > clear_day:
-        before = old.get("mostlyClear") if old_frame else None
-        entry = {
-            "date": mostly_clear.day.isoformat(),
-            "lakeCloud": round(mostly_clear.lake_cloud, 2),
-            "image": "satellite-mostly-clear.jpg",
-        }
-        path = folder / entry["image"]
-        if before and before.get("date") == entry["date"] and path.exists():
-            if before.get("gap"):
-                entry["gap"] = before["gap"]
-        else:
-            data, gap = sentinel2.picture(client, bbox, width, height, mostly_clear.day)
-            path.write_bytes(data)
-            _upload(path)
-            if gap:
-                entry["gap"] = gap
-        entry["v"] = _picture_version(path)
-        if sharp:
-            entry.update(_sharp(client, folder, "mostly-clear", bbox, sharp, mostly_clear.day, _same_drawing(before, entry)))
-        body["mostlyClear"] = entry
+        body["mostlyClear"] = _picture_entry(frame, "mostly-clear", mostly_clear, old.get("mostlyClear") if old_frame else None, None)
     shown = (body.get("latest"), body.get("mostlyClear"), body.get("clearest"))
     years = sorted({e["date"][:4] for e in shown if e})
     if years:
         body["attribution"] = f"Contains modified Copernicus Sentinel data {', '.join(years)}"
-    (folder / "satellite.jpg").unlink(missing_ok=True)  # the single picture of the first version
-    # Sharp files of pictures no longer shown, or of a lake that no longer needs them.
-    kept = {e.get(k) for e in shown if e for k in ("tiles", "overview")}
+    staged.append(functools.partial(_clean_up_pictures, folder, {e.get(k) for e in shown if e for k in ("tiles", "overview")}))
+    if own:
+        try:
+            _commit_staged(staged)
+        except BaseException:
+            _discard_staged(staged)
+            raise
+    return body
+
+
+class PictureFrame(NamedTuple):
+    """What every picture of one lake's look shares."""
+
+    client: object
+    folder: Path
+    bbox: tuple
+    width: int
+    height: int
+    sharp: tuple | None  # the 10 m size when the lake gets tiles
+    staged: list  # the look's new files (_staged)
+
+
+def _drop_left_staged(folder: Path) -> None:
+    """Removes staged files left by a run that stopped in the middle of a look."""
+    if folder.is_dir():
+        for left in folder.glob(f"*{STAGED}"):
+            shutil.rmtree(left) if left.is_dir() else left.unlink()
+
+
+def _picture_entry(frame: PictureFrame, kind: str, found, before: dict | None, same: dict | None) -> dict:
+    """One picture's entry, rendering it when it is new. `before`: its entry from the last look (same frame);
+    `same`: the latest picture's entry when this one is the same pass (its file is copied)."""
+    entry = {"date": found.day.isoformat(), "lakeCloud": round(found.lake_cloud, 2), "image": f"satellite-{kind}.jpg"}
+    path = frame.folder / entry["image"]
+    if before and before.get("date") == entry["date"] and path.exists() and not _tiles_now(before, frame.sharp, frame.bbox):
+        if before.get("gap"):
+            entry["gap"] = before["gap"]  # already there
+    elif same is not None:
+        _staged(path, frame.staged).write_bytes(_current(frame.folder / "satellite-latest.jpg", frame.staged).read_bytes())
+        if same.get("gap"):
+            entry["gap"] = same["gap"]
+    else:
+        data, gap = sentinel2.picture(frame.client, frame.bbox, frame.width, frame.height, found.day)
+        _staged(path, frame.staged).write_bytes(data)
+        if gap:
+            entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
+    entry["v"] = _picture_version(_current(path, frame.staged))
+    if frame.sharp:
+        entry.update(_sharp(frame, kind, found.day, _same_drawing(before, entry), same))
+    return entry
+
+
+def _clean_up_pictures(folder: Path, kept: set) -> None:
+    """Removes the single picture of the first version, and the sharp files of pictures no longer
+    shown, or of a lake that no longer needs them (`kept`: the tiles and overviews still named)."""
+    (folder / "satellite.jpg").unlink(missing_ok=True)
     for kind in ("latest", "clearest", "mostly-clear"):
         if f"satellite-{kind}-tiles" not in kept and (folder / f"satellite-{kind}-tiles").exists():
             shutil.rmtree(folder / f"satellite-{kind}-tiles")
         if f"satellite-{kind}-overview.jpg" not in kept:
             (folder / f"satellite-{kind}-overview.jpg").unlink(missing_ok=True)
-    return body
 
 
-sharp_tiles_left = SHARP_TILES_PER_RUN
+_SHARP_LOCK = threading.Lock()
 
 
-def _sharp(client, folder: Path, kind: str, bbox, size, day, before: dict | None, same: dict | None = None) -> dict:
+def _tiles_now(before: dict, sharp, bbox) -> bool:
+    """Whether a picture kept from an earlier run gets its 10 m tiles in this run, so it is drawn again with them.
+
+    Tiles that waited for a later run (SHARP_TILES_PER_RUN) were drawn from Copernicus's data of
+    that run, which can have been filled in since the picture was drawn; with the picture's "v"
+    they showed another drawing in the full view than the card (stale copies audit #15, 12 Dec
+    2026). Drawn in the same run, both come from the same data, and the picture's "v" tells the
+    phones it is new. Only when this run's share of tiles has room for them.
+    """
+    if not sharp or before.get("tiles"):
+        return False
+    with _SHARP_LOCK:
+        return this_run.sharp_tiles_left >= len(sentinel2.tiles(bbox, *sharp))
+
+
+def _sharp(frame: PictureFrame, kind: str, day, before: dict | None, same: dict | None = None) -> dict:
     """Renders one picture at 10 m in tiles (and an overview for the biggest lakes) unless it is already there.
 
     `same` is the entry of another picture of the same pass, whose files are copied.
-    Tiles are written to a fresh folder that replaces the old one once complete,
-    so a failed run leaves the old tiles beside the old satellite file.
+    Tiles are written to a fresh folder that replaces the old one with the satellite file
+    (the frame's `staged`, see _staged), so a failed run leaves the old tiles beside the old satellite file.
     """
-    global sharp_tiles_left
+    client, folder, bbox, size, staged = frame.client, frame.folder, frame.bbox, frame.sharp, frame.staged
     tiles_dir = f"satellite-{kind}-tiles"
     grid = sentinel2.tiles(bbox, *size)
     overview = sentinel2.overview_size(*size)
@@ -1556,29 +2072,26 @@ def _sharp(client, folder: Path, kind: str, bbox, size, day, before: dict | None
     if before and before.get("date") == day.isoformat() and before.get("tiles") == tiles_dir and complete:
         return fields
     copy = same if same and same.get("tiles") and (not overview or same.get("overview")) else None
-    if not copy and sharp_tiles_left < len(grid):
-        return {}  # in a later run
     if not copy:
-        sharp_tiles_left -= len(grid)
-    new = folder / f"{tiles_dir}.new"
-    shutil.rmtree(new, ignore_errors=True)
+        with _SHARP_LOCK:  # lakes looked at side by side (PICTURES_AT_ONCE) share the budget
+            if this_run.sharp_tiles_left < len(grid):
+                return {}  # in a later run
+            this_run.sharp_tiles_left -= len(grid)
+    own = staged is None
+    staged = [] if own else staged
+    new = _staged(folder / tiles_dir, staged)
     new.mkdir(parents=True)
     if copy:
-        shutil.copytree(folder / copy["tiles"], new, dirs_exist_ok=True)
+        shutil.copytree(_current(folder / copy["tiles"], staged), new, dirs_exist_ok=True)
     else:
         for row, col, box, w, h in grid:
             (new / f"{row}-{col}.jpg").write_bytes(sentinel2.jpeg(client, box, w, h, day))
     if overview:
-        if copy:
-            data = (folder / copy["overview"]).read_bytes()
-        else:
-            data = sentinel2.jpeg(client, bbox, *overview, day)
-        (folder / fields["overview"]).write_bytes(data)
-        _upload(folder / fields["overview"])
-    shutil.rmtree(folder / tiles_dir, ignore_errors=True)
-    new.rename(folder / tiles_dir)
-    for tile in sorted((folder / tiles_dir).iterdir()):
-        _upload(tile)
+        data = (_current(folder / copy["overview"], staged).read_bytes() if copy
+                else sentinel2.jpeg(client, bbox, *overview, day))
+        _staged(folder / fields["overview"], staged).write_bytes(data)
+    if own:
+        _commit_staged(staged)
     return fields
 
 
@@ -1603,10 +2116,6 @@ def unchanged(path: Path, body) -> bool:
     return strip(old) == strip(json.loads(json.dumps(body, ensure_ascii=False)))
 
 
-# The run's State.file_prints; None writes as before, comparing with each published file in full.
-FILE_PRINTS: dict[str, tuple[str, int, int]] | None = None
-# The output folder; the prints are kept by path inside it, so they stay short in the state file.
-FILE_PRINTS_ROOT: Path | None = None
 
 
 def content_print(body: dict) -> str:
@@ -1617,7 +2126,7 @@ def content_print(body: dict) -> str:
 
 def _print_key(path: Path) -> str:
     try:
-        return path.relative_to(FILE_PRINTS_ROOT).as_posix() if FILE_PRINTS_ROOT else str(path)
+        return path.relative_to(this_run.file_prints_root).as_posix() if this_run.file_prints_root else str(path)
     except ValueError:
         return str(path)
 
@@ -1632,69 +2141,66 @@ def _file_stamp(path: Path) -> tuple[int, int] | None:
 
 # Each changed /v1 file is checked against its schema before it is written (decision 0094).
 # Report only for now: a file that doesn't fit is still published; the run's info says so.
-SCHEMA_CHECK: file_schema.Checker | None = None
-SCHEMA_SECONDS = 0.0
 SCHEMA_LINES_MAX = 3  # problems printed per run; the rest are only counted
 # The check must not slow the run noticeably: past this many seconds in a run, the remaining
 # files are counted as skipped. In the cloud a club forecast took about 3 ms and the sample
 # lake view about 14 ms (4 Dec 2026); the Pi is several times slower, so the run info's
 # schema_s shows what it really costs there.
-SCHEMA_BUDGET_S = 10.0
-SCHEMA_SKIPPED = 0
+# 30 s since 12 Dec 2026 (owner: every file checked): 5-12 Dec on the Pi a file took about
+# 18 ms, so an all-club run's ~935 files need about 17 s; 10 s skipped ~370 of them.
+# Re-checked with the week's results (schema_skipped > 0 or schema_s near the limit -> raise).
+SCHEMA_BUDGET_S = 30.0
 
 
 def check_schema(path: Path, body) -> None:
-    global SCHEMA_SECONDS, SCHEMA_SKIPPED
-    if SCHEMA_SECONDS >= SCHEMA_BUDGET_S:
-        SCHEMA_SKIPPED += 1
+    if this_run.schema_seconds >= SCHEMA_BUDGET_S:
+        this_run.schema_skipped += 1
         return
     started = time.perf_counter()
-    bad_before = SCHEMA_CHECK.bad
-    found = SCHEMA_CHECK.check(_print_key(path), body)
+    bad_before = this_run.schema_check.bad
+    found = this_run.schema_check.check(_print_key(path), body)
     if found and bad_before < SCHEMA_LINES_MAX:
         print(f"  schema: {_print_key(path)} {found[0]}" + (f" (+{len(found) - 1} more)" if len(found) > 1 else ""), flush=True)
-    SCHEMA_SECONDS += time.perf_counter() - started
+    this_run.schema_seconds += time.perf_counter() - started
 
 
 def schema_info() -> dict:
     """The run info's schema figures: the result, files checked and not fitting, and the seconds it took."""
-    if SCHEMA_CHECK is None:
+    if this_run.schema_check is None:
         return {}
-    return {"schema": SCHEMA_CHECK.result(), "schema_checked": SCHEMA_CHECK.checked,
-            "schema_bad": SCHEMA_CHECK.bad, "schema_skipped": SCHEMA_SKIPPED, "schema_s": round(SCHEMA_SECONDS, 2)}
+    return {"schema": this_run.schema_check.result(), "schema_checked": this_run.schema_check.checked,
+            "schema_bad": this_run.schema_check.bad, "schema_skipped": this_run.schema_skipped, "schema_s": round(this_run.schema_seconds, 2),
+            # Fields that may be null, counted so a bug that empties them shows (owner, 12 Dec 2026).
+            "schema_nulls": {path: {"null": n, "all": total} for path, (n, total) in sorted(this_run.schema_check.nulls.items())}}
 
 
 def write(path: Path, body) -> None:
-    if path.parent.is_file():  # the lake list used to be a file at v1/lakes
-        path.parent.unlink()
-    printed = FILE_PRINTS is not None and isinstance(body, dict)
+    printed = this_run.file_prints is not None and isinstance(body, dict)
     if printed:
         # Reading a published file back (up to ~3 MB for a lake view) took most of a lake view's
         # time on the Pi once views were built with numpy (Nov 2026). The print kept from the last
         # run tells the same, as long as the file is still the one it was kept for (same size and
         # modification time); otherwise, or with no print yet, the file is read back as before.
         key, now_print, stamp = _print_key(path), content_print(body), _file_stamp(path)
-        kept = FILE_PRINTS.get(key)
-        if kept is not None and stamp is not None and tuple(kept[1:]) == stamp:
-            same = kept[0] == now_print
-        else:
-            same = unchanged(path, body)
+        kept = this_run.file_prints.get(key)
+        printed_same = kept is not None and stamp is not None and tuple(kept[1:]) == stamp
+        same = kept[0] == now_print if printed_same else unchanged(path, body)
         if same:
             if stamp is not None:
-                FILE_PRINTS[key] = (now_print, *stamp)
+                this_run.file_prints[key] = (now_print, *stamp)
             return
     elif unchanged(path, body):
         return
-    if SCHEMA_CHECK is not None:
+    if this_run.schema_check is not None:
         check_schema(path, body)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.replace(path)
     if printed and (stamp := _file_stamp(path)) is not None:
-        FILE_PRINTS[key] = (now_print, *stamp)
-    if UPLOADER is not None:
-        UPLOADER.add(path)
+        this_run.file_prints[key] = (now_print, *stamp)
+    if this_run.uploader is not None:
+        this_run.uploader.add(path)
 
 
 class Uploader:
@@ -1773,10 +2279,8 @@ class Uploader:
         """The bytes of each file in one upload (bytes_out in the status file and the call lines)."""
         sizes = {}
         for name in names:
-            try:
+            with contextlib.suppress(OSError):
                 sizes[name] = (self.out / name).stat().st_size
-            except OSError:
-                pass
         return sizes
 
     def _counted(self) -> bool:
@@ -1792,11 +2296,6 @@ class Uploader:
               + (f"; {failed} failed, left to the copy after the run" if failed else ""), flush=True)
 
 
-UPLOADER: Uploader | None = None
-# Lakes whose pictures Copernicus refused twice (429) in a run: first in the next run.
-DEFERRED_PICTURES: Path | None = None
-# Folder of the long-running water temperature log (water_log.py); set next to --state, else no log.
-WATER_LOG: Path | None = None
 # UTC hour of the publish run that asks the station lakes (water_log.STATION_LAKES), once a night.
 # The ask comes after the club forecasts and lake views, so not with the run's own GKD asks at its
 # start, and an hour after the model check's 01:05 UTC GKD pull (agreed with the GKD thread, 17 Nov 2026).
@@ -1805,7 +2304,7 @@ STATION_LAKE_PAUSE_S = 5
 
 
 def start_uploader(out: Path) -> Uploader | None:
-    """The Uploader for PUBLISH_UPLOAD, or None when it is not set (GitHub Pages, tests)."""
+    """The Uploader for PUBLISH_UPLOAD, or None when it is not set (a local run, tests)."""
     command = os.environ.get("PUBLISH_UPLOAD")
     if not command:
         return None
@@ -1816,16 +2315,47 @@ def start_uploader(out: Path) -> Uploader | None:
         return None
 
 
-SITE_FILES = "site-files.txt.gz"
-DELETED_FILES = "deleted-files.txt"
+SITE_FILES = "site_files.txt.gz"
+DELETED_FILES = "deleted_files.txt"
+# Most club or lake folders one run removes (or a tenth of them, when more): more than that looks like
+# a catalogue that did not load whole, so nothing is removed and the line says so (stale copies audit #13).
+GONE_PLACES_MAX = 25
+
+
+def remove_gone_places(out: Path, clubs) -> tuple[int, int] | None:
+    """Removes the folders of clubs and lakes that are no longer in the catalogue.
+
+    Their files stayed frozen at the last build, so a saved club kept showing an old
+    forecast (stale copies audit #13, 12 Dec 2026). A club keeps clubs/<id>; its water
+    keeps lakes/<lake id>, and a club without an outline lakes/club-<id> (club_places).
+    The files gone then reach deleted_files.txt, so the Pi deletes them on R2 too.
+    Returns (clubs, lakes) removed; None when nothing was removed because too many would go.
+    """
+    clubs = list(clubs)
+    if not clubs:
+        return None
+    keep_clubs = {c.id for c in clubs}
+    keep_lakes = {c.lake_id for c in clubs} | {f"club-{c.id}" for c in clubs}
+    folders = [f for kind in ("clubs", "lakes") if (out / kind).is_dir() for f in sorted((out / kind).iterdir()) if f.is_dir()]
+    gone = [f for f in folders if f.name not in (keep_clubs if f.parent.name == "clubs" else keep_lakes)]
+    most = max(GONE_PLACES_MAX, len(folders) // 10)
+    if len(gone) > most:
+        print(f"  gone places: {len(gone)} club or lake folders not in the catalogue, more than {most}: none removed, check the catalogue")
+        return None
+    for folder in gone:
+        shutil.rmtree(folder, ignore_errors=True)
+    removed = (sum(f.parent.name == "clubs" for f in gone), sum(f.parent.name == "lakes" for f in gone))
+    if gone:
+        print(f"  gone places: removed {removed[0]} club and {removed[1]} lake folders ({', '.join(f.parent.name + '/' + f.name for f in gone[:5])}{' …' if len(gone) > 5 else ''})")
+    return removed
 
 
 def record_deleted_files(out: Path, folder: Path | None) -> int | None:
     """Writes which published files are gone since the last run, for the Pi's last copy to R2.
 
     Every file under `out` is listed (paths relative to it) and kept next to the state
-    (site-files.txt.gz, about 15 KB). The paths in the last run's list that are not on disk
-    any more go to deleted-files.txt, one per line (an empty file: nothing gone). That
+    (site_files.txt.gz, about 15 KB). The paths in the last run's list that are not on disk
+    any more go to deleted_files.txt, one per line (an empty file: nothing gone). That
     covers every way a file goes, whichever part of the publisher removed it. The Pi can
     then delete just those on R2 instead of comparing the whole site (decision 0081).
     The file only ever names the gap between two runs: when a run skips its last copy,
@@ -1862,8 +2392,8 @@ def usage_now() -> tuple[set[str], set[str], bool]:
     """Club and lake ids in use, and whether the usage counter answered.
 
     Only clubs and lakes people actually load count as used, so entering a
-    club's launch point costs nothing until someone uses it. Until the
-    counter is set up, the confirmed clubs in data/locations.json stand in.
+    club's launch point costs nothing until someone uses it. When the
+    counter does not answer, the confirmed clubs in data/locations.json stand in.
     """
     counted = usage.used(7) if usage else None
     if counted is None:
@@ -1899,8 +2429,11 @@ def capped(week: dict[str, int], today: dict[str, int], most: int) -> set[str]:
 def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: datetime) -> None:
     """The weather maps around every club, once per ICON-D2 run."""
     try:
-        from rowfrog.sources import icon_d2_maps  # needs numpy and eccodes (the satellite extra)
+        from rowfrog.sources import (
+            icon_d2_maps,  # needs numpy and eccodes (the satellite extra)
+        )
 
+        icon_d2_maps.CELLS_DIR = this_run.map_cells
         run = icon_d2_maps.build(out, [(c.launch_point.lat, c.launch_point.lon) for c in clubs], now, state.maps_run)
     except Exception as e:  # the maps must never stop the forecasts
         print(f"  weather maps failed: {type(e).__name__}: {e}")
@@ -1910,12 +2443,58 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
         print(f"Weather maps from the ICON-D2 run of {run:%Y-%m-%d %H} UTC, {icon_d2_maps.requests_made} DWD requests")
         # The maps are written by icon_d2_maps, not by write(), so they go to PUBLISH_UPLOAD here; before,
         # only the Pi's last full copy sent them (Pi project, 29 Nov 2026: so that copy can go).
-        if UPLOADER is not None:
-            for path in sorted((out / "maps").rglob("*")):
+        # This run's files first, then the index that names their folder (stale copies audit #6, 12 Dec
+        # 2026: in one batch, a phone could read the new index before the files, or the other way round).
+        if this_run.uploader is not None:
+            for path in sorted((out / "maps" / icon_d2_maps.run_folder(run)).rglob("*")):
                 if path.is_file():
-                    UPLOADER.add(path)
+                    this_run.uploader.add(path)
+            this_run.uploader.send()
+            this_run.uploader.add(out / "maps" / "index")
     else:
         print("Weather maps: no newer ICON-D2 run")
+
+
+# Lakes whose view inputs load side by side. Loading is mostly waiting for answers (the lake's
+# DWD warnings, its water reading); one after another, a slow DWD morning made the 9 Dec 2026
+# 07:00 lake reload take 877 s for this step. The owner agreed 4 on 6 Dec 2026 (decision 0104) (Pi run study 5:
+# 1,996 -> 361 s simulated); LAKE_INPUTS_AT_ONCE=1 loads them one after another, as before.
+# Shared loaders (warning areas, lake warnings, stations) still send one request (api.py).
+LAKE_INPUTS_AT_ONCE = 4
+
+
+def lake_inputs_at_once() -> int:
+    try:
+        return max(1, int(os.environ.get("LAKE_INPUTS_AT_ONCE", LAKE_INPUTS_AT_ONCE)))
+    except ValueError:
+        return LAKE_INPUTS_AT_ONCE
+
+
+def lake_view_inputs(lake_ids: list[str]) -> list[tuple]:
+    """Each lake's view inputs (api.lake_view_inputs), in the order of `lake_ids`, at most
+    lake_inputs_at_once() loading at a time in one event loop. A lake that fails is left out
+    with a line saying why; the others go on."""
+
+    async def one(lake_id: str, gate: asyncio.Semaphore):
+        async with gate:
+            started = time.monotonic()
+            try:
+                return await api.lake_view_inputs(lake_id)
+            except Unavailable as e:
+                print(f"  lake view {lake_id}: HTTP {e.status_code} {str(e.detail)[:120]}")
+            except Exception as e:
+                print(f"  lake view {lake_id}: {type(e).__name__}: {e}")
+            finally:
+                timing.item("lake view inputs", lake_id, time.monotonic() - started)
+            return None
+
+    async def all_lakes():
+        gate = asyncio.Semaphore(lake_inputs_at_once())
+        return await asyncio.gather(*(one(lake_id, gate) for lake_id in lake_ids))
+
+    if not lake_ids:
+        return []
+    return [x for x in asyncio.run(all_lakes()) if x is not None]
 
 
 def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
@@ -1924,88 +2503,56 @@ def lake_views(out: Path, lake_ids: list[str], workers: int | None = None,
     are loaded here first (network, shared caches); the building runs in `workers` processes.
     `weather_at`: when each lake's weather came from Open-Meteo, written as the view's
     "weatherAt" so the app can tell an old forecast in a newly written file."""
-    inputs = []
-    for lake_id in lake_ids:
-        try:
-            with timing.timed_item("lake view inputs", lake_id):
-                inputs.append(asyncio.run(api.lake_view_inputs(lake_id)))
-        except HTTPException as e:
-            print(f"  lake view {lake_id}: HTTP {e.status_code} {str(e.detail)[:120]}")
-        except Exception as e:
-            print(f"  lake view {lake_id}: {type(e).__name__}: {e}")
+    inputs = lake_view_inputs(lake_ids)
     # Pure calculation (about 4 s each on the Raspberry Pi 4, Nov 2026); LAKE_VIEW_WORKERS=1 builds them here.
     workers = workers or helper_plan.count("lake views", len(inputs), 2, "LAKE_VIEW_WORKERS")
-    views = done = 0
-    pool_cpus: list[float] = []
+    views = LakeViewWrites(out, weather_at or {})
+    if workers > 1 and len(inputs) > 1:
+        views.in_helpers(inputs, workers)
+    for lake_id, *rest in inputs[views.done:]:
+        views.keep(lake_id, timing.timed(api.lake_view_json, (lake_id, *rest)))
+    return views.written
 
-    def keep(lake_id: str, result) -> None:
-        nonlocal views, done
+
+class LakeViewWrites:
+    """Writes each built lake view as it comes, counting them (written, done) and the helpers' CPU."""
+
+    def __init__(self, out: Path, weather_at: dict[str, datetime]) -> None:
+        self.out, self.weather_at = out, weather_at
+        self.written = self.done = 0
+        self.pool_cpus: list[float] = []
+
+    def keep(self, lake_id: str, result, pooled: bool = False) -> None:
         (body, problem), seconds, cpu = result
         timing.item("lake views", lake_id, seconds, cpu)
         if pooled:
-            pool_cpus.append(cpu)
-        done += 1
+            self.pool_cpus.append(cpu)
+        self.done += 1
         if problem:
             print(f"  lake view {lake_id}: {problem}")
             return
-        if weather_at and lake_id in weather_at:
-            body["weatherAt"] = weather_at[lake_id].replace(microsecond=0).isoformat()
-        write(out / "lakes" / lake_id / "view", body)  # one at a time: a view is about 3 MB in memory
-        views += 1
-        RUN.views.append(lake_id)
+        if lake_id in self.weather_at:
+            body["weatherAt"] = self.weather_at[lake_id].replace(microsecond=0).isoformat()
+        write(self.out / "lakes" / lake_id / "view", body)  # one at a time: a view is about 3 MB in memory
+        self.written += 1
+        this_run.counts.views.append(lake_id)
         if view_is_empty(body):
-            RUN.empty_views.append(lake_id)
+            this_run.counts.empty_views.append(lake_id)
 
-    pooled = workers > 1 and len(inputs) > 1
-    if pooled:
+    def in_helpers(self, inputs: list, workers: int) -> None:
+        """Builds the views in `workers` processes; after a failure the caller builds the rest from `done` on."""
         try:
             starts: list[float] = []
             build = functools.partial(helper_plan.in_helper, functools.partial(timing.timed, api.lake_view_json))
             # "spawn": fresh processes that import rowfrog themselves, not copies of this one.
             with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-                for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs)):
-                    keep(lake_id, result)
+                for (lake_id, *_), (result, start) in zip(inputs, pool.map(build, inputs), strict=True):
+                    self.keep(lake_id, result, pooled=True)
                     if start is not None:
                         starts.append(start)
-            helper_plan.measured("lake views", pool_cpus, starts)
+            helper_plan.measured("lake views", self.pool_cpus, starts)
         except Exception as e:  # a worker died (memory?) or could not start: the rest one after another
-            print(f"  lake views on {workers} cores stopped after {done} of {len(inputs)}: {type(e).__name__}: {e}")
-    pooled = False
-    for lake_id, *rest in inputs[done:]:
-        keep(lake_id, timing.timed(api.lake_view_json, (lake_id, *rest)))
-    return views
-
-
-def input_prints(inputs: api.ClubInputs, now: datetime) -> dict[str, str]:
-    """A short fingerprint of each input a club forecast is built from, and of the hour it starts
-    at (forecasts begin at the current hour). Only measured for now: if a club's prints are all
-    the same as at its last build, its forecast could be kept instead of built again."""
-    prints = {"hour": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H")}
-    for field in dataclasses.fields(inputs):
-        blob = pickle.dumps(getattr(inputs, field.name), protocol=5)
-        prints[field.name] = hashlib.blake2b(blob, digest_size=8).hexdigest()
-    return prints
-
-
-def count_inputs(kept: dict[str, dict[str, str]], club_id: str, prints: dict[str, str]) -> None:
-    """Compares a club's input prints with those of its last build (in `kept`) and keeps the new ones."""
-    last = kept.get(club_id)
-    kept[club_id] = prints
-    if last is None:
-        return
-    RUN.compared_inputs += 1
-    changed = [k for k in prints if last.get(k) != prints[k]]
-    if not changed:
-        RUN.same_inputs += 1
-    for k in changed:
-        RUN.changed_inputs[k] = RUN.changed_inputs.get(k, 0) + 1
-
-
-def inputs_line() -> str:
-    """How many club forecasts had the same inputs as when last built, and what changed how often."""
-    changed = ", ".join(f"{k} {n}" for k, n in sorted(RUN.changed_inputs.items(), key=lambda kv: (-kv[1], kv[0])))
-    return (f"  club inputs: {RUN.same_inputs} of {RUN.compared_inputs} the same as when last built"
-            f"{' (changed: ' + changed + ')' if changed else ''}")
+            print(f"  lake views on {workers} cores stopped after {self.done} of {len(inputs)}: {type(e).__name__}: {e}")
 
 
 # The fewest clubs for which club_forecasts starts worker processes. Below it the main thread is
@@ -2018,59 +2565,72 @@ CLUB_POOL_FROM = 40
 CLUB_INPUTS_AT_ONCE = 4
 
 
-def club_forecasts(part: list[locations.Club], workers: int | None = None, kept: dict[str, dict[str, str]] | None = None,
-                   used: set[str] | None = None):
+def club_forecasts(part: list[locations.Club], workers: int | None = None, used: set[str] | None = None):
     """(club, body, problem) for every club of the part, lake by lake. The inputs are loaded
     here, CLUB_INPUTS_AT_ONCE clubs side by side (default 4; 1 = one after another, as before);
     each lake's clubs are then built in one of `workers` processes while the next lake's inputs
     load. CLUB_WORKERS=1 builds them in this process, as before."""
     workers = workers or helper_plan.count("club builds", len(part), CLUB_POOL_FROM, "CLUB_WORKERS")
-    results: dict[str, tuple[dict | None, str | None]] = {}
+    builds = ClubBuilds(used)
     lakes: dict[str, list[locations.Club]] = {}
     for club in part:
         lakes.setdefault(club.lake_id, []).append(club)
+    load = builds.load
+    at_once = club_inputs_at_once()
+    if at_once > 1:
+        load = _inputs_side_by_side(lakes, builds.results, used, at_once)
+    # Starting the workers costs a few seconds of CPU; a handful of clubs is quicker here.
+    if workers > 1 and len(lakes) > 1 and len(part) >= CLUB_POOL_FROM:
+        builds.in_helpers(lakes, load, workers)
+    else:
+        for clubs in lakes.values():
+            builds.keep(api.club_forecasts_json(load(clubs)))
+    return [(c, *builds.results[c.id]) for c in part]
 
-    def load(clubs: list[locations.Club]) -> list[tuple]:
+
+def club_inputs_at_once() -> int:
+    try:
+        return max(1, int(os.environ.get("CLUB_INPUTS_AT_ONCE", CLUB_INPUTS_AT_ONCE)))
+    except ValueError:
+        return CLUB_INPUTS_AT_ONCE
+
+
+class ClubBuilds:
+    """One part's club forecasts: the clubs' inputs loaded one after another (load), the built
+    forecasts and problems by club id (results), and the helpers' CPU for the helper plan."""
+
+    def __init__(self, used: set[str] | None) -> None:
+        self.used = used
+        self.results: dict[str, tuple[dict | None, str | None]] = {}
+        self.pool_cpus: list[float] = []
+
+    def load(self, clubs: list[locations.Club]) -> list[tuple]:
         task = []
         for club in clubs:
             if club.id not in api.prepared.weather:
-                results[club.id] = (None, "no forecast loaded")
+                self.results[club.id] = (None, "no forecast loaded")
                 continue
             try:
-                with call_log.part(None if used is None else club.id in used), timing.timed_item("club inputs", club.id):
+                with call_log.part(None if self.used is None else club.id in self.used), timing.timed_item("club inputs", club.id):
                     inputs, at = asyncio.run(api.club_inputs(club))
                 task.append((club.id, inputs, at))
-                if kept is not None:
-                    try:
-                        count_inputs(kept, club.id, input_prints(inputs, at))
-                    except Exception as e:  # measuring only: never stops the forecast
-                        print(f"  club inputs {club.id}: {type(e).__name__}: {e}")
-            except HTTPException as e:
-                results[club.id] = (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
+            except Unavailable as e:
+                self.results[club.id] = (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
             except Exception as e:
-                results[club.id] = (None, f"{type(e).__name__}: {e}")
+                self.results[club.id] = (None, f"{type(e).__name__}: {e}")
         return task
 
-    try:
-        at_once = max(1, int(os.environ.get("CLUB_INPUTS_AT_ONCE", CLUB_INPUTS_AT_ONCE)))
-    except ValueError:
-        at_once = CLUB_INPUTS_AT_ONCE
-    if at_once > 1:
-        load = _inputs_side_by_side(lakes, results, kept, used, at_once)
-
-    pool_cpus: list[float] = []
-
-    def keep(rows, pooled: bool = False) -> None:
+    def keep(self, rows, pooled: bool = False) -> None:
         for club_id, body, problem, seconds, cpu in rows:
-            results[club_id] = (body, problem)
+            self.results[club_id] = (body, problem)
             timing.item("club builds", club_id, seconds, cpu)
             if pooled:
-                pool_cpus.append(cpu)
+                self.pool_cpus.append(cpu)
 
-    tasks = []
-    # Starting the workers costs a few seconds of CPU; a handful of clubs is quicker here.
-    if workers > 1 and len(lakes) > 1 and len(part) >= CLUB_POOL_FROM:
-        futures = []
+    def in_helpers(self, lakes: dict[str, list[locations.Club]], load, workers: int) -> None:
+        """Each lake's clubs built in one of `workers` processes while the next lake's inputs load;
+        whatever no helper finished is built here."""
+        tasks, futures = [], []
         try:
             ctx = multiprocessing.get_context("spawn")
             starts: list[float] = []
@@ -2082,78 +2642,76 @@ def club_forecasts(part: list[locations.Club], workers: int | None = None, kept:
                     futures.append(pool.submit(helper_plan.in_helper, api.club_forecasts_json, task))
                 for f in futures:
                     rows, start = f.result()
-                    keep(rows, pooled=True)
+                    self.keep(rows, pooled=True)
                     if start is not None:
                         starts.append(start)
-            helper_plan.measured("club builds", pool_cpus, starts)
+            helper_plan.measured("club builds", self.pool_cpus, starts)
         except Exception as e:  # a worker died (memory?) or could not start: the rest in this process
             print(f"  club forecasts on {workers} cores stopped: {type(e).__name__}: {e}")
         for n, task in enumerate(tasks):  # whatever no worker finished
             if n >= len(futures) or not futures[n].done() or futures[n].exception():
-                keep(api.club_forecasts_json(task))
+                self.keep(api.club_forecasts_json(task))
         for clubs in list(lakes.values())[len(tasks):]:  # lakes not loaded before the stop
-            keep(api.club_forecasts_json(load(clubs)))
-    else:
-        for clubs in lakes.values():
-            keep(api.club_forecasts_json(load(clubs)))
-    return [(c, *results[c.id]) for c in part]
+            self.keep(api.club_forecasts_json(load(clubs)))
 
 
-def _inputs_side_by_side(lakes: dict, results: dict, kept, used, at_once: int):
+def _inputs_side_by_side(lakes: dict, results: dict, used, at_once: int):
     """load() for club_forecasts with `at_once` clubs' inputs loading side by side: one event loop
     in a thread of its own goes through the clubs in order, at most `at_once` at a time; load(clubs)
     waits for that lake's clubs only, so building a lake still overlaps loading the next ones.
     Shared stations, gauges and lakes still send one request (see the shared loaders in api.py)."""
-    done: dict[str, Future] = {lake_id: Future() for lake_id in lakes}
+    loading = SideBySideInputs(lakes, results, used, at_once)
+    threading.Thread(target=loading.run, name="club-inputs", daemon=True).start()
+    return lambda clubs: loading.done[clubs[0].lake_id].result()
 
-    async def one(club, gate):
+
+class SideBySideInputs:
+    """The event loop of _inputs_side_by_side: each lake's loaded inputs land in done[lake_id]."""
+
+    def __init__(self, lakes: dict, results: dict, used, at_once: int) -> None:
+        self.lakes, self.results, self.used, self.at_once = lakes, results, used, at_once
+        self.done: dict[str, Future] = {lake_id: Future() for lake_id in lakes}
+
+    def run(self) -> None:
+        try:
+            asyncio.run(self.all_lakes())
+        except BaseException as e:
+            for f in self.done.values():
+                if not f.done():
+                    f.set_exception(e)
+
+    async def all_lakes(self) -> None:
+        gate = asyncio.Semaphore(self.at_once)
+        jobs = {lake_id: [asyncio.ensure_future(self.one(c, gate)) for c in clubs] for lake_id, clubs in self.lakes.items()}
+        for lake_id, clubs in self.lakes.items():
+            try:
+                outs = await asyncio.gather(*jobs[lake_id])
+            except BaseException as e:
+                self.done[lake_id].set_exception(e)
+                continue
+            task = []
+            for club, (row, problem) in zip(clubs, outs, strict=True):
+                if problem is not None:
+                    self.results[club.id] = problem
+                else:
+                    task.append(row)
+            self.done[lake_id].set_result(task)
+
+    async def one(self, club, gate):
         async with gate:
             if club.id not in api.prepared.weather:
                 return None, (None, "no forecast loaded")
-            call_log.set_part(None if used is None else club.id in used)
+            call_log.set_part(None if self.used is None else club.id in self.used)
             started = time.monotonic()
             try:
                 inputs, at = await api.club_inputs(club)
-            except HTTPException as e:
+            except Unavailable as e:
                 return None, (None, f"HTTP {e.status_code} {str(e.detail)[:120]}")
             except Exception as e:
                 return None, (None, f"{type(e).__name__}: {e}")
             finally:
                 timing.item("club inputs", club.id, time.monotonic() - started)
-            if kept is not None:
-                try:
-                    count_inputs(kept, club.id, input_prints(inputs, at))
-                except Exception as e:  # measuring only: never stops the forecast
-                    print(f"  club inputs {club.id}: {type(e).__name__}: {e}")
             return (club.id, inputs, at), None
-
-    async def all_lakes():
-        gate = asyncio.Semaphore(at_once)
-        jobs = {lake_id: [asyncio.ensure_future(one(c, gate)) for c in clubs] for lake_id, clubs in lakes.items()}
-        for lake_id, clubs in lakes.items():
-            try:
-                outs = await asyncio.gather(*jobs[lake_id])
-            except BaseException as e:
-                done[lake_id].set_exception(e)
-                continue
-            task = []
-            for club, (row, problem) in zip(clubs, outs):
-                if problem is not None:
-                    results[club.id] = problem
-                else:
-                    task.append(row)
-            done[lake_id].set_result(task)
-
-    def run():
-        try:
-            asyncio.run(all_lakes())
-        except BaseException as e:
-            for f in done.values():
-                if not f.done():
-                    f.set_exception(e)
-
-    threading.Thread(target=run, name="club-inputs", daemon=True).start()
-    return lambda clubs: done[clubs[0].lake_id].result()
 
 
 def built(forecast) -> tuple[dict | None, str | None]:
@@ -2161,14 +2719,21 @@ def built(forecast) -> tuple[dict | None, str | None]:
     client) and gives its JSON as the API would send it, or what went wrong.
     One broken club or lake must not stop the others."""
     try:
-        return jsonable_encoder(asyncio.run(forecast)), None
-    except HTTPException as e:
+        return plain(asyncio.run(forecast)), None
+    except Unavailable as e:
         return None, f"HTTP {e.status_code} {str(e.detail)[:120]}"
     except Exception as e:
         return None, f"{type(e).__name__}: {e}"
 
 
-def parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
+class Used(NamedTuple):
+    """The club ids and lake ids people use."""
+
+    clubs: set[str]
+    lakes: set[str]
+
+
+def parts(clubs, all_lakes, used: Used, state, now):
     """The run's clubs and lakes in the order they are built: (clubs, lake ids) per part.
 
     In an all-clubs run the clubs and lakes people use come first, so with
@@ -2178,6 +2743,7 @@ def parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
     are the lakes of its clubs, and in the first part also the used lakes; the
     lakes nobody uses whose forecast is due go with the last part.
     """
+    used_clubs, used_lakes = used
     due_lakes = {i for i in all_lakes if due(state.lakes.get(i, (None,))[0], now, LAKE_OTHER_HOURS, LAKE_OTHER_OFFSET)}
 
     def lakes_of(part, extra):
@@ -2229,21 +2795,7 @@ def radar_started(points: dict[str, tuple[float, float]]) -> Future | None:
 
 
 def clubs_written() -> None:
-    """Runs PUBLISH_CLUBS_DONE (a command, if set) once a part's club forecasts are
-    written (see parts()), so they can go online before the slow lake views (the Raspberry Pi uploads them
-    there; pi/run-publish.sh). Its failure is only logged; the run goes on."""
-    command = os.environ.get("PUBLISH_CLUBS_DONE")
-    if command:  # the Pi no longer sets it (speed-up #4, Nov 2026): PUBLISH_UPLOAD has sent the files already
-        sys.stdout.flush()
-        args: list[str] = []
-        try:
-            args = shlex.split(command)
-            result = subprocess.run(args, timeout=600)
-            source_status.note_command(args, result.returncode)
-            print(f"Club forecasts handed on early (exit {result.returncode})", flush=True)
-        except (OSError, ValueError, subprocess.SubprocessError) as e:
-            source_status.note_command(args, error=e)
-            print(f"Club forecasts not handed on early: {e!r}", flush=True)
+    """Called once a part's club forecasts are written (see parts()); PUBLISH_UPLOAD has sent them already."""
     # The club forecasts are online: the sources they came from answered (or not) already,
     # so the Pi's monitor sees it now and not only after the lake views (up to 50 minutes).
     source_status.flush()
@@ -2263,7 +2815,7 @@ def main() -> int:
     parser.add_argument("--clubs", choices=["confirmed", "all"], default="confirmed")
     parser.add_argument("--state", type=Path, help="file that keeps forecasts between runs")
     args = parser.parse_args()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # Where the run's time goes (timing.py): files next to the state, or TIMING_DIR.
     timing.start("publish", args.state.parent / "timing" if args.state else None)
     with timing.step("start-up"):
@@ -2273,16 +2825,16 @@ def main() -> int:
         loaded, areas = state.lake_areas
         if loaded and areas:
             api.kept_lake_areas(areas, (now - loaded).total_seconds())
-    global FILE_PRINTS, FILE_PRINTS_ROOT, SCHEMA_CHECK
-    FILE_PRINTS, FILE_PRINTS_ROOT = state.file_prints, args.out
-    SCHEMA_CHECK = file_schema.Checker(file_schema.load())
+    this_run.file_prints, this_run.file_prints_root = state.file_prints, args.out
+    this_run.schema_check = file_schema.Checker(file_schema.load())
     if args.state:
         # Lake grids are kept next to the state and built again only when an outline or the grid code changed.
-        lake_view.GRID_CACHE_DIR = args.state.parent / "lake-grids"
+        lake_view.GRID_CACHE_DIR = args.state.parent / "lake_grids"
+        # The weather maps' tile cells too (decision 0124): worked out again when anything they depend on changes.
+        this_run.map_cells = args.state.parent / "map_cells"
         # The long-running water temperature log (water_log.py) lives next to the state too.
-        global WATER_LOG
-        WATER_LOG = args.state.parent / "water-log"
-    # What this run's own requests say about each outside service (sources-status.json,
+        this_run.water_log = args.state.parent / "water_log"
+    # What this run's own requests say about each outside service (sources_status.json,
     # for the Pi's connection monitor; SOURCES_STATUS, else next to --state). The sources
     # only some clubs need are fetched every 30 minutes for used clubs, else in the
     # all-clubs runs only (every 6 hours; a regular run's 30 minutes stays while it lasts).
@@ -2292,30 +2844,28 @@ def main() -> int:
     call_log.start("publish", args.state.parent if args.state else None)
     place_log.start()
     # The outage rule (outage.py): a source or the network that is down is not waited for.
-    # Sources that failed in the last run (sources-status.json) start on trial.
+    # Sources that failed in the last run (sources_status.json) start on trial.
     outage.start(source_status.RECORDER.path if source_status.RECORDER else None)
     if args.state:
-        global DEFERRED_PICTURES
-        DEFERRED_PICTURES = args.state.parent / "copernicus-deferred.json"
-    global UPLOADER
-    UPLOADER = start_uploader(args.out)
+        this_run.deferred_pictures = args.state.parent / "copernicus_deferred.json"
+    this_run.uploader = start_uploader(args.out)
     result = None
     try:
         result = publish(args, now, state)
         return result
     finally:
-        print(run_summary(now, datetime.now(timezone.utc)))
+        print(run_summary(now, datetime.now(UTC)))
         call_log.run_info("ok" if result == 0 else "error" if result is None else f"exit-{result}",
                           clubs_mode=args.clubs, **run_counts(), **schema_info())
         # Each club's and lake's share of the run's calls, added up per UTC day and sent once a day.
-        place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(timezone.utc))
-        if UPLOADER is not None:
-            UPLOADER.close()
+        place_log.finish(call_log.current_rows(), call_log.folder(), datetime.now(UTC))
+        if this_run.uploader is not None:
+            this_run.uploader.close()
             # In the run's info (Costs page, Job runs): uploads that failed even after retries.
-            call_log.run_info(uploads={"sent": UPLOADER.sent, "batches": UPLOADER.batches,
-                                       "failed": len(dict.fromkeys(UPLOADER.failed))})
-            UPLOADER = None
-        # Files gone since the last run (deleted-files.txt next to the state, decision 0081).
+            call_log.run_info(uploads={"sent": this_run.uploader.sent, "batches": this_run.uploader.batches,
+                                       "failed": len(dict.fromkeys(this_run.uploader.failed))})
+            this_run.uploader = None
+        # Files gone since the last run (deleted_files.txt next to the state, decision 0081).
         deleted = record_deleted_files(args.out, args.state.parent if args.state else None)
         if deleted is not None:
             call_log.run_info(deleted_files=deleted)
@@ -2329,128 +2879,74 @@ def main() -> int:
         timing.value("copernicus_units_reported", sentinel2.PACER.reported)
         timing.line(outage.line() or "  outage: rule off")
         helper_plan.to_timing()
+        try:
+            from rowfrog.sources import icon_d2_maps as maps_parts
+
+            maps_parts.to_timing()
+        except ImportError:  # without the satellite extra there are no maps
+            pass
         timing.finish(args.clubs)
         outage.stop()
 
 
-def publish(args, now: datetime, state: "State") -> int:
-    global RUN, LADDER
-    RUN = RunCounts()
-    api.reset_water_counts()
+class RunPlan:
+    """What the steps of one publish run share: where it writes, when it runs, its state,
+    the catalogue and which clubs and lakes people use."""
+
+    def __init__(self, args, now: datetime, state: State, used: tuple[set[str], set[str], bool]) -> None:
+        self.out: Path = args.out
+        self.now = now
+        self.state = state
+        self.used_clubs, self.used_lakes, self.with_usage = used
+        self.catalog = locations.load()
+        self.every = list(self.catalog.clubs.values())
+        self.all_lakes = sorted({c.lake_id for c in self.every if outlines.load(c.lake_id)})
+
+
+class PartTotals:
+    """What the parts of one run wrote, added up for the lines after the last part."""
+
+    def __init__(self) -> None:
+        self.failed: list[str] = []  # "club: problem" for each club forecast that could not be built
+        self.model_count = self.models_written = 0  # forecasts with other weather models: due, written
+        self.lake_count = self.views = 0  # lakes in the parts, lake views written
+        self.viewed: set[str] = set()  # lakes whose view was already written in an earlier part
+
+
+def publish(args, now: datetime, state: State) -> int:
+    this_run.counts = RunCounts()
+    api.run.reset_water_counts()
     with timing.step("start-up"):
         used_clubs, used_lakes, with_usage = usage_now()
     print(f"Used: {len(used_clubs)} clubs, {len(used_lakes)} lakes{'' if with_usage else ' (no usage counter)'}")
 
     with timing.step("lists and model run"):
-        write(args.out / "lakes" / "index", jsonable_encoder(api.list_lakes()))
-        countries = jsonable_encoder(api.list_countries())
-        write(args.out / "countries" / "index", countries)
-        for country in countries:
-            write(args.out / "countries" / country["code"] / "lakes", jsonable_encoder(api.country_lakes(country["code"])))
-
-        check_model_run(state, now)
-        write(args.out / "status" / "model-runs", {"model": "dwd_icon_d2", "runs": state.model_runs})
-        catalog = locations.load()
-        every = list(catalog.clubs.values())
+        publish_lists(args.out, state, now)
+        plan = RunPlan(args, now, state, (used_clubs, used_lakes, with_usage))
+        every, all_lakes = plan.every, plan.all_lakes
         clubs = every if args.clubs == "all" else [c for c in every if c.id in used_clubs]
-        all_lakes = sorted({c.lake_id for c in every if outlines.load(c.lake_id)})
     with timing.step("satellite ice and water"):
         satellite_ice(state, all_lakes, now)
         satellite_water(state, all_lakes, now)
-    LADDER = None
+    this_run.ladder = None
     if ladder_on():
         # Decision 0096, phase 2: the club weather from DWD's own runs, loaded before the club weather.
         with timing.step("dwd ladder"):
-            LADDER = build_ladder(every, now)
-    failed: list[str] = []
-    model_count = models_written = views = 0
-    lake_count = 0
-    viewed: set[str] = set()
-    for part, part_lakes in parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
+            this_run.ladder = build_ladder(every, now)
+    totals = PartTotals()
+    for part, part_lakes in parts(clubs, all_lakes, Used(used_clubs, used_lakes), state, now):
         # A part is loaded, built and (with PUBLISH_UPLOAD) put online before the next one starts.
-        # The radar line on the widget, for the clubs people use: 10 DWD requests a club, loaded
-        # while the weather and warnings below load (the run used to wait 8-37 s for it on its own).
-        radar_points = {c.id: (c.launch_point.lat, c.launch_point.lon) for c in part if c.id in used_clubs}
-        radar_job = radar_started(radar_points)
-        with timing.step("club weather"):
-            club_weather(state, part, used_clubs, with_usage, now)
-        with timing.step("outlooks"):
-            club_outlooks(state, part, used_clubs, now)
-        with timing.step("other models"):
-            model_pairs = model_weather(state, part, now)
-        with timing.step("local warnings"):
-            local_warnings(state, part, now)
-        # Lake weather before the clubs, so a club's light can count the water near its launch point.
-        with timing.step("lake weather"):
-            ready_lakes = lake_weather(state, part_lakes, used_lakes, now)
-        with timing.step("radar wait"):
-            waited = time.monotonic()
-            radar = radar_job.result() if radar_job else {}
-            timing.wait("radar", time.monotonic() - waited)
-        if radar_points:
-            print(f"Radar for {len(radar)} clubs, {dwd_radar.requests_made} DWD requests so far")
-            radar.update(kept_radar(args.out, [i for i in radar_points if i not in radar], now))
-        lake_count += len([i for i in part_lakes if i not in viewed])
-        part_failed = []
-        with timing.step("club builds"):
-            rows = club_forecasts(part, kept=state.club_inputs, used=used_clubs)
-        with timing.step("club writes and early upload"):
-            for club, body, problem in rows:
-                if problem:
-                    part_failed.append(f"{club.id}: {problem}")
-                    continue
-                if club.id in radar:
-                    body["radar"] = radar[club.id]
-                if club.id in state.club_runs:
-                    body["weatherRun"] = {"model": "ICON-D2", **state.club_runs[club.id]}
-                if club.id in state.clubs:
-                    # When this weather came from Open-Meteo: the file is written every run, the weather
-                    # only when a new model run is due, so the app judges "out of date" by this.
-                    body["weatherAt"] = state.clubs[club.id][0].replace(microsecond=0).isoformat()
-                if with_usage:
-                    body["refresh"] = refresh_block(club.id in used_clubs)
-                write(args.out / "clubs" / club.id / "forecast", body)
-                count_club_water(club, body, now, catalog.lakes)
-            print(f"Wrote {len(part) - len(part_failed)} of {len(part)} forecasts to {args.out}")
-            failed += part_failed
-            model_count += len(model_pairs)
-        with timing.step("other-model builds"):
-            for club, model in model_pairs:
-                body, problem = built(api.club_forecast_with_model(club.id, model))
-                if problem:
-                    print(f"  {club.id} with {model}: {problem}")
-                    continue
-                write(args.out / "clubs" / club.id / "models" / model / "forecast", body)
-                models_written += 1
-        with timing.step("club writes and early upload"):
-            clubs_written()
-        new_views = [i for i in ready_lakes if i not in viewed]
-        with timing.step("lake views"):
-            views += lake_views(args.out, new_views, weather_at={i: state.lakes[i][0] for i in new_views if i in state.lakes})
-        viewed.update(new_views)
-    print(f"Wrote {models_written} of {model_count} forecasts with other weather models")
-    print(f"Wrote {views} of {lake_count} lake views")
-    RUN.old_views = [i for i in RUN.views if i in state.lakes and now - state.lakes[i][0] > VIEW_WEATHER_OLD]
-    print(
-        f"  lake views: {len(RUN.views)} written, {len(RUN.empty_views)} with empty wind or waves"
-        f"{' (' + ', '.join(RUN.empty_views[:5]) + (' …' if len(RUN.empty_views) > 5 else '') + ')' if RUN.empty_views else ''},"
-        f" {len(RUN.old_views)} with weather older than {VIEW_WEATHER_OLD.total_seconds() / 3600:.0f} h"
-    )
-    print(
-        f"  club forecasts: {RUN.forecasts} written, {sum(RUN.no_water.values())} without water temperature"
-        f" ({RUN.no_water['no station']} have no station, {RUN.no_water['station without reading']} a station without"
-        f" a reading), {RUN.old_water} with a water reading older than {gkd.MAX_AGE.total_seconds() / 3600:.0f} h"
-    )
-    print(inputs_line())
-    for line in water_lines():
-        print(" ", line)
+        publish_part(plan, part, part_lakes, totals)
+    print(f"Wrote {totals.models_written} of {totals.model_count} forecasts with other weather models")
+    print(f"Wrote {totals.views} of {totals.lake_count} lake views")
+    print_written_lines(state, now)
     with timing.step("water logs and state save"):
         log_station_water(state, now)
         station_lake_water(state, now)
         if (areas := api.lake_areas_now()) is not None:
             state.lake_areas = (now - timedelta(seconds=areas[0]), areas[1])
-        if api.lake_areas_note:  # quiet when the kept copy served: nothing was asked
-            print(f"  lake warning areas: {api.lake_areas_note}")
+        if api.run.lake_areas_note:  # quiet when the kept copy served: nothing was asked
+            print(f"  lake warning areas: {api.run.lake_areas_note}")
         state.save()
 
     with timing.step("weather maps"):
@@ -2460,21 +2956,145 @@ def publish(args, now: datetime, state: "State") -> int:
     print(state_line())
 
     with timing.step("pictures"):
-        publish_ice_map(args.out, all_lakes, now.astimezone(LOCAL).date())
-        # River sections and clubs without an outline only when used: about 340
-        # river clubs would take a third of the free Copernicus requests.
-        places = club_places(c for c in every if c.id in used_clubs)
-        sections = river_places(locations.load().lakes, all_lakes)
-        places.update({i: ring for i, ring in sections.items() if i in used_lakes})
-        lakes_only = [i for i in all_lakes if i not in sections]
-        areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
-        publish_pictures(args.out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
+        publish_place_pictures(plan)
     # Last, so the trial never holds back what the app reads (its downloads take minutes on the Pi).
     with timing.step("dwd ladder"):
-        dwd_ladder_shadow(state, args.state.parent / "dwd-ladder" if args.state else None, every, used_clubs, now)
-    # The Schneeregen values are reported as their own job, so their cost can be read apart (decision 0042).
-    sleet_calls = round(RUN.sleet_calls, 1)
-    calls = round(open_meteo.calls_counted - RUN.sleet_calls, 1)
+        dwd_ladder_shadow(state, args.state.parent / "dwd_ladder" if args.state else None, every, used_clubs, now)
+    with timing.step("dwd lakes"):
+        dwd_lakes_shadow(plan, args.state.parent / "dwd_lakes" if args.state else None)
+    report_run_calls()
+    for line in totals.failed:
+        print("  failed", line)
+    # Fail the run only when nothing could be written, so one flaky club does not raise alarms.
+    return 1 if clubs and len(totals.failed) == len(clubs) else 0
+
+
+def publish_lists(out: Path, state: State, now: datetime) -> None:
+    """The lake and country lists, then the model run and its list."""
+    write(out / "lakes" / "index", plain(api.list_lakes()))
+    countries = plain(api.list_countries())
+    write(out / "countries" / "index", countries)
+    for country in countries:
+        write(out / "countries" / country["code"] / "lakes", plain(api.country_lakes(country["code"])))
+
+    check_model_run(state, now)
+    write(out / "status" / "model-runs", {"model": "dwd_icon_d2", "runs": state.model_runs})
+
+
+def publish_part(plan: RunPlan, part: list, part_lakes: list[str], totals: PartTotals) -> None:
+    """Loads, builds and writes one part of the run: its clubs' weather and forecasts, then its lake views."""
+    state, now, used_clubs, with_usage = plan.state, plan.now, plan.used_clubs, plan.with_usage
+    # The radar line on the widget, for the clubs people use: 10 DWD requests a club, loaded
+    # while the weather and warnings below load (the run used to wait 8-37 s for it on its own).
+    radar_points = {c.id: (c.launch_point.lat, c.launch_point.lon) for c in part if c.id in used_clubs}
+    radar_job = radar_started(radar_points)
+    with timing.step("club weather"):
+        club_weather(state, part, used_clubs, with_usage, now)
+    with timing.step("outlooks"):
+        club_outlooks(state, part, used_clubs, now)
+    with timing.step("other models"):
+        model_pairs = model_weather(state, part, now)
+    with timing.step("local warnings"):
+        local_warnings(state, part, now)
+    # Lake weather before the clubs, so a club's light can count the water near its launch point.
+    with timing.step("lake weather"):
+        ready_lakes = lake_weather(state, part_lakes, plan.used_lakes, now)
+    with timing.step("radar wait"):
+        waited = time.monotonic()
+        radar = radar_job.result() if radar_job else {}
+        timing.wait("radar", time.monotonic() - waited)
+    if radar_points:
+        print(f"Radar for {len(radar)} clubs, {dwd_radar.requests_made} DWD requests so far")
+        radar.update(kept_radar(plan.out, [i for i in radar_points if i not in radar], now))
+    totals.lake_count += len([i for i in part_lakes if i not in totals.viewed])
+    with timing.step("club builds"):
+        rows = club_forecasts(part, used=used_clubs)
+    with timing.step("club writes and early upload"):
+        part_failed = write_club_forecasts(plan, rows, radar)
+        print(f"Wrote {len(part) - len(part_failed)} of {len(part)} forecasts to {plan.out}")
+        totals.failed += part_failed
+        totals.model_count += len(model_pairs)
+    with timing.step("other-model builds"):
+        for club, model in model_pairs:
+            body, problem = built(api.club_forecast_with_model(club.id, model))
+            if problem:
+                print(f"  {club.id} with {model}: {problem}")
+                continue
+            write(plan.out / "clubs" / club.id / "models" / model / "forecast", body)
+            totals.models_written += 1
+    with timing.step("club writes and early upload"):
+        clubs_written()
+    new_views = [i for i in ready_lakes if i not in totals.viewed]
+    with timing.step("lake views"):
+        totals.views += lake_views(plan.out, new_views,
+                                   weather_at={i: state.lakes[i][0] for i in new_views if i in state.lakes})
+    totals.viewed.update(new_views)
+
+
+def write_club_forecasts(plan: RunPlan, rows, radar: dict) -> list[str]:
+    """Writes the built club forecasts with what the run adds to them (radar, model run, when the
+    weather came, the refresh block when usage is known); returns the failures."""
+    state = plan.state
+    failed = []
+    for club, body, problem in rows:
+        if problem:
+            failed.append(f"{club.id}: {problem}")
+            continue
+        if club.id in radar:
+            body["radar"] = radar[club.id]
+        if club.id in state.club_runs:
+            body["weatherRun"] = {"model": "ICON-D2", **state.club_runs[club.id]}
+        if club.id in state.clubs:
+            # When this weather came from Open-Meteo: the file is written every run, the weather
+            # only when a new model run is due, so the app judges "out of date" by this.
+            body["weatherAt"] = state.clubs[club.id][0].replace(microsecond=0).isoformat()
+        if plan.with_usage:
+            body["refresh"] = refresh_block(club.id in plan.used_clubs)
+        write(plan.out / "clubs" / club.id / "forecast", body)
+        count_club_water(club, body, plan.now, plan.catalog.lakes)
+    return failed
+
+
+def print_written_lines(state: State, now: datetime) -> None:
+    """The run log's lines on the lake views and club forecasts written, and on the water readings."""
+    counts = this_run.counts
+    counts.old_views = [i for i in counts.views if i in state.lakes and now - state.lakes[i][0] > VIEW_WEATHER_OLD]
+    print(
+        f"  lake views: {len(counts.views)} written, {len(counts.empty_views)} with empty wind or waves"
+        f"{' (' + ', '.join(counts.empty_views[:5]) + (' …' if len(counts.empty_views) > 5 else '') + ')' if counts.empty_views else ''},"
+        f" {len(counts.old_views)} with weather older than {VIEW_WEATHER_OLD.total_seconds() / 3600:.0f} h"
+    )
+    print(
+        f"  club forecasts: {counts.forecasts} written, {sum(counts.no_water.values())} without water temperature"
+        f" ({counts.no_water['no station']} have no station, {counts.no_water['station without reading']} a station without"
+        f" a reading), {counts.old_water} with a water reading older than {gkd.MAX_AGE.total_seconds() / 3600:.0f} h"
+    )
+    for line in water_lines():
+        print(" ", line)
+
+
+def publish_place_pictures(plan: RunPlan) -> None:
+    """The ice map and the satellite pictures of lakes, river sections and clubs; then the files of
+    clubs and lakes no longer in the catalogue go (in this step: no new timing column)."""
+    out, every, all_lakes, now = plan.out, plan.every, plan.all_lakes, plan.now
+    used_clubs, used_lakes = plan.used_clubs, plan.used_lakes
+    publish_ice_map(out, all_lakes, now.astimezone(LOCAL).date())
+    # River sections and clubs without an outline only when used: about 340
+    # river clubs would take a third of the free Copernicus requests.
+    places = club_places(c for c in every if c.id in used_clubs)
+    sections = river_places(locations.load().lakes, all_lakes)
+    places.update({i: ring for i, ring in sections.items() if i in used_lakes})
+    lakes_only = [i for i in all_lakes if i not in sections]
+    areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
+    publish_pictures(out, lakes_only + sorted(places), used_lakes | set(places), now, PictureAreas(places, areas))
+    remove_gone_places(out, every)
+
+
+def report_run_calls() -> None:
+    """Prints the run's Open-Meteo and Copernicus calls and reports them to the usage counter.
+    The Schneeregen values are reported as their own job, so their cost can be read apart (decision 0042)."""
+    sleet_calls = round(this_run.counts.sleet_calls, 1)
+    calls = round(open_meteo.calls_counted - this_run.counts.sleet_calls, 1)
     copernicus = sentinel2.requests_made + lake_ice_satellite.requests_made
     # Processing units: only Sentinel Hub (sentinel2) spends them; lake_ice_satellite downloads files.
     copernicus_units = round(sentinel2.units_spent, 2)
@@ -2485,11 +3105,6 @@ def publish(args, now: datetime, state: "State") -> int:
         usage.report_calls("open-meteo", sleet_calls, "sleet")
         usage.report_calls("copernicus", copernicus, "publish")
         usage.report_calls("copernicus-units", copernicus_units, "publish")
-    for line in failed:
-        print("  failed", line)
-    # Fail the run only when nothing could be written, so one flaky club does not raise alarms.
-    return 1 if clubs and len(failed) == len(clubs) else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

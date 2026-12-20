@@ -196,7 +196,7 @@ enum BackgroundLibrary {
 
     static func deleteUserPicture(_ name: String) {
         let url = userDirectory.appending(path: name)
-        try? FileManager.default.removeItem(at: url)
+        FileErrors.remove(url, "removing a user picture")
         for thumbnail in [true, false] {
             if let key = cacheKey(for: .custom(name), thumbnail: thumbnail) {
                 cache.removeObject(forKey: key)
@@ -290,18 +290,9 @@ private struct SurfaceKey: EnvironmentKey {
 final class PowerState {
     static let shared = PowerState()
     private(set) var lowPower = PowerState.isOn
-    /// -RWLowPower YES draws the app as in Low Power Mode, for screenshots; the
-    /// developer switch "Draw as in Low Power Mode" sets the same key, to test
-    /// whether the watchdog kills on return come from the live blurs and glass.
+    /// -RWLowPower YES draws the app as in Low Power Mode, for screenshots.
     nonisolated static let forcedKey = "RWLowPower"
     private static var isOn: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled || UserDefaults.standard.bool(forKey: forcedKey) }
-    static var forced: Bool {
-        get { UserDefaults.standard.bool(forKey: forcedKey) }
-        set {
-            UserDefaults.standard.set(newValue, forKey: forcedKey)
-            shared.lowPower = isOn
-        }
-    }
     @ObservationIgnored private var observer: NSObjectProtocol?
 
     private init() {

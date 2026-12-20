@@ -97,6 +97,20 @@ struct LakeView: Decodable, Hashable {
     func hourIndex(at date: Date = .now) -> Int {
         hours.lastIndex { $0.time <= date } ?? 0
     }
+
+    /// The hour to show once the lake view was loaded again while the map was open: the same
+    /// time as before, else the hour running at it, else the old place (stale copies audit #12,
+    /// 12 Dec 2026). A newer file usually starts an hour later, so the old place showed the
+    /// next hour, not the one picked.
+    static func hourIndex(keeping time: Date?, in times: [Date], else index: Int) -> Int {
+        guard !times.isEmpty else { return 0 }
+        if let time {
+            if let same = times.firstIndex(of: time) { return same }
+            if let running = times.lastIndex(where: { $0 <= time }) { return running }
+            return 0
+        }
+        return min(max(index, 0), times.count - 1)
+    }
 }
 
 struct LakeGrid: Decodable, Hashable {
@@ -158,7 +172,7 @@ struct LakeHour: Decodable, Hashable, Identifiable {
     var id: Date { time }
 
     private enum CodingKeys: String, CodingKey {
-        case time, lakeWide, lights, wavesMm, wavesCm, wind, zones
+        case time, lakeWide, lights, wavesMm, wind, zones
     }
 
     init(from decoder: Decoder) throws {
@@ -167,12 +181,7 @@ struct LakeHour: Decodable, Hashable, Identifiable {
         lakeWide = try c.decode(LakeWide.self, forKey: .lakeWide)
         // One digit per cell: 0 green, 1 amber, 2 red.
         lights = try c.decode(String.self, forKey: .lights).map { (c: Character) -> Light in c == "2" ? .red : c == "1" ? .amber : .green }
-        // Files written before Nov 2026's millimetres (kept lakes until the next all-clubs run) have whole centimetres.
-        if let mm = try c.decodeIfPresent([Int].self, forKey: .wavesMm) {
-            wavesMm = mm
-        } else {
-            wavesMm = try c.decode([Int].self, forKey: .wavesCm).map { $0 * 10 }
-        }
+        wavesMm = try c.decode([Int].self, forKey: .wavesMm)
         wind = try c.decode([LakeWind].self, forKey: .wind)
         zones = try c.decode([LakeZone].self, forKey: .zones)
         applyWarningFloor()
@@ -688,6 +697,17 @@ enum LakeRaster {
     private static let calm: RGB = (120, 205, 255)
     private static let yellow: RGB = (255, 204, 0)
     private static let purple: RGB = (175, 82, 222)
+
+    /// How strongly the colours cover the map under them: the same on the lake map, the
+    /// club page's tile and the satellite card, so a green lake is one green everywhere
+    /// (owner, 9 Dec 2026; the tile had 0.85 and the satellite card 0.55).
+    static let waterOpacity: Double = 0.72
+
+    /// What a lake picture depends on beyond the lake, the hour's time and the layer: the
+    /// whole-lake light greys the squares when red. "Now" turns it from "sun down" to green
+    /// inside the sunrise hour (LakeWide.at), so a picture kept by the hour's time alone stayed
+    /// grey after sunrise (owner's shot, 9 Dec 2026, 07:54 CET).
+    static func drawnFor(_ hour: LakeHour, layer: LakeLayer) -> String { layer == .light ? hour.lakeWide.light.rawValue : "" }
 
     static func color(_ light: Light) -> RGB {
         switch light {

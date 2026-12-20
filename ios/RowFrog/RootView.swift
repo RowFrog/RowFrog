@@ -48,9 +48,11 @@ struct RootView: View {
         _gate = State(initialValue: gate)
         // What the last visit showed, read before the first frame (decision 0046), once.
         if isNew {
+            StartTimes.reach(.rootView)
             let primeStart = Date.now
-            ColdStart.prime(locations: store, forecasts: forecasts, api: api)
-            StartTimes.reach(.keptPageRead, extra: "\(StartTimes.ms(Date.now.timeIntervalSince(primeStart))) ms")
+            let parts = ColdStart.prime(locations: store, forecasts: forecasts, api: api)
+            let total = "\(StartTimes.ms(Date.now.timeIntervalSince(primeStart))) ms"
+            StartTimes.reach(.keptPageRead, extra: parts.isEmpty ? total : "\(total): \(parts)")
         }
     }
 
@@ -186,10 +188,14 @@ struct RootView: View {
         // Only on leaving, not on every pull-down of Control Center or the app switcher.
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
+                // Where the cards were, for the next start's first frame (decision 0102).
+                FirstFrameCards.save()
                 WidgetBridge.publish(locations)
                 QuickActions.publish(locations)
                 wasInBackground = true
-            } else if phase == .active, wasInBackground {
+            } else if phase != .background, wasInBackground {
+                // On the way back the scene is inactive about 0.2 s before it is active
+                // (diagnosis logs, 7-12 Dec 2026): the downloads start then (decision 0108).
                 wasInBackground = false
                 // A new day may wake the tips after the tour's quiet day (TipPacing).
                 TipPacing.update()
@@ -198,7 +204,7 @@ struct RootView: View {
         }
         .modifier(DiagnosisSteps(page: selection, list: showingList, settings: showingSettings))
         // Start-up and return timings for the diagnosis log (decision 0097).
-        .modifier(StartTimesSteps(page: startPage))
+        .modifier(StartTimesSteps(forecasts: forecasts, clubID: startClub))
         // A new language or units show on the widget straight away.
         .onChange(of: AppSettings.shared.language) { WidgetBridge.publish(locations) }
         .onChange(of: AppSettings.shared.temperatureUnit) { WidgetBridge.publish(locations) }
@@ -237,10 +243,10 @@ struct RootView: View {
         await SatellitePictureStore.shared.refreshOnReturn()
     }
 
-    /// What the club page in front shows, for the start-up timings (StartTimes).
-    private var startPage: StartTimes.PageState {
-        let id = selection.isEmpty ? locations.saved.first?.id ?? "" : selection
-        return StartTimes.PageState(forecasts.states[id])
+    /// The club page in front, for the start-up timings (StartTimes). Its forecast state is
+    /// read inside StartTimesSteps, so a download doesn't redraw the whole root view.
+    private var startClub: String {
+        selection.isEmpty ? locations.saved.first?.id ?? "" : selection
     }
 
     private var showingSafety: Bool { gate.page == .safety }

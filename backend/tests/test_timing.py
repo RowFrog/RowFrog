@@ -51,24 +51,24 @@ def test_one_csv_row_per_run_and_an_items_file(run, tmp_path):
     timing.finish("confirmed")
     timing.start("publish", tmp_path / "timing")
     timing.finish("confirmed")
-    files = sorted((tmp_path / "timing").glob("timing_*.csv"))
+    files = sorted((tmp_path / "timing").glob("publish_*.csv"))
     assert len(files) == 1
     rows = list(csv.DictReader(files[0].open()))
     assert len(rows) == 2
-    assert rows[0]["Date"] and rows[0]["UTC_Offset"].count(":") == 1
+    assert rows[0]["date"] and rows[0]["utc_offset"].count(":") == 1
     assert rows[0]["pictures_s"] != "" and rows[0]["club_builds_s"] == ""
-    items = list((tmp_path / "timing").glob("items-publish-*.csv"))
+    items = list((tmp_path / "timing").glob("items_publish_*.csv"))
     assert items
     assert "bodensee,12.000,,129.000" in items[0].read_text()
 
 
 def test_a_new_column_set_starts_a_new_file(run, tmp_path):
     timing.finish()
-    month = next((tmp_path / "timing").glob("timing_*.csv"))
+    month = next((tmp_path / "timing").glob("publish_*.csv"))
     month.write_text("Date,other\n1,2\n")
     timing.start("publish", tmp_path / "timing")
     timing.finish()
-    assert len(list((tmp_path / "timing").glob("timing_*.csv"))) == 2
+    assert len(list((tmp_path / "timing").glob("publish_*.csv"))) == 2
 
 
 def test_net_counts_wall_time_with_a_request_open_once(run):
@@ -116,8 +116,28 @@ def test_trace_items_carry_their_start_so_requests_can_be_matched_to_a_club(tmp_
         timing.finish("all")
     finally:
         timing.TIMING = None
-    rows = [r.split("\t") for r in next((tmp_path / "timing").glob("trace-publish-*.tsv")).read_text().splitlines()]
+    rows = [r.split("\t") for r in next((tmp_path / "timing").glob("trace_publish_*.tsv")).read_text().splitlines()]
     request = next(r for r in rows if r[0] == "request")
     item = next(r for r in rows if r[0] == "item")
     assert item[1:3] == ["club inputs", "club-a"] and float(item[3]) == pytest.approx(10.0)
     assert float(item[3]) <= float(request[3]) <= float(item[3]) + float(item[4])
+
+
+def test_a_step_line_names_helper_cpu_disk_writes_parts_and_bytes(run, monkeypatch):
+    """A step entered twice shows its parts; helper CPU, bytes written and the bytes a source
+    received appear once they are worth naming."""
+    from types import SimpleNamespace
+
+    from rowfrog import source_status
+
+    for _ in range(2):
+        with timing.step("lake views"):
+            pass
+    step = run.steps["lake views"]
+    step.cpu_helpers, step.write_bytes = 2.25, 3_400_000
+    run.request("openmeteo", time.monotonic() - 0.4, time.monotonic(), "ok")
+    monkeypatch.setattr(source_status, "RECORDER",
+                        SimpleNamespace(tallies={"openmeteo": SimpleNamespace(bytes_in=2_500_000, bytes_out=10)}))
+    text = "\n".join(timing.finish("all"))
+    assert " · helpers cpu 2.2 · wrote 3.4 MB (parts " in text
+    assert "  net: openmeteo 1 req 0.4 s 2.5 MB" in text

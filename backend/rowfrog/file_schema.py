@@ -32,32 +32,58 @@ class UnknownKeyword(ValueError):
     """A schema uses a keyword the checker doesn't know, so it can't say whether a file fits."""
 
 
-def problems(schema: dict, value, path: str = "$") -> list[str]:
-    """What in `value` doesn't fit `schema`, one line each (empty: it fits)."""
+def problems(schema: dict, value, path: str = "$", nulls: dict | None = None) -> list[str]:
+    """What in `value` doesn't fit `schema`, one line each (empty: it fits).
+
+    A field marked "x-count-null" may be null, but a bug could make it null everywhere,
+    so `nulls` (when given) counts it: field path (array indexes as []) -> [null, all]."""
     unknown = {k for k in schema if not k.startswith("x-")} - KNOWN
     if unknown:
         raise UnknownKeyword(f"{path}: the checker doesn't know {sorted(unknown)}")
-    found = []
+    if nulls is not None and schema.get("x-count-null"):
+        _count_null(nulls, path, value)
     if "type" in schema:
         types = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
         if not any(TYPES[t](value) for t in types):
             return [f"{path}: {type(value).__name__} where the schema says {'/'.join(types)}"]
+    found = []
     if "enum" in schema and value not in schema["enum"]:
         found.append(f"{path}: {value!r} is not one of {schema['enum']}")
     if isinstance(value, dict):
-        found += [f"{path}.{k}: missing" for k in schema.get("required", []) if k not in value]
-        for k, sub in schema.get("properties", {}).items():
-            if k in value:
-                found += problems(sub, value[k], f"{path}.{k}")
-        if isinstance(schema.get("additionalProperties"), dict):  # a map: every other key's value (testdata/schema/files)
-            for k, v in value.items():
-                if k not in schema.get("properties", {}):
-                    found += problems(schema["additionalProperties"], v, f"{path}.{k}")
-    if isinstance(value, (list, tuple)) and "items" in schema:
-        if _all_fit(schema["items"], value):
-            return found
-        for i, item in enumerate(value):
-            found += problems(schema["items"], item, f"{path}[{i}]")
+        found += _object_problems(schema, value, path, nulls)
+    elif isinstance(value, (list, tuple)) and "items" in schema:
+        found += _array_problems(schema["items"], value, path, nulls)
+    return found
+
+
+def _count_null(nulls: dict, path: str, value) -> None:
+    """Counts a field marked "x-count-null": field path (array indexes as []) -> [null, all]."""
+    seen = nulls.setdefault(re.sub(r"\[\d+\]", "[]", path), [0, 0])
+    seen[0] += value is None
+    seen[1] += 1
+
+
+def _object_problems(schema: dict, value: dict, path: str, nulls: dict | None) -> list[str]:
+    """Missing required keys, then what in each named property (and, for a map, every other key) doesn't fit."""
+    found = [f"{path}.{k}: missing" for k in schema.get("required", []) if k not in value]
+    properties = schema.get("properties", {})
+    for k, sub in properties.items():
+        if k in value:
+            found += problems(sub, value[k], f"{path}.{k}", nulls)
+    if isinstance(schema.get("additionalProperties"), dict):  # a map: every other key's value (testdata/schema/files)
+        for k, v in value.items():
+            if k not in properties:
+                found += problems(schema["additionalProperties"], v, f"{path}.{k}", nulls)
+    return found
+
+
+def _array_problems(items: dict, value, path: str, nulls: dict | None) -> list[str]:
+    """What in each item doesn't fit `items`; a quick yes when all plain items fit."""
+    if _all_fit(items, value) and not items.get("x-count-null"):
+        return []
+    found = []
+    for i, item in enumerate(value):
+        found += problems(items, item, f"{path}[{i}]", nulls)
     return found
 
 
@@ -74,6 +100,8 @@ def _all_fit(items: dict, values) -> bool:
     if any(t in ("object", "array") for t in types):
         return False
     tests = [TYPES[t] for t in types]
+    if len(tests) == 1:  # the usual case, without a generator per value
+        return all(map(tests[0], values))
     return all(any(test(v) for test in tests) for v in values)
 
 
@@ -99,6 +127,7 @@ class Checker:
         self.checked = 0
         self.bad = 0
         self.first: str | None = None
+        self.nulls: dict[str, list[int]] = {}  # fields marked x-count-null: path -> [null, all]
 
     def check(self, relative: str, body) -> list[str]:
         """The problems of one file at `relative` (a path inside /v1, such as clubs/x/forecast)."""
@@ -106,7 +135,7 @@ class Checker:
             if pattern.match(relative):
                 self.checked += 1
                 try:
-                    found = problems(schema, body)
+                    found = problems(schema, body, nulls=self.nulls)
                 except UnknownKeyword as e:
                     found = [f"{name}: {e}"]
                 if found:

@@ -53,7 +53,7 @@ class Thresholds:
     # and training boats, amber for the others. The storm warning is red for all.
     strong_wind_light: Light = Light.RED
 
-    def for_water(self, water_temp_c: float | None) -> "Thresholds":
+    def for_water(self, water_temp_c: float | None) -> Thresholds:
         """These limits, with the cold-water margin on wind and gusts when it applies."""
         if water_temp_c is None or water_temp_c >= self.water_temp_cold_c:
             return self

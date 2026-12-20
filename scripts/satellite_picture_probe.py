@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from rowfrog import outlines
 from rowfrog.sources import sentinel2
@@ -22,7 +22,7 @@ def main() -> int:
     if client is None:
         print("No Copernicus account in CDSE_CLIENT_ID / CDSE_CLIENT_SECRET, or sign-in failed.")
         return 0
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     for lake_id in LAKES:
         ring = outlines.load(lake_id)[0]
         bbox, width, height = sentinel2.frame(ring)

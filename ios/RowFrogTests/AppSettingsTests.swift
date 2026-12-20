@@ -148,13 +148,6 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(again.limits(for: .small), .standard)
     }
 
-    func testTheOldLakeMapBoatIsCleared() {
-        defaults.set(Boat.big.id, forKey: AppSettings.Keys.mapBoat)
-        let settings = AppSettings(defaults: defaults)
-        XCTAssertNil(defaults.object(forKey: AppSettings.Keys.mapBoat), "the lake maps follow the ticked boat now")
-        XCTAssertEqual(settings.selectedBoat, .small)
-    }
-
     func testBoatsShowOnlyAtTheClubsWhereTheyAreKept() throws {
         let settings = AppSettings(defaults: defaults)
         let gig = settings.addBoat(type: .gig, at: "mrc-1880")
@@ -336,6 +329,26 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(WaveUnit.centimeters.convert(0.12), 12, accuracy: 0.001)
         XCTAssertEqual(RainUnit.inches.convert(25.4), 1, accuracy: 0.001)
         XCTAssertEqual(DistanceUnit.nauticalMiles.convert(1852), 1, accuracy: 0.001)
+    }
+
+    /// Stale copies audit #11 (12 Dec 2026): the phone's time format is made once, and again
+    /// after the region, the 12/24-hour setting or the time zone changed.
+    func testDeviceTimeFormatFollowsRegionAndTimeZone() {
+        let date = ISO8601DateFormatter().date(from: "2026-10-19T13:05:00Z")!
+        let utc = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(TimeFormat.deviceFormatter(locale: Locale(identifier: "de_DE"), timeZone: utc).string(from: date), "13:05")
+        let american = TimeFormat.deviceFormatter(locale: Locale(identifier: "en_US"), timeZone: utc).string(from: date)
+        XCTAssertNotNil(american.range(of: #"^1:05\sPM$"#, options: .regularExpression), american)
+        let berlin = TimeFormat.deviceFormatter(locale: Locale(identifier: "de_DE"), timeZone: TimeZone(identifier: "Europe/Berlin")!)
+        XCTAssertEqual(berlin.string(from: date), "15:05")
+        // Made once; a change notice from the system makes a new one.
+        let kept = TimeFormat.deviceFormatter()
+        XCTAssertTrue(kept === TimeFormat.deviceFormatter(), "made once")
+        NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+        XCTAssertFalse(kept === TimeFormat.deviceFormatter(), "made again after the region changed")
+        let again = TimeFormat.deviceFormatter()
+        NotificationCenter.default.post(name: .NSSystemTimeZoneDidChange, object: nil)
+        XCTAssertFalse(again === TimeFormat.deviceFormatter(), "made again after the time zone changed")
     }
 
     func testTimeAndDateFormats() {

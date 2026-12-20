@@ -23,7 +23,7 @@ struct LakeMiniMap: View {
     /// The lake's colours, drawn off the main thread (LakeRaster.drawn), with the lake
     /// they belong to: a new hour keeps the last hour's colours until its own are
     /// there, so moving through time shows no gap; only the first colours fade in.
-    @State private var colours: (lakeID: String, image: CGImage)?
+    @State private var colours: (lakeID: String, drawnFor: String, image: CGImage)?
     /// Set while the colours take longer than a moment, for the tile's hint.
     var coloursPending: Binding<Bool>? = nil
 
@@ -42,7 +42,7 @@ struct LakeMiniMap: View {
             let frame = LakeMiniFrame(grid: view.grid, size: geometry.size, bottom: Self.logoStrip)
             let key = "\(view.lakeId)|\(Int(geometry.size.width))x\(Int(geometry.size.height))|\(colorScheme == .dark ? "dark" : "light")" as NSString
             let land = ModelMapStore.shared.landWind(at: view.grid.centre, time: hour.time)
-            let image = LakeRaster.cached(view, hour: hour, layer: layer) ?? (colours?.lakeID == view.lakeId ? colours?.image : nil)
+            let image = LakeRaster.cached(view, hour: hour, layer: layer) ?? keptColours
             ZStack(alignment: .topLeading) {
                 // Only the picture taken for this key: never a light map on a dark page.
                 if let base, base.key == key {
@@ -68,14 +68,22 @@ struct LakeMiniMap: View {
         .accessibilityLabel(tr("Map of %@ coloured by the rowing light", view.name))
     }
 
+    /// The last colours drawn, while the new ones are drawn: only for this lake, and never
+    /// greyed ones for a lake no longer red, or the other way round (owner's shot, 9 Dec 2026).
+    private var keptColours: CGImage? {
+        guard let colours, colours.lakeID == view.lakeId, colours.drawnFor == LakeRaster.drawnFor(hour, layer: layer) else { return nil }
+        return colours.image
+    }
+
     private var coloursKey: String {
-        "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.time.timeIntervalSince1970)|\(layer.rawValue)|\(view.limits.hashValue)"
+        "\(view.lakeId)|\(view.generatedAt.timeIntervalSince1970)|\(hour.time.timeIntervalSince1970)|\(LakeRaster.drawnFor(hour, layer: layer))|\(layer.rawValue)|\(view.limits.hashValue)"
     }
 
     /// Draws the colours off the main thread; the tile shows the lake's outline,
     /// arrows and marks meanwhile, and the page stays live (owner, 4 Dec 2026).
     private func drawColours() async {
-        let first = colours?.lakeID != view.lakeId && LakeRaster.cached(view, hour: hour, layer: layer) == nil
+        let first = keptColours == nil && LakeRaster.cached(view, hour: hour, layer: layer) == nil
+        let drawnFor = LakeRaster.drawnFor(hour, layer: layer)
         let waiting = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { coloursPending?.wrappedValue = true }
@@ -85,9 +93,9 @@ struct LakeMiniMap: View {
         coloursPending?.wrappedValue = false
         guard !Task.isCancelled, let image else { return }
         if first {
-            withAnimation(.easeIn(duration: 0.25)) { colours = (view.lakeId, image) }
+            withAnimation(.easeIn(duration: 0.25)) { colours = (view.lakeId, drawnFor, image) }
         } else {
-            colours = (view.lakeId, image)
+            colours = (view.lakeId, drawnFor, image)
         }
     }
 
@@ -106,8 +114,12 @@ struct LakeMiniMap: View {
     /// and the shore with the arrows on top.
     private func lake(_ frame: LakeMiniFrame, land: LandWind?, image: CGImage?) -> some View {
         ZStack {
-            Canvas { ctx, _ in
-                ctx.fill(shoreLine(frame).path, with: .color(.blue.opacity(0.2)), style: FillStyle(eoFill: true))
+            // The plain water only until the colours are there: under them it tinted the
+            // tile's green bluer than the lake map's (owner, 9 Dec 2026).
+            if image == nil {
+                Canvas { ctx, _ in
+                    ctx.fill(shoreLine(frame).path, with: .color(.blue.opacity(0.2)), style: FillStyle(eoFill: true))
+                }
             }
             if let image {
                 colours(frame, image: image).transition(.opacity)
@@ -122,7 +134,7 @@ struct LakeMiniMap: View {
             let even = FillStyle(eoFill: true)
             var water = ctx
             water.clip(to: shore, style: even)
-            water.opacity = 0.85
+            water.opacity = LakeRaster.waterOpacity
             water.draw(Image(decorative: image, scale: 1).interpolation(.high), in: frame.rect(of: view.grid))
             // The whole lake is red (dark, a warning): stripes over the greyed squares;
             // amber (sunrise or sunset, a warning): fainter stripes wider apart.

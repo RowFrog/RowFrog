@@ -1,4 +1,7 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
 
 from rowfrog.sources import gkd
 
@@ -19,22 +22,22 @@ def test_parse_reads_rows_newest_first_in_local_time():
     readings = gkd.parse(PAGE)
     assert [r.celsius for r in readings] == [15.8, 15.8, 15.9]
     # 18 October is still summer time (UTC+2).
-    assert readings[0].time == datetime(2026, 10, 18, 10, 45, tzinfo=timezone.utc)
+    assert readings[0].time == datetime(2026, 10, 18, 10, 45, tzinfo=UTC)
 
 
 def test_parse_winter_time():
     page = "<tr><td>15.01.2027 08:00</td><td>3.4</td></tr>"
-    assert gkd.parse(page)[0].time == datetime(2027, 1, 15, 7, 0, tzinfo=timezone.utc)
+    assert gkd.parse(page)[0].time == datetime(2027, 1, 15, 7, 0, tzinfo=UTC)
 
 
 def test_latest_ignores_stale_station():
-    newest = datetime(2026, 10, 18, 10, 45, tzinfo=timezone.utc)
+    newest = datetime(2026, 10, 18, 10, 45, tzinfo=UTC)
     assert gkd.latest(PAGE, newest + timedelta(hours=1)).celsius == 15.8
     assert gkd.latest(PAGE, newest + timedelta(hours=7)) is None
 
 
 def test_page_without_values():
-    assert gkd.latest("<p>Keine Daten</p>", datetime.now(timezone.utc)) is None
+    assert gkd.latest("<p>Keine Daten</p>", datetime.now(UTC)) is None
 
 
 def test_hourly_keeps_the_first_reading_of_each_hour_oldest_first():
@@ -50,21 +53,21 @@ def test_failed_fetch_keeps_the_last_good_reading(monkeypatch):
 
     from rowfrog import api
 
-    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=timezone.utc), 12.8)
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
     pages = iter([(reading, [reading])])
 
     async def flaky(client, station, now, kind="lake"):
         try:
             return next(pages)
         except StopIteration:
-            raise httpx.ConnectTimeout("GKD did not answer")
+            raise httpx.ConnectTimeout("GKD did not answer") from None
 
     async def no_wait(_):
         pass
 
     monkeypatch.setattr(api.gkd, "fetch_recent", flaky)
     monkeypatch.setattr(asyncio, "sleep", no_wait)  # the retry pause (timing.asleep)
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     assert asyncio.run(api._water(None, api.water_stations.Station("gkd", "starnberg-16663002"), now))[0] == reading
     # GKD fails twice: the reading from the last run stands in, until it is too old.
     assert asyncio.run(api._water(None, api.water_stations.Station("gkd", "starnberg-16663002"), now))[0] == reading
@@ -76,7 +79,7 @@ def test_rejected_page_is_asked_once_and_the_last_reading_stands_in(monkeypatch)
 
     from rowfrog import api
 
-    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=timezone.utc), 12.8)
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
     station = api.water_stations.Station("gkd", "starnberg-16663002")
     api.prepared.last_water[station.key] = (reading, [reading])
     asked = []
@@ -86,7 +89,7 @@ def test_rejected_page_is_asked_once_and_the_last_reading_stands_in(monkeypatch)
         raise gkd.Rejected("GKD firewall rejected the request")
 
     monkeypatch.setattr(api.gkd, "fetch_recent", rejected)
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     # Three clubs read Starnberg: GKD is asked once, without a retry, and the kept reading stands in.
     for _ in range(3):
         assert asyncio.run(api._water(None, station, now))[0] == reading
@@ -98,7 +101,7 @@ def test_clubs_on_one_station_share_its_answer(monkeypatch):
 
     from rowfrog import api
 
-    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=timezone.utc), 12.8)
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
     asked = []
 
     async def answer(client, station, now, kind="lake"):
@@ -106,7 +109,7 @@ def test_clubs_on_one_station_share_its_answer(monkeypatch):
         return reading, [reading]
 
     monkeypatch.setattr(api.gkd, "fetch_recent", answer)
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     station = api.water_stations.Station("gkd", "starnberg-16663002")
     assert asyncio.run(api._water(None, station, now))[0] == reading
     assert asyncio.run(api._water(None, station, now))[0] == reading
@@ -119,21 +122,21 @@ def test_failed_level_fetch_keeps_the_last_good_levels(monkeypatch):
     from rowfrog import api, lake_level
 
     lake = next(iter(lake_level._load().values()))
-    levels = [(datetime(2026, 10, 18, 5, 0, tzinfo=timezone.utc), 780.1), (datetime(2026, 10, 18, 5, 45, tzinfo=timezone.utc), 780.2)]
+    levels = [(datetime(2026, 10, 18, 5, 0, tzinfo=UTC), 780.1), (datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 780.2)]
     answers = iter([levels])
 
     async def flaky(client, station):
         try:
             return next(answers)
         except StopIteration:
-            raise gkd.Rejected("GKD firewall rejected the request")
+            raise gkd.Rejected("GKD firewall rejected the request") from None
 
     monkeypatch.setattr(api.gkd, "fetch_levels", flaky)
     assert asyncio.run(api._lake_levels(None, lake)) == levels
-    api._gauge_cache.clear()  # the next run starts without the in-memory cache
+    api.run.gauges.clear()  # the next run starts without the in-memory cache
     assert asyncio.run(api._lake_levels(None, lake)) == levels
-    api._gauge_cache.clear()
-    api.prepared.last_levels[lake.station] = [(datetime(2026, 10, 16, 5, 0, tzinfo=timezone.utc), 780.0)]
+    api.run.gauges.clear()
+    api.prepared.last_levels[lake.station] = [(datetime(2026, 10, 16, 5, 0, tzinfo=UTC), 780.0)]
     assert asyncio.run(api._lake_levels(None, lake)) is None  # older than a day
 
 
@@ -147,7 +150,7 @@ def test_a_station_that_fails_is_asked_once_per_run_and_the_kept_reading_stands_
 
     from rowfrog import api
 
-    kept = gkd.WaterTemperature(datetime(2026, 10, 18, 4, 0, tzinfo=timezone.utc), 12.1)
+    kept = gkd.WaterTemperature(datetime(2026, 10, 18, 4, 0, tzinfo=UTC), 12.1)
     asked = []
 
     async def down(client, station_id, now):
@@ -160,7 +163,7 @@ def test_a_station_that_fails_is_asked_once_per_run_and_the_kept_reading_stands_
     monkeypatch.setattr(api.pegelonline, "fetch_recent", down)
     monkeypatch.setattr(asyncio, "sleep", no_sleep)  # the retry pause (timing.asleep)
     api.prepared.last_water["pegelonline:abc"] = (kept, [kept])
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)
     station = api.water_stations.Station("pegelonline", "abc")
     for _ in range(3):  # three clubs on the same station
         assert asyncio.run(api._water(None, station, now))[0] == kept
@@ -197,10 +200,10 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
 
     from rowfrog import api
 
-    api.reset_water_counts()
-    now = datetime(2026, 10, 18, 6, tzinfo=timezone.utc)
-    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=timezone.utc), 12.8)
-    kept = gkd.WaterTemperature(datetime(2026, 10, 18, 4, 0, tzinfo=timezone.utc), 12.1)
+    api.run.reset_water_counts()
+    now = datetime(2026, 10, 18, 6, tzinfo=UTC)
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
+    kept = gkd.WaterTemperature(datetime(2026, 10, 18, 4, 0, tzinfo=UTC), 12.1)
 
     async def gkd_page(client, station_id, now, kind="lake"):
         if station_id == "walled":
@@ -222,7 +225,7 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
                         api.water_stations.Station("pegelonline", "abc")):
             asyncio.run(api._water(None, station, now))
 
-    g, p, b = (api.water_counts[n] for n in ("gkd", "pegelonline", "bafu"))
+    g, p, b = (api.run.water_counts[n] for n in ("gkd", "pegelonline", "bafu"))
     assert (len(g.asked), sum(g.requests.values()), len(g.readings), len(g.kept)) == (2, 2, 2, 1)
     assert g.failed == {"gkd:walled"} and g.paused == {"gkd:walled"} and not g.after_failure
     assert (len(p.asked), sum(p.requests.values()), len(p.readings)) == (1, 2, 0)
@@ -234,11 +237,11 @@ def test_each_network_counts_what_its_stations_did_in_the_run(monkeypatch):
     )
     assert p.line("pegelonline").startswith("PEGELONLINE: 1 stations asked, 2 requests (at most 2 per station), 0 with a value,")
     assert b.line("bafu").startswith("BAFU: 0 stations asked, 0 requests")
-    api.reset_water_counts()
+    api.run.reset_water_counts()
 
 
-def test_gkd_pages_go_one_at_a_time_unless_gkd_at_once_says_more(monkeypatch):
-    # Owner 29 Nov 2026: one GKD request at a time; GKD_AT_ONCE=2 is the Pi trial of 6 Dec 2026.
+def test_gkd_pages_go_two_at_a_time_unless_gkd_at_once_says_otherwise(monkeypatch):
+    # Two at a time since the Pi trial of 6-12 Dec 2026 (decision 0111); GKD_AT_ONCE overrides it.
     import asyncio
 
     busy, most = [0], [0]
@@ -255,7 +258,7 @@ def test_gkd_pages_go_one_at_a_time_unless_gkd_at_once_says_more(monkeypatch):
     async def four_at_once():
         await asyncio.gather(*(gkd._page(None, str(n)) for n in range(4)))
 
-    for setting, expected in ((None, 1), ("2", 2), ("0", 1), ("x", 1)):
+    for setting, expected in ((None, 2), ("1", 1), ("3", 3), ("0", 1), ("x", 2)):
         if setting is None:
             monkeypatch.delenv("GKD_AT_ONCE", raising=False)
         else:
@@ -263,3 +266,44 @@ def test_gkd_pages_go_one_at_a_time_unless_gkd_at_once_says_more(monkeypatch):
         most[0] = 0
         asyncio.run(four_at_once())
         assert most[0] == expected, setting
+
+
+def test_a_bafu_station_is_read_from_bafu(monkeypatch):
+    import asyncio
+
+    from rowfrog import api
+
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 50, tzinfo=UTC), 11.4)
+    asked = []
+
+    async def bafu_recent(client, station_id, now):
+        asked.append(station_id)
+        return reading, [reading]
+
+    monkeypatch.setattr(api.bafu, "fetch_recent", bafu_recent)
+    monkeypatch.setattr(api.gkd, "fetch_recent", lambda *a, **k: pytest.fail("asked GKD for a BAFU station"))
+    station = api.water_stations.Station("bafu", "2104")
+    assert asyncio.run(api._water(None, station, datetime(2026, 10, 18, 6, tzinfo=UTC))) == (reading, [reading])
+    assert asked == ["2104"]
+
+
+def test_while_the_outage_rule_runs_a_dropped_connection_is_not_tried_twice(monkeypatch):
+    """The rule retries dropped connections itself, so the water module asks once and the kept reading stands in."""
+    import asyncio
+
+    from rowfrog import api, outage
+
+    reading = gkd.WaterTemperature(datetime(2026, 10, 18, 5, 45, tzinfo=UTC), 12.8)
+    station = api.water_stations.Station("gkd", "starnberg-16663002")
+    api.prepared.last_water[station.key] = (reading, [reading])
+    asked = []
+
+    async def dropped(client, station_id, now, kind="lake"):
+        asked.append(station_id)
+        raise httpx.ConnectError("dropped")
+
+    monkeypatch.setattr(api.gkd, "fetch_recent", dropped)
+    monkeypatch.setattr(outage, "GUARD", object())
+    assert asyncio.run(api._water(None, station, datetime(2026, 10, 18, 6, tzinfo=UTC)))[0] == reading
+    assert asked == ["starnberg-16663002"]
+    assert station.key in api.run.failed_at

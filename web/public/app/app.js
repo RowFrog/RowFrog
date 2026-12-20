@@ -5,7 +5,7 @@
 // (api.rowfrog.com/v1). No account and no cookies: the chosen clubs, units,
 // boat, language and the accepted safety notice stay in this browser.
 
-import { t, num, locale, setLanguage, savedLanguage, resolve, lang, intl } from "./i18n.js";
+import { t, num, locale, setLanguage, savedLanguage, resolve, lang, intl, credit } from "./i18n.js";
 import { icon, filledIcon, skyArt } from "./icons.js";
 import { baseMap } from "./basemap.js";
 import { followTextSize } from "./textsize.js";
@@ -16,7 +16,7 @@ import {
   precipitationText, lightTitle, reasonLabel, warningInfoOnly, warningSlippery, lakeTitle, hourExplanation, noteText, reasonExplanation, coldWaterText,
   coldWaterBadge, setTitle, dot, skySymbol, CONDITION_ICONS, conditionIcon, conditionGraphic, card as cardHtml, sunPath, openSheet, openMenu,
   loadLeaflet, adviceOnly, footerLinks, unitSymbol, inUnit, pressureNumber, usesAMPM, hourOnly,
-  applyAppearance, unitId, setUnit, TIME_FORMATS, DATE_FORMATS, dateText, dataSaving, clubNameHtml, refreshSavedClubs, refreshFailure, markIcon, closeX, keptForecast } from "./shared.js";
+  applyAppearance, unitId, setUnit, TIME_FORMATS, DATE_FORMATS, dateText, dataSaving, clubNameHtml, refreshSavedClubs, refreshFailure, markIcon, closeX, keptForecast, serverHasNewerBuild } from "./shared.js";
 import {
   isStale, shownLight, nowHour, nextHours, UNITS, compass, searchClubs, town, localDay, SKY_TITLES, skyIcon, REASONS,
   lightFor, reasonCondition, feelsLikeNote, pressureChange, pressureTrend, estimatedWater, iceOff, ICE_TITLES, iceValue, sunState,
@@ -24,7 +24,7 @@ import {
   waterForHour, key, nightParts, nightSummary, sky, hourHalves, sunDaysOf, nearbyCondition, shownReasons, shownWind, shownWaveHeightM, shownVisibilityM,
   forecastStatus, coarserModel, endsAtSunrise, loadable, shoreLightsState, daylightAt, warningGroups, dataTime,
 } from "./logic.js";
-import { fillLakeCard, renderLakeMap, renderAllRoutes, openSharedRoutes, forgetView, splitClubPins } from "./lakeview.js";
+import { fillLakeCard, renderLakeMap, refreshLakeMap, renderAllRoutes, openSharedRoutes, forgetView, splitClubPins } from "./lakeview.js";
 import { clubhouseOf, showsOars } from "./lake.js";
 import { suggestRow, openSuggestLaunchPoint } from "./suggest.js";
 import { osmPlaceCard } from "./osmplace.js";
@@ -1443,11 +1443,16 @@ function reloadOthers(except, onlyDue) {
 
 /**
  * Back in the tab: the club page or the list in front loads again first, its
- * lake view too, then the other saved clubs; clubs loaded in the last ten
+ * lake view too (or the open lake map, in place), then the other saved clubs; clubs loaded in the last ten
  * minutes stay as they are (ForecastStore.refreshOnReturn).
  */
 function refreshOnReturn() {
   const hash = location.hash.replace(/^#/, "");
+  // The lake map stays where it is: a newer lake view is drawn in place, keeping the time, the route and the map's position.
+  if (hash.startsWith("/lake/")) {
+    refreshLakeMap().finally(() => reloadOthers(null, true));
+    return;
+  }
   const club = hash.match(/^\/club\/([^/?]+)$/);
   const onList = hash === "/list" || hash === "" || hash === "/";
   const shown = club ? decodeURIComponent(club[1]) : !onList ? null : hash === "/list" || !store.clubs.length ? null : store.clubs[0].id;
@@ -1957,7 +1962,7 @@ function laterWarningLine(headline) {
 }
 
 /** When the warnings were checked: earlier than the forecast file when the last check failed and the
- * one before stands in (up to 3 h, Warnings.checkedTime in the app). Older files lack `checkedAt`. */
+ * one before stands in (up to 3 h, Warnings.checkedTime in the app). The "unavailable" answer has no `checkedAt`. */
 function warningsCheckedAt(warnings, forecast) {
   return warnings?.checkedAt ?? forecast.generatedAt;
 }
@@ -2000,14 +2005,14 @@ function warningsCard(warnings, club, checkedAt, earlier = false) {
   return cardHtml(title, "triangle-alert", warningsBody(warnings, club, checkedAt, false, earlier), { cls: "warnings" });
 }
 
-/** False outside Germany, where DWD does not warn: then "no warning" must not be said. Older files lack `local`. */
+/** False outside Germany, where DWD does not warn: then "no warning" must not be said. */
 function localChecked(warnings) {
-  return warnings?.local?.checked !== false;
+  return !warnings || warnings.local.checked !== false;
 }
 
-/** True while the place's warnings are DWD's (Germany, and older files); else labels say "official". */
+/** True while the place's warnings are DWD's (Germany); else labels say "official". */
 function warningsIsDWD(warnings) {
-  return (warnings?.local?.source ?? "dwd") === "dwd";
+  return !warnings || warnings.local.source === "dwd";
 }
 
 function isDWD(w) {
@@ -2343,11 +2348,13 @@ function hourlyCard(forecast, now, stale) {
       lastDay = day;
     }
     const fog = lightFor(x, ["fog"]);
-    const halves = hourHalves(forecast, x, stale);
+    // The hour running now says "Now" (HourRow.isNow, decision 0039) and shows the light of this
+    // minute, as the top tile does, not the strictest minute of its hour (decision 0121).
+    const running = isRunning(x, now);
+    if (running) x = nowHour(forecast, now);
+    const halves = running ? null : hourHalves(forecast, x, stale);
     const coarser = coarserModel(forecast, x) ? "≈" : "";
     const sentence = hourSentence(x, stale, halves) + (coarser ? `, ${t("coarser model")}` : "");
-    // The hour running now says "Now" (HourRow.isNow, decision 0039).
-    const running = isRunning(x, now);
     const label = running ? t("Now, %@ to %@", time(x.time), time(new Date(new Date(x.time).getTime() + 3600e3))) + sentence.slice(time(x.time).length) : sentence;
     return `${header}<button class="hrow ${x.sunUp === false ? "night" : ""} ${later(x)}" data-hour="${h(x.time)}" aria-label="${h(label)}">
       <span>${h(running ? t("Now") : coarser + time(x.time))}</span><span>${dot(x.light, 12, stale, halves)}</span><span>${skySymbol(x)}</span>
@@ -2414,6 +2421,27 @@ function coarserText(from, part) {
   return `≈ ${t("from %@ coarser model: %@", time(from), `${part.model}, ${gridText(part.resolutionKm)}`)}`;
 }
 
+/**
+ * The six value columns share the row as the app's HStack does: each gets at least the room its widest value in
+ * sight needs, the rest is shared equally. Equal columns alone cut a gusty "12–19" on a phone ("6–…", screenshot set,
+ * 13 Dec 2026) while the temperatures had room to spare. At full size when that fits, else at the 80 % the font may
+ * shrink to (fitHourTimes); when even that doesn't fit, equal columns and the shrinking as before.
+ */
+function fitHourColumns(table) {
+  table.style.removeProperty("--hnums");
+  const rows = [...table.querySelectorAll(".hrow:not(.hhead)")].filter((r) => r.clientWidth);
+  if (!rows.length) return;
+  const nums = (r) => [...r.children].filter((c) => c.classList.contains("num"));
+  table.classList.add("measuring");
+  const need = Array(6).fill(0);
+  for (const r of rows) nums(r).forEach((c, i) => i < 6 && (need[i] = Math.max(need[i], c.getBoundingClientRect().width)));
+  table.classList.remove("measuring");
+  const room = nums(rows.find((r) => !r.classList.contains("nightline")) ?? rows[0]).slice(0, 6).reduce((sum, c) => sum + c.getBoundingClientRect().width, 0);
+  const fit = [1, 0.8].find((scale) => need.reduce((a, b) => a + b, 0) * scale <= room);
+  if (!fit) return;
+  table.style.setProperty("--hnums", need.map((w) => `minmax(${Math.ceil(w * fit)}px, 1fr)`).join(" "));
+}
+
 /** Opens or folds one night of the 48 hours. */
 /**
  * A time, a night's hours or a value too wide for its column (12-hour clocks: "10:00 AM", "5 PM–7 AM"; wind
@@ -2422,8 +2450,12 @@ function coarserText(from, part) {
  * then measured, then set, so the page is laid out once (weekly app vs website comparison, 29 Nov 2026).
  */
 function fitHourTimes(scope) {
-  const cells = [...(scope?.querySelectorAll(".hourly .hrow:not(.hhead) > span:first-child, .hourly .hrow:not(.hhead) > .num") ?? [])];
+  // The whole table: a night or the second day opening can widen a column for every row.
+  const table = scope?.closest?.(".hourly") ?? scope?.querySelector?.(".hourly");
+  if (!table) return;
+  const cells = [...table.querySelectorAll(".hrow:not(.hhead) > span:first-child, .hrow:not(.hhead) > .num")];
   cells.forEach((el) => (el.style.fontSize = ""));
+  fitHourColumns(table);
   const sizes = cells.map((el) => {
     if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 0.5) return null;
     const size = parseFloat(getComputedStyle(el).fontSize);
@@ -2616,7 +2648,7 @@ function credits(forecast, club) {
       swissrowing: t("Club data: Swiss Rowing (swissrowing.ch). Launch point geocoded with © OpenStreetMap contributors, ODbL"),
     }[club.source] ?? t("Launch point from © OpenStreetMap contributors, ODbL");
   }
-  return `<div class="credits">${(forecast.attribution ?? []).map((a) => `<p>${h(t(a))}</p>`).join("")}${clubData ? `<p>${h(clubData)}</p>` : ""}</div>`;
+  return `<div class="credits">${(forecast.attribution ?? []).map((a) => `<p>${h(credit(a))}</p>`).join("")}${clubData ? `<p>${h(clubData)}</p>` : ""}</div>`;
 }
 
 // ---- Settings ----------------------------------------------------------------------
@@ -2967,14 +2999,18 @@ function renderSettings(topic = null) {
     await forgetOwnPictures();
     try {
       for (const name of Object.keys(localStorage)) if (name.startsWith("rf.") && !FACTORY_KEEPS.includes(name)) localStorage.removeItem(name);
-    } catch {}
+    } catch (error) {
+      console.warn("RowFrog: resetting the settings failed", error);
+    }
     location.reload();
   });
   root.querySelector("#reset")?.addEventListener("click", () => {
     if (!confirm(t("Delete your clubs, settings and the accepted safety notice from this browser?"))) return;
     try {
       for (const name of Object.keys(localStorage)) if (name.startsWith("rf.")) localStorage.removeItem(name);
-    } catch {}
+    } catch (error) {
+      console.warn("RowFrog: deleting the saved data failed", error);
+    }
     location.hash = "#/";
     route();
   });
@@ -3437,8 +3473,14 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("rf-boat-picked", () => route(false));
 // Back on the page after a while: show fresh numbers.
+// A newer website on the server (a deploy while the Home Screen app stayed open): load it, unless
+// something is open that a reload would lose (a sheet, a full-screen map, the list being edited).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshOnReturn();
+  if (document.visibilityState !== "visible") return;
+  refreshOnReturn();
+  serverHasNewerBuild().then((newer) => {
+    if (newer && document.visibilityState === "visible" && !editing && !document.querySelector("dialog[open], .wm-full")) location.reload();
+  });
 });
 
 applyAppearance();

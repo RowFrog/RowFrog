@@ -120,4 +120,31 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 97 | 2026-12-05 | [Start-up and return timings go into the diagnosis log](0097-start-up-timings-in-the-diagnosis-log.md) |
 | 98 | 2026-12-06 | [Call lines carry their bytes; DWD model files by model; R2 uploads by kind](0098-call-lines-carry-bytes-and-dwd-models.md) |
 | 99 | 2026-12-06 | [Helper and thread counts follow the machine's cores](0099-helper-counts-follow-the-cores.md) |
+| 100 | 2026-12-06 | [The Pi's RowFrog files get lower-case names, old months included](0100-lower-case-file-names-on-the-pi.md) |
 | 101 | 2026-12-06 | [Helpers by the work expected, as a switchable trial](0101-helpers-by-expected-work.md) |
+| 102 | 2026-12-09 | [A fresh start's first frame builds only what is on screen](0102-first-frame-builds-what-is-on-screen.md) |
+| 103 | 2026-12-09 | [One lake green everywhere](0103-one-lake-green-everywhere.md) |
+| 104 | 2026-12-09 | [Lake view inputs load side by side](0104-lake-inputs-side-by-side.md) |
+| 105 | 2026-12-10 | [Satellite pictures side by side](0105-pictures-side-by-side-trial.md) |
+| 106 | 2026-12-12 | [Fog visibility: blend of ECMWF IFS and humidity](0106-fog-visibility-blend.md) |
+| 107 | 2026-12-12 | [Fog: keep DWD's raw values to compute visibility ourselves (test)](0107-fog-inputs-test.md) |
+| 108 | 2026-12-12 | [Coming back to the app redraws only what changed](0108-coming-back-redraws-only-what-changed.md) |
+| 109 | 2026-12-12 | [The Copernicus notices: in the page's language, and on the Land Monitoring credits too](0109-copernicus-notice-in-the-page-language.md) |
+| 110 | 2026-12-12 | [Measuring code that has answered its question comes out](0110-measuring-code-cleanup.md) |
+| 111 | 2026-12-12 | [GKD: two pages at a time](0111-gkd-two-at-a-time.md) |
+| 112 | 2026-12-12 | [A coding guideline after Clean Code](0112-coding-guideline.md) |
+| 113 | 2026-12-13 | [Putting the coding guideline into practice](0113-guideline-in-practice.md) |
+| 114 | 2026-12-13 | [Model run check: keep the run, ask again, and a busy Open-Meteo is not down](0114-model-run-check-busy-is-not-down.md) |
+| 115 | 2026-12-13 | [Transition code ends](0115-transition-code-ends.md) |
+| 116 | 2026-12-13 | [Weather batches: a short wait after a busy answer, none while Open-Meteo is down](0116-weather-batch-retry-waits.md) |
+| 117 | 2026-12-14 | [Changed lines of a pull request are at least 80 % covered](0117-changed-lines-covered.md) |
+| 118 | 2026-12-14 | [Data bots hand in a pull request instead of pushing to main](0118-data-bots-hand-in-a-pull-request.md) |
+| 119 | 2026-12-14 | [GitHub as a working backup for the Pi's forecast run](0119-github-as-backup-for-the-pi.md) |
+| 120 | 2026-12-14 | [A cold start reads the first page's kept files ahead](0120-cold-start-reads-ahead.md) |
+| 121 | 2026-12-14 | [The sunrise sentence and the "Jetzt" row follow the 48-hour table](0121-sunrise-sentence-and-now-row-follow-the-table.md) |
+| 122 | 2026-12-18 | [The iOS info jobs run on Apple Silicon, with Intel as the fallback](0122-info-jobs-on-apple-silicon-with-intel-fallback.md) |
+| 123 | 2026-12-18 | [Weather map files packed side by side](0123-map-files-packed-side-by-side.md) |
+| 124 | 2026-12-18 | [Weather map tile cells kept between runs](0124-map-tile-cells-kept-between-runs.md) |
+| 125 | 2026-12-18 | [Discharge limit per river gauge, and old discharge counts as missing](0125-discharge-limit-per-river-gauge.md) |
+| 126 | 2026-12-20 | [DWD downloads in their own job, twice an hour](0126-dwd-downloads-in-their-own-hourly-job.md) |
+| 127 | 2026-12-20 | [Lake views from the DWD ladder: a shadow first](0127-lake-views-from-the-dwd-ladder-shadow.md) |
