@@ -34,7 +34,7 @@ META_URL = "https://api.open-meteo.com/data/{model}/static/meta.json"
 META_TIMEOUT_S = 20
 # Dew point and feels-like temperature are worked out from these (derive()),
 # and daylight comes from the sun times. Sunshine (shortwave_radiation) is only
-# for feels-like (decision 0128).
+# for feels-like (decision 0129).
 HOURLY = [
     "temperature_2m",
     "wind_speed_10m",
@@ -169,7 +169,7 @@ def apparent_temperature(temperature_c: float, humidity_pct: float, wind_ms: flo
     its source, read 20 Dec 2026): Steadman's formula with the wind brought down to 2 m (x 0.75) and
     the sunshine above 550 W/m² warming the body; without sunshine that term is 0. Until 20 Dec 2026
     this app used the Australian Bureau of Meteorology's shaded form (10 m wind, no sun), up to
-    about 1.6 °C colder in wind than Open-Meteo (decision 0128)."""
+    about 1.6 °C colder in wind than Open-Meteo (decision 0129)."""
     wind_2m = wind_ms * 0.75
     vapour_hpa = humidity_pct / 100 * 6.105 * math.exp(17.27 * temperature_c / (237.7 + temperature_c))
     absorbed = max(0.0, 0.1 * ((550.0 if shortwave_wm2 is None else shortwave_wm2) - 550.0))

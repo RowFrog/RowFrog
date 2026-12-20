@@ -41,7 +41,7 @@ from . import dwd_store, open_meteo
 # Every model: DWD's value names. Rain and snow of the convection scheme are separate in
 # ICON-D2, ICON-EU and ICON global; ICON-D2-RUC has none (it resolves convection).
 COMMON = ["T_2M", "U_10M", "V_10M", "VMAX_10M", "CLCT", "CLCL", "CLCM", "CLCH", "TOT_PREC", "WW", "RELHUM_2M", "PMSL", "CAPE_ML",
-          # The model's own dew point, and the sunshine (direct + diffuse) for feels-like (decision 0128).
+          # The model's own dew point, and the sunshine (direct + diffuse) for feels-like (decision 0129).
           "TD_2M", "ASWDIR_S", "ASWDIFD_S"]
 SLEET = ["RAIN_GSP", "SNOW_GSP"]
 SLEET_CON = ["RAIN_CON", "SNOW_CON"]

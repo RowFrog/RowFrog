@@ -1,4 +1,4 @@
-# 0128. Feels-like as Open-Meteo works it out, with DWD's sunshine and dew point
+# 0129. Feels-like as Open-Meteo works it out, with DWD's sunshine and dew point
 
 - Date: 2026-12-20
 - Status: accepted (owner, 20 Dec 2026, 22:37 and 22:44 CET; plan row 12 follow-up)

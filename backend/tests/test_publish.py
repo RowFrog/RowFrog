@@ -358,7 +358,7 @@ def test_club_cloud_measured_once_per_pass(monkeypatch):
 
 
 def test_club_requests_stay_small():
-    # 15 variables (14 plus sunshine for feels-like, decision 0128) count as 1.5 calls per club, a lake point as one.
+    # 15 variables (14 plus sunshine for feels-like, decision 0129) count as 1.5 calls per club, a lake point as one.
     assert open_meteo.params_weight(open_meteo.request_params((48, 11), 60)) == 1.5
     assert open_meteo.call_weight(len(open_meteo.LAKE_HOURLY), 15) == 15
 
@@ -367,7 +367,7 @@ def test_dew_point_and_feels_like_are_worked_out():
     payload = {"hourly": {"time": ["2026-10-18T06:00"], "temperature_2m": [10.0], "relative_humidity_2m": [70], "wind_speed_10m": [3.0]}}
     hour = open_meteo.parse(payload)[0]
     assert hour.dew_point_c == 4.8
-    # Open-Meteo's formula (decision 0128): 10 + 0.348 x 8.59 hPa - 0.70 x 2.25 m/s - 4.25; no sunshine given.
+    # Open-Meteo's formula (decision 0129): 10 + 0.348 x 8.59 hPa - 0.70 x 2.25 m/s - 4.25; no sunshine given.
     assert hour.apparent_temperature_c == 7.2
 
 

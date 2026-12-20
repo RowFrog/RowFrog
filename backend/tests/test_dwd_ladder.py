@@ -105,7 +105,7 @@ def test_rows_in_open_meteos_meaning():
 
 
 def test_dew_point_and_sunshine_come_from_dwd():
-    """Decision 0128: TD_2M is the model's own dew point; ASWDIR_S + ASWDIFD_S are averages since the run
+    """Decision 0129: TD_2M is the model's own dew point; ASWDIR_S + ASWDIFD_S are averages since the run
     began, so the hour between steps k-1 and k gets k x A(k) - (k-1) x A(k-1)."""
     model = dl.BY_NAME["icon-d2-ruc"]
     run = RUNS["icon-d2-ruc"]
