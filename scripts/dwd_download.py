@@ -5,7 +5,7 @@ Usage (from the repository root, with the backend's satellite extra installed):
     python3 scripts/dwd_download.py
 
 Downloads what is new of the four ICON models into the run store (dwd_store) and the fog-inputs
-test's fields, for every club's launch point and the test points, exactly as a publish run does
+test's fields, for every club's launch point, the lake views' points (dwd_lakes) and the test points, exactly as a publish run does
 in its "dwd ladder" step. The publish runs at :00 and :30 then find the files already there.
 
 The journal gets the ladder's line per model, one summary line and the shared timing lines
@@ -48,10 +48,12 @@ def download(store, client, now: datetime, points: list[tuple[float, float]], bu
     `budget` seconds. Returns the lines for the journal."""
     import time
 
+    from rowfrog import dwd_lakes
     from rowfrog.sources import dwd_ladder, fog_inputs
 
     started = time.monotonic()
     dwd_ladder.register(store, points)
+    dwd_lakes.register(store)  # the lake views' shadow (decision 0127), as the publish run's ladder step
     if fog_inputs.on():
         fog_inputs.register(store)
     with timing.step("ladder"):
