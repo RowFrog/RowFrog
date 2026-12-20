@@ -16,7 +16,8 @@ A lake view took the local DWD warnings of the lake's first club (Starnberger Se
 4. Official warnings (DWD lake, strong-wind and weather warnings) make the water they hold for at least as bad as the warning: an amber warning turns green squares amber. A red whole lake keeps greying its squares, as before. Sunset, cold water and info-only warnings (frost, Glätte) colour nothing.
 5. The banner has one line for the whole lake and one per part with a warning of its own ("Norden: Nebelwarnung"); the parts table marks such a part with ⚠ and says the warning under it; the headline names it ("Nebelwarnung im Norden, sonst gut zum Rudern").
 6. A lake whose cells are not known yet, or outside Germany, takes each club's own local warnings for the part nearest its launch point. DWD's lake warnings stay per lake area, as before.
-7. The cells are looked up once (at most 40 lakes a run) and kept like the clubs' warn cells; their warnings come in the clubs' bulk query, so no extra Open-Meteo calls and a few DWD requests a run.
+7. The lake's own warn area counts on the pages of the clubs on its shore too (owner, 20 Dec 2026: "a warning for 'gemeindefreies Gebiet Starnberger See' also is displayed in the clubs which sit on its shore"): the warnings card lists it with the area's name, as it does the town's, and it counts for the club's light. The run reads the lake's cells with the clubs' local warnings, and the lake views of the same run reuse that read.
+8. The cells are looked up once (at most 40 lakes a run) and kept like the clubs' warn cells; their warnings come in the clubs' bulk query, so no extra Open-Meteo calls and a few DWD requests a run.
 
 ## Turned down
 

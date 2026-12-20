@@ -895,11 +895,13 @@ def lake_cell_warnings(state: State, lake_ids: list[str], now: datetime) -> None
     reads the warnings of all cells in the bulk query, and hands them to the API
     (prepared.lake_cell_warnings). A lake without cells takes each club's warnings for its part."""
     catalog = locations.load()
-    german = [i for i in lake_ids if any(c.country == "de" for c in catalog.clubs_on(i))]
+    read = api.prepared.lake_cells_read
+    german = [i for i in dict.fromkeys(lake_ids) if read.get(i) != now and any(c.country == "de" for c in catalog.clubs_on(i))]
     if not german:
         return
     for lake_id in german:  # a failed query below must not leave an older run's warnings
         api.prepared.lake_cell_warnings.pop(lake_id, None)
+        read[lake_id] = now
     grids, due = _lake_grids(state, german, now)
     by_cell = asyncio.run(_load_lake_cells(state, grids, due, now))
     if by_cell is None:
@@ -3093,6 +3095,8 @@ def publish_part(plan: RunPlan, part: list, part_lakes: list[str], totals: PartT
         model_pairs = model_weather(state, part, now)
     with timing.step("local warnings"):
         local_warnings(state, part, now)
+        # The lakes' own warn areas count on their shore clubs' pages too (decision 0130).
+        lake_cell_warnings(state, [c.lake_id for c in part], now)
     # Lake weather before the clubs, so a club's light can count the water near its launch point.
     with timing.step("lake weather"):
         ready_lakes = lake_weather(state, part_lakes, plan.used_lakes, now)

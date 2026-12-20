@@ -2,6 +2,7 @@
 warn cell for the whole lake, the shore towns' cells per part; offline (DWD answers are mocked)."""
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
@@ -159,3 +160,37 @@ def test_warned_parts_are_at_least_as_bad_as_their_warning():
         assert light == [Light.AMBER, Light.GREEN, Light.RED][g.zone_of[i]]
     (whole,) = lake_view.lake_hours(g, weather, [fog()])
     assert set(whole.lights) == {Light.AMBER}, "a yellow warning for the whole lake: every cell at least amber"
+
+
+def test_the_lakes_own_warn_area_shows_on_its_shore_clubs_pages(monkeypatch):
+    """Owner, 20 Dec 2026: a warning for "gemeindefreies Gebiet Starnberger See" shows on the pages of
+    the clubs on its shore too, and counts for their light; a lake whose cells are unknown adds nothing."""
+    from rowfrog import locations
+
+    club = locations.load().clubs["mrc-1880"]
+    lake_fog = replace(fog(), area="gemeindefreies Gebiet Starnberger See")
+
+    async def no_area(client, c):
+        return None
+
+    async def own_town(client, c):
+        return [], {}
+
+    async def no_english(client):
+        return {}
+
+    monkeypatch.setattr(api, "_lake_area", no_area)
+    monkeypatch.setattr(api, "_local_warnings", own_town)
+    monkeypatch.setattr(api, "_english_texts", no_english)
+    api.run.warnings.pop(club.id, None)
+    api.prepared.lake_cell_warnings.pop(club.lake_id, None)
+    assert api._lake_cell_warnings(club) == []
+    api.prepared.lake_cell_warnings[club.lake_id] = ([lake_fog], [[], [], []])
+    try:
+        block, current = asyncio.run(api._warnings(httpx.AsyncClient(), club, START))
+        assert [i["area"] for i in block["items"]] == ["gemeindefreies Gebiet Starnberger See"]
+        assert current == [lake_fog]
+    finally:
+        api.prepared.lake_cell_warnings.pop(club.lake_id, None)
+        api.run.warnings.pop(club.id, None)
+        api.prepared.last_warnings.pop(club.id, None)

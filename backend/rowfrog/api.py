@@ -567,6 +567,15 @@ async def _local_warnings(
     return local, {}
 
 
+def _lake_cell_warnings(club: locations.Club) -> list[dwd_warnings.Warning]:
+    """The warnings of the lake's own warn area ("gemeindefreies Gebiet Starnberger See") for a club
+    on its shore, when the run read them (decision 0130, owner 20 Dec 2026): the water it rows on.
+    The card names the area, as for the town's own warnings."""
+    if club.country != "de" or (cells := prepared.lake_cell_warnings.get(club.lake_id)) is None:
+        return []
+    return list(cells[0])
+
+
 async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: datetime) -> tuple[dict, list]:
     """The warnings block for the app and the warnings that count for the hourly light.
 
@@ -585,6 +594,7 @@ async def _warnings(client: httpx.AsyncClient, club: locations.Club, now: dateti
         if area is not None:
             lake = [w for cell, w in await _all_lake_warnings(client) if cell == area.warncell_id]
         local, own_english = await _local_warnings(client, club)
+        local = local + _lake_cell_warnings(club)
     except (httpx.HTTPError, ValueError, KeyError) as e:
         kept = _kept_warnings(club.id, now)
         logging.getLogger(__name__).warning(

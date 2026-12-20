@@ -470,9 +470,12 @@ def test_lake_warn_cells_are_kept_and_their_warnings_read_in_bulk(monkeypatch):
     monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
     state = publish.State(None)
     api.prepared.lake_cell_warnings.clear()
+    api.prepared.lake_cells_read.clear()
     publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12))
     assert looked == [3] and bulk == [[809188139, 809188451, 809190152]]
     assert api.prepared.lake_cell_warnings["starnberger-see"] == ([], [["fog"], [], []])
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12))
+    assert len(bulk) == 1, "the club pages and the lake views of one run share one read"
     publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12, 30))
     assert looked == [3], "cells are kept between runs"
     publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12) + timedelta(days=publish.WARN_CELL_DAYS + 1))
