@@ -38,6 +38,7 @@ NOT_PUBLISHED = {
     "_write_whole": "helper for the state files",
     "save_ice_kept": "kept satellite ice in the state folder",
     "dwd_ladder_shadow": "comparison log in the state folder",
+    "_append_json_line": "the DWD lakes shadow's comparison log in the state folder",
     "_keep_deferred": "this_run.deferred_pictures list in the state folder",
     "Uploader.send": "temporary list of files for PUBLISH_UPLOAD",
     "record_deleted_files": "site_files and deleted_files lists in the state folder",
