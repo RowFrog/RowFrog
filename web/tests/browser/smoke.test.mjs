@@ -313,6 +313,26 @@ test("gusty two-digit winds fit the 48 hours on a phone, as in the app (screensh
   }
 });
 
+test("the glass buttons are as frosted as the app's Liquid Glass, light and dark (decision 0131)", async () => {
+  for (const scheme of ["light", "dark"]) {
+    const { page, errors, context } = await open(visitor());
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(`${base}/app/#/club/mrc-1880`);
+    // The club page draws its bar again once the forecast is in, so the button is read
+    // when it is in the page and styled, not from an element that is being replaced.
+    const filter = await (await page.waitForFunction(() => {
+      const el = document.querySelector('.bar-side .glass[href="#/settings"]');
+      if (!el || !el.isConnected) return null;
+      const s = getComputedStyle(el);
+      return s.getPropertyValue("backdrop-filter") || s.getPropertyValue("-webkit-backdrop-filter") || null;
+    }, null, { timeout: 20000 })).jsonValue();
+    const blur = Number(filter.match(/blur\(([\d.]+)px\)/)?.[1] ?? 0);
+    assert.ok(blur >= 20, `${scheme}: the page behind is blurred well (${filter})`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test("each night of the 48 hours is one line that opens on a tap", async () => {
   const { page, errors, context } = await open(visitor());
   await page.goto(`${base}/app/#/club/mrc-1880`);
