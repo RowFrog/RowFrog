@@ -30,4 +30,4 @@ def test_every_setting_the_code_reads_is_listed():
 
 
 def test_machine_settings_are_gone_while_tests_run():
-    assert not [name for name in conftest.MACHINE_SETTINGS if name in os.environ and name not in ("RW_FOG_IFS", "RW_DWD_LADDER", "RW_DWD_LAKES")]
+    assert not [name for name in conftest.MACHINE_SETTINGS if name in os.environ and name not in ("RW_FOG_IFS", "RW_DWD_LADDER", "RW_DWD_LAKES", "RW_DWD_STORE_RESERVE_MB")]

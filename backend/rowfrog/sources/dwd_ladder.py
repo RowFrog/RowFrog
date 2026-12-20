@@ -94,6 +94,8 @@ class Store(Protocol):
 
     def newest_complete(self, model: str, vars: list[str], steps: list[int]) -> datetime | None: ...
 
+    def runs(self, model: str) -> list[datetime]: ...
+
 
 def runs_to_try(model: Model, now: datetime) -> list[datetime]:
     """The model's possible runs from the newest one back to max_age, newest first."""
@@ -141,6 +143,43 @@ def refresh(store: Store, client, now: datetime, budget_s: float = BUDGET_S) -> 
                 break
         else:
             lines.append(f"{model.label}: no run within {model.max_age.total_seconds() / 3600:.0f} h")
+    return lines
+
+
+# Step 4 of decision 0126: the download job (scripts/dwd_download.py, :25 and :50 UTC) starts each new
+# run; a publish run only tops up what the job's run still misses, within this many seconds (owner,
+# 20 Dec 2026 17:34 CET: a short budget, never a newer run). RW_DWD_PUBLISH_DOWNLOADS=full makes the
+# publish runs download in full again (refresh), as before step 4.
+TOP_UP_BUDGET_S = float(os.environ.get("RW_DWD_TOP_UP_BUDGET_S", "60"))
+
+
+def publish_downloads() -> str:
+    """top-up (the default since step 4 of decision 0126) or full."""
+    return os.environ.get("RW_DWD_PUBLISH_DOWNLOADS", "top-up")
+
+
+def top_up(store: Store, client, budget_s: float = TOP_UP_BUDGET_S) -> list[str]:
+    """Fetches the files still missing of each model's newest run that the download job has started
+    (a folder in the store, newer than the newest complete run), finest model first, within budget_s
+    seconds in all. Never asks DWD for a newer run. Returns a line per model."""
+    import time
+
+    started = time.monotonic()
+    lines = []
+    for model in MODELS:
+        vars_, steps_ = list(model.variables), steps(model)
+        have = store.newest_complete(model.name, vars_, steps_)
+        begun = [r for r in store.runs(model.name) if have is None or r > have]
+        if not begun:
+            lines.append(f"{model.label}: {have:%d %H} UTC kept" if have else f"{model.label}: no run kept")
+            continue
+        left = budget_s - (time.monotonic() - started)
+        if left <= 0:
+            lines.append(f"{model.label}: {begun[0]:%d %H} UTC not topped up (time budget used)")
+            continue
+        stats = store.fill(dwd_store.Files(model.name, begun[0], vars_, steps_), client, budget_s=left)
+        done = store.newest_complete(model.name, vars_, steps_) == begun[0]
+        lines.append(f"{model.label}: {begun[0]:%d %H} UTC topped up, {'complete' if done else 'not complete yet'}; {stats.line()}")
     return lines
 
 

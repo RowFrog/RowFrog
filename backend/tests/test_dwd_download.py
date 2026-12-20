@@ -94,6 +94,19 @@ def test_summary_counts_files_megabytes_and_failures():
     assert dwd_download.summary(dwd_store.Stats()) == ("dwd download: 0 files, 0.0 MB in, 0 failed; models none", False)
 
 
+def test_summary_says_when_the_store_is_full():
+    stats = dwd_store.Stats(full=True)
+    line, failed = dwd_download.summary(stats)
+    assert line.endswith("; dwd store full: no space left, files not kept")
+    assert failed, "a full store is a warning in the journal"
+
+
+def test_summary_says_when_the_store_used_its_reserve():
+    line, failed = dwd_download.summary(dwd_store.Stats(reserve_used=True))
+    assert line.endswith("; dwd store reserve used: disk nearly full, free space")
+    assert failed, "the reserve in use is a warning in the journal"
+
+
 def test_club_points_once_each(monkeypatch):
     club = lambda lat, lon: SimpleNamespace(launch_point=SimpleNamespace(lat=lat, lon=lon))  # noqa: E731
     clubs = {"a": club(47.9, 11.3), "b": club(47.9, 11.3), "c": club(47.7, 11.2)}
