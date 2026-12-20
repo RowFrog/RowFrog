@@ -255,6 +255,8 @@ class PublishRun:
         self.deferred_pictures: Path | None = None
         # Folder of the long-running water temperature log (water_log.py); set next to --state, else no log.
         self.water_log: Path | None = None
+        # Folder of the weather maps' kept tile cells (decision 0124); set next to --state, else none kept.
+        self.map_cells: Path | None = None
         # What this run's saves wrote: (file, bytes), and the seconds spent reading and saving the state.
         self.state_writes: list[tuple[str, int]] = []
         self.state_seconds = {"load": 0.0, "save": 0.0}
@@ -266,10 +268,19 @@ def _utc(t: datetime) -> str:
     return t.astimezone(UTC).strftime("%d %b %H:%M UTC")
 
 
-def weather_line(what: str, due_ids: list[str], fresh: set[str], points: int, saved: dict, ids: list[str]) -> str:
+class Load(NamedTuple):
+    """One weather load: the ids that were due, those that came fresh and the forecast points asked."""
+
+    due_ids: list[str]
+    fresh: set[str]
+    points: int
+
+
+def weather_line(what: str, load: Load, saved: dict, ids: list[str]) -> str:
     """One line on a weather load: how many were due, came fresh, failed, kept
     their earlier forecast (and how old the oldest is) or have none at all.
     `saved` is the state's id -> (loaded, ...) after the load."""
+    due_ids, fresh, points = load
     kept = [i for i in ids if i not in fresh and i in saved]
     oldest = min((saved[i][0] for i in kept), default=None)
     none = [i for i in ids if i not in saved]
@@ -716,7 +727,7 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
     fresh = {c.id for c in stale if state.clubs.get(c.id, (None,))[0] == now} | set(from_ladder)
     stale = stale + [c for c in clubs if c.id in from_ladder]
     ids = [c.id for c in clubs]
-    print(weather_line("club", [c.id for c in stale], fresh, points, state.clubs, ids))
+    print(weather_line("club", Load([c.id for c in stale], fresh, points), state.clubs, ids))
     for i in ids:
         this_run.counts.clubs[i] = "fresh" if i in fresh else "kept" if i in state.clubs else "none"
     for club in clubs:
@@ -956,17 +967,16 @@ def club_outlooks(state: State, clubs: list[locations.Club], used: set[str], now
         api.prepared.outlook[club.id] = saved[1] if saved else None
 
 
-class LadderWeather:
+class LadderWeather(NamedTuple):
     """The ladder's forecasts at the club launch points, built once per run (dwd_ladder, decision 0096).
-    A plain class: the tests load this script without registering it, which a dataclass needs."""
+    A NamedTuple, not a dataclass: the tests load this script without registering it, which a dataclass needs."""
 
-    def __init__(self, at: dict, run: datetime | None, lines: list[str], describe: str, coverage: dict[str, int], seconds: float):
-        self.at = at  # (lat, lon) -> (hours, model of each hour)
-        self.run = run  # the run of the first (finest) model
-        self.lines = lines
-        self.describe = describe
-        self.coverage = coverage
-        self.seconds = seconds
+    at: dict  # (lat, lon) -> (hours, model of each hour)
+    run: datetime | None  # the run of the first (finest) model
+    lines: list[str]
+    describe: str
+    coverage: dict[str, int]
+    seconds: float
 
     def full(self, point: tuple[float, float], hours: int) -> list | None:
         """The point's first `hours` hours when a model has every one of them, else None."""
@@ -1134,7 +1144,7 @@ def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetim
             owners.append(lake_id)
             points.append((lat, lon))
     fresh = _load_lake_points(state, owners, points, used, now) if points else set()
-    print(weather_line("lake", [i for i, _ in stale], fresh, len(points), state.lakes, lake_ids))
+    print(weather_line("lake", Load([i for i, _ in stale], fresh, len(points)), state.lakes, lake_ids))
     for i in lake_ids:
         this_run.counts.lakes[i] = "fresh" if i in fresh else "kept" if i in state.lakes else "none"
     ready = []
@@ -1437,13 +1447,20 @@ def pictures_at_once() -> int:
         return PICTURES_AT_ONCE
 
 
-def publish_pictures(
-    out: Path, lake_ids: list[str], used: set[str], now: datetime, places: dict | None = None, areas: dict | None = None
-) -> None:
-    """Looks for newer Sentinel-2 pictures of the lakes whose last look is old enough.
+class PictureAreas(NamedTuple):
+    """`places`: pictures without a lake outline (see club_places), by id with their ring.
+    `areas`: the used clubs' squares by lake (see club_areas), for the cloud around each club."""
 
-    `places` are pictures without a lake outline (see club_places), by id with their ring.
-    `areas` are the used clubs' squares by lake (see club_areas), for the cloud around each club.
+    places: dict | None = None
+    areas: dict | None = None
+
+
+NO_PICTURE_AREAS = PictureAreas()
+
+
+def publish_pictures(out: Path, lake_ids: list[str], used: set[str], now: datetime, extra: PictureAreas = NO_PICTURE_AREAS) -> None:
+    """Looks for newer Sentinel-2 pictures of the lakes whose last look is old enough
+    (with `extra`, also of places without an outline, and the cloud around the used clubs).
 
     Two per lake: the latest pass, whatever the cloud, and the latest clear
     one. Looks come at most 5 days apart and cover 30 days, so the clear one
@@ -1453,6 +1470,7 @@ def publish_pictures(
     client = sentinel2.client()
     if client is None:
         return
+    places, areas = extra
     run = PictureLooks(out, used, now, places or {}, areas or {})
     run.clients.append(client)
     deferred_before = set(_read_json(this_run.deferred_pictures).get("lakes", [])) if this_run.deferred_pictures else set()
@@ -1569,7 +1587,9 @@ class PictureLooks:
             latest, mostly_clear, clearest = sentinel2.choose(
                 sentinel2.cloud_by_day(c, rings[0], self.today - timedelta(days=days), self.today)
             )
-            body = _picture_meta(c, self.out / "lakes" / lake_id, rings[0], old, latest, clearest, mostly_clear, job.sharp_ok, staged)
+            body = _picture_meta(
+                self.out / "lakes" / lake_id, rings[0], old, Found(latest, clearest, mostly_clear), Render(c, job.sharp_ok, staged)
+            )
             if body.get("latest"):
                 _club_cloud(c, body["latest"], self.areas.get(lake_id, {}), old.get("latest"))
         except BaseException:
@@ -1800,13 +1820,29 @@ def _discard_staged(staged: list) -> None:
     staged.clear()
 
 
-def _picture_meta(
-    client, folder: Path, ring, old: dict, latest, clearest, mostly_clear=None, sharp_ok: bool = True, staged: list | None = None
-) -> dict:
-    """The satellite file's picture part, rendering the pictures that are new.
+class Found(NamedTuple):
+    """The passes a look chose (sentinel2.choose); None where nothing is new."""
 
-    `staged`: the look's list of new files (_staged), put in place by the caller with the
-    satellite file; without it they are put in place before this returns.
+    latest: object
+    clearest: object
+    mostly_clear: object = None
+
+
+class Render(NamedTuple):
+    """How a look draws: its Copernicus client, whether the lake gets its 10 m tiles (`sharp_ok`), and
+    `staged`, the look's list of new files (_staged), put in place by the caller with the satellite
+    file; without it they are put in place before _picture_meta returns."""
+
+    client: object = None
+    sharp_ok: bool = True
+    staged: list | None = None
+
+
+DRAW_HERE = Render()
+
+
+def _picture_meta(folder: Path, ring, old: dict, found: Found, render: Render = DRAW_HERE) -> dict:
+    """The satellite file's picture part, rendering the pictures that are new.
 
     A third, "mostly clear" picture is added only when it is newer than the
     clearest and not the latest itself, so it shows something the other two don't.
@@ -1815,6 +1851,8 @@ def _picture_meta(
     while someone uses them (`sharp_ok`): for all 19 they would take about
     44 % of the free Copernicus processing units (owner's pick 2026-10-26).
     """
+    latest, clearest, mostly_clear = found
+    client, sharp_ok, staged = render
     bbox, width, height = sentinel2.frame(ring)
     sharp = sentinel2.sharp_size(bbox) if sharp_ok else None
     body = {k: v for k, v in old.items() if k in ("ice",)}
@@ -1836,14 +1874,14 @@ def _picture_meta(
     old_frame = old.get("bbox") == body["bbox"] and old.get("width") == width
     if latest is not None or clearest is not None:
         folder.mkdir(parents=True, exist_ok=True)
-    for kind, found in (("latest", latest), ("clearest", clearest)):
+    for kind, chosen in (("latest", latest), ("clearest", clearest)):
         before = old.get(kind) if old_frame else None
-        if found is None:  # nothing new: keep showing the last one
+        if chosen is None:  # nothing new: keep showing the last one
             if before:
                 body[kind] = before if sharp else {k: v for k, v in before.items() if k not in ("tiles", "overview")}
             continue
-        same = body["latest"] if kind == "clearest" and latest is not None and found.day == latest.day else None
-        body[kind] = _picture_entry(frame, kind, found, before, same)
+        same = body["latest"] if kind == "clearest" and latest is not None and chosen.day == latest.day else None
+        body[kind] = _picture_entry(frame, kind, chosen, before, same)
     clear_day = (body.get("clearest") or {}).get("date", "")
     if mostly_clear and latest and mostly_clear.day != latest.day and mostly_clear.day.isoformat() > clear_day:
         body["mostlyClear"] = _picture_entry(frame, "mostly-clear", mostly_clear, old.get("mostlyClear") if old_frame else None, None)
@@ -1899,7 +1937,7 @@ def _picture_entry(frame: PictureFrame, kind: str, found, before: dict | None, s
             entry["gap"] = gap  # share of the picture the pass did not see, drawn grey
     entry["v"] = _picture_version(_current(path, frame.staged))
     if frame.sharp:
-        entry.update(_sharp(frame.client, frame.folder, kind, frame.bbox, frame.sharp, found.day, _same_drawing(before, entry), same, frame.staged))
+        entry.update(_sharp(frame, kind, found.day, _same_drawing(before, entry), same))
     return entry
 
 
@@ -1932,15 +1970,14 @@ def _tiles_now(before: dict, sharp, bbox) -> bool:
         return this_run.sharp_tiles_left >= len(sentinel2.tiles(bbox, *sharp))
 
 
-def _sharp(
-    client, folder: Path, kind: str, bbox, size, day, before: dict | None, same: dict | None = None, staged: list | None = None
-) -> dict:
+def _sharp(frame: PictureFrame, kind: str, day, before: dict | None, same: dict | None = None) -> dict:
     """Renders one picture at 10 m in tiles (and an overview for the biggest lakes) unless it is already there.
 
     `same` is the entry of another picture of the same pass, whose files are copied.
     Tiles are written to a fresh folder that replaces the old one with the satellite file
-    (`staged`, see _staged), so a failed run leaves the old tiles beside the old satellite file.
+    (the frame's `staged`, see _staged), so a failed run leaves the old tiles beside the old satellite file.
     """
+    client, folder, bbox, size, staged = frame.client, frame.folder, frame.bbox, frame.sharp, frame.staged
     tiles_dir = f"satellite-{kind}-tiles"
     grid = sentinel2.tiles(bbox, *size)
     overview = sentinel2.overview_size(*size)
@@ -2314,6 +2351,7 @@ def weather_maps(state: State, out: Path, clubs: list[locations.Club], now: date
             icon_d2_maps,  # needs numpy and eccodes (the satellite extra)
         )
 
+        icon_d2_maps.CELLS_DIR = this_run.map_cells
         run = icon_d2_maps.build(out, [(c.launch_point.lat, c.launch_point.lon) for c in clubs], now, state.maps_run)
     except Exception as e:  # the maps must never stop the forecasts
         print(f"  weather maps failed: {type(e).__name__}: {e}")
@@ -2606,7 +2644,14 @@ def built(forecast) -> tuple[dict | None, str | None]:
         return None, f"{type(e).__name__}: {e}"
 
 
-def parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
+class Used(NamedTuple):
+    """The club ids and lake ids people use."""
+
+    clubs: set[str]
+    lakes: set[str]
+
+
+def parts(clubs, all_lakes, used: Used, state, now):
     """The run's clubs and lakes in the order they are built: (clubs, lake ids) per part.
 
     In an all-clubs run the clubs and lakes people use come first, so with
@@ -2616,6 +2661,7 @@ def parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
     are the lakes of its clubs, and in the first part also the used lakes; the
     lakes nobody uses whose forecast is due go with the last part.
     """
+    used_clubs, used_lakes = used
     due_lakes = {i for i in all_lakes if due(state.lakes.get(i, (None,))[0], now, LAKE_OTHER_HOURS, LAKE_OTHER_OFFSET)}
 
     def lakes_of(part, extra):
@@ -2702,6 +2748,8 @@ def main() -> int:
     if args.state:
         # Lake grids are kept next to the state and built again only when an outline or the grid code changed.
         lake_view.GRID_CACHE_DIR = args.state.parent / "lake_grids"
+        # The weather maps' tile cells too (decision 0124): worked out again when anything they depend on changes.
+        this_run.map_cells = args.state.parent / "map_cells"
         # The long-running water temperature log (water_log.py) lives next to the state too.
         this_run.water_log = args.state.parent / "water_log"
     # What this run's own requests say about each outside service (sources_status.json,
@@ -2804,7 +2852,7 @@ def publish(args, now: datetime, state: State) -> int:
         with timing.step("dwd ladder"):
             this_run.ladder = build_ladder(every, now)
     totals = PartTotals()
-    for part, part_lakes in parts(clubs, all_lakes, used_clubs, used_lakes, state, now):
+    for part, part_lakes in parts(clubs, all_lakes, Used(used_clubs, used_lakes), state, now):
         # A part is loaded, built and (with PUBLISH_UPLOAD) put online before the next one starts.
         publish_part(plan, part, part_lakes, totals)
     print(f"Wrote {totals.models_written} of {totals.model_count} forecasts with other weather models")
@@ -2954,7 +3002,7 @@ def publish_place_pictures(plan: RunPlan) -> None:
     places.update({i: ring for i, ring in sections.items() if i in used_lakes})
     lakes_only = [i for i in all_lakes if i not in sections]
     areas = club_areas(c for c in every if c.id in used_clubs and c.lake_id in lakes_only)
-    publish_pictures(out, lakes_only + sorted(places), used_lakes | set(places), now, places, areas)
+    publish_pictures(out, lakes_only + sorted(places), used_lakes | set(places), now, PictureAreas(places, areas))
     remove_gone_places(out, every)
 
 

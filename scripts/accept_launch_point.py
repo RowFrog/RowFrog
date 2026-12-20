@@ -76,9 +76,10 @@ def catalogs_with(club_id: str, root: Path = ROOT) -> list[Path]:
     return found
 
 
-def accept(club_id: str, lat: float, lon: float, issue: int, today: date | None = None, root: Path = ROOT) -> str:
-    """Puts the point into the hand-checked list and the club's catalogs.
+def accept(club_id: str, point: tuple[float, float], issue: int, today: date | None = None, root: Path = ROOT) -> str:
+    """Puts the point (lat, lon) into the hand-checked list and the club's catalogs.
     Returns the club's name for the pull request."""
+    lat, lon = point
     today = today or date.today()
     base = json.loads((root / "data" / "locations.json").read_text(encoding="utf-8"))
     if any(c.get("id") == club_id for c in base.get("clubs", [])):
@@ -122,7 +123,7 @@ def main() -> int:
         override = parse_override(os.environ.get("ACCEPT_AT", ""))
         if override:
             lat, lon = override
-        name = accept(club_id, lat, lon, issue)
+        name = accept(club_id, (lat, lon), issue)
     except ValueError as error:
         print(f"::error::{error}")
         out = os.environ.get("GITHUB_OUTPUT")

@@ -300,3 +300,143 @@ def test_pack_threads_is_one_per_usable_core(monkeypatch):
     assert maps.pack_threads() == 4
     monkeypatch.setattr(maps.os, "process_cpu_count", lambda: None)
     assert maps.pack_threads() == 1
+
+
+# Kept tile cells (decision 0124).
+
+
+def lattice_grid(shift: float = 0.0):
+    return maps.icon_native.Grid(LATS.ravel() + shift, LONS.ravel())
+
+
+def test_tile_cells_are_kept_and_used_while_grid_tile_and_code_are_the_same(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, tiles = lattice_grid(), maps.tiles_around([CLUB])
+    first, line = maps.cells_of_tiles(grid, tiles)
+    assert line == f"  maps tile cells: 0 kept, {len(tiles)} worked out ({len(tiles)} new)"
+    written = []
+    monkeypatch.setattr(maps, "_keep_cells", lambda tile, key, cells: written.append(tile.id))
+    again, line = maps.cells_of_tiles(lattice_grid(), tiles)
+    assert line == f"  maps tile cells: {len(tiles)} kept, 0 worked out"
+    assert not written, "nothing worked out or written again"
+    for tile in tiles:
+        assert np.array_equal(again[tile.id], first[tile.id])
+        assert np.array_equal(again[tile.id], maps.tile_cells(grid, tile))
+
+
+def test_a_change_in_the_code_that_finds_the_cells_works_them_out_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, tiles = lattice_grid(), [maps.tile_for(*CLUB)]
+    maps.cells_of_tiles(grid, tiles)
+    real = maps.tile_cells
+    monkeypatch.setattr(maps, "tile_cells", lambda g, t: real(g, t))  # other source code
+    assert maps.cells_of_tiles(grid, tiles)[1] == "  maps tile cells: 0 kept, 1 worked out (1 changed)"
+
+
+def test_a_changed_grid_works_every_tile_out_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    tiles = maps.tiles_around([CLUB])
+    maps.cells_of_tiles(lattice_grid(), tiles)
+    moved = lattice_grid(shift=0.01)
+    cells, line = maps.cells_of_tiles(moved, tiles)
+    assert line == f"  maps tile cells: 0 kept, {len(tiles)} worked out ({len(tiles)} changed)"
+    for tile in tiles:
+        assert np.array_equal(cells[tile.id], maps.tile_cells(moved, tile))
+
+
+def test_a_new_tile_is_worked_out_and_the_others_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid = lattice_grid()
+    maps.cells_of_tiles(grid, [maps.tile_for(*CLUB)])
+    _, line = maps.cells_of_tiles(grid, [maps.tile_for(*CLUB), maps.tile_for(52.5, 13.3)])
+    assert line == "  maps tile cells: 1 kept, 1 worked out (1 new)"
+
+
+def test_damaged_unreadable_or_wrong_kept_cells_are_noticed_and_worked_out_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, tile = lattice_grid(), maps.tile_for(*CLUB)
+    right = maps.tile_cells(grid, tile)
+    key = maps.tile_key(maps.cells_fingerprint(grid), tile)
+    path = tmp_path / f"{tile.id}.npz"
+    cases = {
+        "unreadable": lambda: path.write_bytes(b"not a numpy file"),
+        "damaged": lambda: np.savez(path, key=np.array(key), cells=right[:10]),
+        "failed check": lambda: np.savez(path, key=np.array(key), cells=np.roll(right, 1, axis=1)),
+    }
+    for reason, spoil in cases.items():
+        spoil()
+        cells, line = maps.cells_of_tiles(grid, [tile])
+        assert line == f"  maps tile cells: 0 kept, 1 worked out (1 {reason})", reason
+        assert np.array_equal(cells[tile.id], right)
+        # Worked out again, the file is right once more.
+        assert maps.cells_of_tiles(grid, [tile])[1] == "  maps tile cells: 1 kept, 0 worked out"
+
+
+def test_cells_out_of_the_grid_count_as_damaged(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, tile = lattice_grid(), maps.tile_for(*CLUB)
+    cells = maps.tile_cells(grid, tile)
+    cells[5, 5] = grid.size
+    np.savez(tmp_path / f"{tile.id}.npz", key=np.array(maps.tile_key(maps.cells_fingerprint(grid), tile)), cells=cells)
+    assert maps.cells_of_tiles(grid, [tile])[1] == "  maps tile cells: 0 kept, 1 worked out (1 damaged)"
+
+
+def test_without_a_cells_folder_nothing_is_kept_or_logged(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", None)
+    grid, tile = lattice_grid(), maps.tile_for(*CLUB)
+    cells, line = maps.cells_of_tiles(grid, [tile])
+    assert line == "" and np.array_equal(cells[tile.id], maps.tile_cells(grid, tile))
+
+
+def test_maps_with_kept_cells_are_the_same_files(tmp_path, dwd, monkeypatch):
+    when = datetime(2026, 11, 3, 13, 5, tzinfo=UTC)
+    monkeypatch.setattr(maps, "CELLS_DIR", None)
+    maps.build(tmp_path / "plain", [CLUB], when)
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path / "cells")
+    maps.build(tmp_path / "first", [CLUB], when)
+    maps.build(tmp_path / "kept", [CLUB], when)
+    files = sorted(p.relative_to(tmp_path / "plain") for p in (tmp_path / "plain" / "maps").rglob("*") if p.is_file())
+    assert files
+    for rel in files:
+        plain = (tmp_path / "plain" / rel).read_bytes()
+        assert (tmp_path / "first" / rel).read_bytes() == plain, rel
+        assert (tmp_path / "kept" / rel).read_bytes() == plain, rel
+
+
+def test_the_checked_pixels_move_on_so_every_pixel_is_checked_within_a_few_days():
+    pixels = maps.ROWS * maps.COLS
+    turns = -(-pixels // maps.CHECK_PIXELS)
+    assert turns * 3 <= 72, "every pixel within 3 days of 3-hourly maps runs"
+    seen = np.zeros(pixels, dtype=bool)
+    for turn in range(turns):
+        checked = maps.check_pixels(turn)
+        assert len(checked) <= maps.CHECK_PIXELS + 5
+        assert {0, maps.COLS - 1, pixels - 1} <= set(checked.tolist()), "corners every run"
+        seen[checked] = True
+    assert seen.all()
+    assert np.array_equal(maps.check_pixels(turns), maps.check_pixels(0)), "then round again"
+
+
+def test_a_wrong_pixel_is_found_on_the_turn_that_checks_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, tile = lattice_grid(), maps.tile_for(*CLUB)
+    cells = maps.tile_cells(grid, tile)
+    key = maps.tile_key(maps.cells_fingerprint(grid), tile)
+    pixel = int(np.setdiff1d(maps.check_pixels(1), maps.check_pixels(0))[0])
+    row, col = divmod(pixel, maps.COLS)
+    cells[row, col] = (cells[row, col] + 1) % grid.size
+    np.savez(tmp_path / f"{tile.id}.npz", key=np.array(key), cells=cells)
+    assert maps.cells_of_tiles(grid, [tile], turn=0)[1] == "  maps tile cells: 1 kept, 0 worked out"
+    found, line = maps.cells_of_tiles(grid, [tile], turn=1)
+    assert line == "  maps tile cells: 0 kept, 1 worked out (1 failed check)"
+    assert np.array_equal(found[tile.id], maps.tile_cells(grid, tile))
+
+
+def test_a_worked_out_tile_replaces_its_old_file_and_unused_or_half_written_files_are_deleted(tmp_path, monkeypatch):
+    monkeypatch.setattr(maps, "CELLS_DIR", tmp_path)
+    grid, here, there = lattice_grid(), maps.tile_for(*CLUB), maps.tile_for(52.5, 13.3)
+    maps.cells_of_tiles(grid, [here, there])
+    (tmp_path / f"{there.id}.tmp.npz").write_bytes(b"cut short")
+    _, line = maps.cells_of_tiles(lattice_grid(shift=0.01), [here])
+    assert line == "  maps tile cells: 0 kept, 1 worked out (1 changed), 2 old deleted"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f"{here.id}.npz"], "one file per tile, nothing else"
