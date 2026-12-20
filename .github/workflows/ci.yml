@@ -354,6 +354,27 @@ jobs:
       - name: Known flakes in the run summary
         if: failure()
         run: python3 ../scripts/known_flakes.py "${{ matrix.name }}" build.log unit-tests.log ui-tests.log | tee -a "$GITHUB_STEP_SUMMARY"
+      # When a tap test fails, what the app and the simulator left behind: the
+      # app's crash and hang reports, its log of the last hour and the test
+      # results with their screenshots. "Failed to terminate" (PR 1043, 20 Dec
+      # 2026) left no trace in the job log.
+      - name: Collect app reports after a failed tap test
+        if: failure()
+        run: |
+          out="$RUNNER_TEMP/ui-failure"
+          mkdir -p "$out"
+          find "$HOME/Library/Logs/DiagnosticReports" -iname '*RowFrog*' -mmin -90 -exec cp {} "$out/" \; 2>/dev/null || true
+          ls -la "$out" | tee -a "$GITHUB_STEP_SUMMARY"
+          xcrun simctl spawn "$DEVICE" log show --last 60m --style compact \
+            --predicate 'process == "RowFrog" OR (process == "SpringBoard" AND eventMessage CONTAINS "com.rowfrog")' \
+            > "$out/app-log.txt" 2>&1 || true
+          [ -d "$RUNNER_TEMP/ui.xcresult" ] && cp -R "$RUNNER_TEMP/ui.xcresult" "$out/" || true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ui-failure-${{ matrix.name }}
+          path: ${{ runner.temp }}/ui-failure
+          retention-days: 14
       - name: Coverage in the run summary
         if: always() && matrix.decides
         run: |
