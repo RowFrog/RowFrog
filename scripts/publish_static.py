@@ -1004,13 +1004,15 @@ class LadderWeather(NamedTuple):
         """The point's outlook hours from the ladder, up to the first hour no model has. Twice a day the
         newest complete ICON global run is 14-15 hours old and ends 1-2 hours short of 168; the outlook then
         simply ends there (owner, 20 Dec 2026: no Open-Meteo backup for those hours). None when more than
-        OUTLOOK_SHORT_OK hours are missing."""
+        OUTLOOK_SHORT_OK hours are missing. In such a short outlook the last hour has no rain (it comes from
+        the hour after, which no model has) and a rain symbol there turns to null, so that hour goes too, as
+        for Open-Meteo's outlook (open_meteo.without_empty_end; plan row 12, week 2)."""
         got = self.at.get(point)
         if got is None:
             return None
         sources = got[1][: open_meteo.OUTLOOK_HOURS]
         have = sources.index("") if "" in sources else len(sources)
-        return got[0][:have] if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
+        return open_meteo.without_empty_end(got[0][:have]) if have >= open_meteo.OUTLOOK_HOURS - OUTLOOK_SHORT_OK else None
 
 
 def _fog_inputs(step) -> list[str]:
@@ -1040,6 +1042,7 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
     try:
         points = list(dict.fromkeys((c.launch_point.lat, c.launch_point.lon) for c in clubs))
         dwd_ladder.register(dwd_store, points)
+        _dwd_lakes_register(dwd_store)
         _fog_inputs(lambda: fog_inputs.register(dwd_store))
         with httpx.Client(follow_redirects=True) as client:
             lines = dwd_ladder.refresh(dwd_store, client, now)
@@ -1063,6 +1066,73 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
         print(f"  dwd ladder {line}")
     print(f"  dwd ladder: {out.describe}; {len(points)} points, hours per model {out.coverage}, {out.seconds:.0f} s")
     return out
+
+
+def _dwd_lakes_register(store) -> None:
+    """The lake points of the shadow (dwd_lakes, decision 0127) into the run store, as the download job does."""
+    from rowfrog import dwd_lakes
+
+    dwd_lakes.register(store)
+
+
+def dwd_lakes_shadow(plan: RunPlan, folder: Path | None) -> None:
+    """Decision 0127, phase 1: the lake weather of this run's new lakes from the DWD ladder, compared
+    with Open-Meteo's (dwd_lakes); a line in the log and a JSON line per run in
+    <state folder>/dwd_lakes/compare_YYYY-MM.jsonl. Changes nothing the app reads; never stops the run."""
+    try:
+        from rowfrog import dwd_lakes
+        from rowfrog.sources import dwd_store
+    except ImportError as e:
+        print(f"  dwd lakes shadow: not installed ({e})")
+        return
+    if dwd_lakes.mode() != "shadow" or ladder_mode() == "off":
+        return
+    try:
+        row = _dwd_lakes_row(plan, dwd_lakes, dwd_store)
+    except Exception as e:  # the trial must never stop the run
+        print(f"  dwd lakes shadow failed: {type(e).__name__}: {e}")
+        return
+    if row is not None:
+        print("  " + dwd_lakes.line(row))
+        _append_json_line(folder, f"compare_{plan.now:%Y-%m}.jsonl", row)
+
+
+def _dwd_lakes_row(plan: RunPlan, dwd_lakes, store) -> dict | None:
+    """The shadow's comparison row, or None (with a line saying why) when there is nothing to compare yet."""
+    grids = {}
+    for lake_id in plan.all_lakes:
+        try:
+            grids[lake_id] = api.lake_grid(lake_id, outlines.load(lake_id))
+        except Exception:  # a broken outline has no lake view either (_due_lakes says so)
+            continue
+    added = dwd_lakes.save_points([(lat, lon) for g in grids.values() for lon, lat in g.samples])
+    lakes = [
+        dwd_lakes.Lake(i, grids[i], plan.state.lakes[i][2])
+        for i, got in this_run.counts.lakes.items()
+        if got == "fresh" and i in grids and len(plan.state.lakes[i][2]) == len(grids[i].samples)
+    ]
+    points = [(lat, lon) for lake in lakes for lon, lat in lake.grid.samples]
+    if not lakes:
+        print(f"  dwd lakes shadow: no new lake weather in this run ({added} lake points added)")
+        return None
+    if added or not dwd_lakes.kept(store, points):
+        print(f"  dwd lakes shadow: the run store does not keep the lake cells yet ({added} lake points added;"
+              " the next download job or ladder step registers them)")
+        return None
+    light_ids = dwd_lakes.pick_light_lakes([lake.lake_id for lake in lakes], plan.used_lakes, plan.now)
+    return dwd_lakes.shadow(store, lakes, light_ids, plan.now)
+
+
+def _append_json_line(folder: Path | None, name: str, row: dict) -> None:
+    """Adds `row` as one JSON line to folder/name; a full disk only costs the line."""
+    if folder is None:
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / name, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as e:
+        print(f"  {name}: line not saved ({e})")
 
 
 def ladder_mode() -> str:
@@ -2093,8 +2163,9 @@ SCHEMA_LINES_MAX = 3  # problems printed per run; the rest are only counted
 # schema_s shows what it really costs there.
 # 30 s since 12 Dec 2026 (owner: every file checked): 5-12 Dec on the Pi a file took about
 # 18 ms, so an all-club run's ~935 files need about 17 s; 10 s skipped ~370 of them.
-# Re-checked with the week's results (schema_skipped > 0 or schema_s near the limit -> raise).
-SCHEMA_BUDGET_S = 30.0
+# 60 s since 19 Dec 2026 (week 2): the all-club runs (~994 files) hit 30 s 39 times in a week and
+# skipped up to 318 files; checking them all takes about 42 s. Other runs take under a second.
+SCHEMA_BUDGET_S = 60.0
 
 
 def check_schema(path: Path, body) -> None:
@@ -2905,6 +2976,8 @@ def publish(args, now: datetime, state: State) -> int:
     # Last, so the trial never holds back what the app reads (its downloads take minutes on the Pi).
     with timing.step("dwd ladder"):
         dwd_ladder_shadow(state, args.state.parent / "dwd_ladder" if args.state else None, every, used_clubs, now)
+    with timing.step("dwd lakes"):
+        dwd_lakes_shadow(plan, args.state.parent / "dwd_lakes" if args.state else None)
     report_run_calls()
     for line in totals.failed:
         print("  failed", line)
