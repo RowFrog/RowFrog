@@ -149,3 +149,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 126 | 2026-12-20 | [DWD downloads in their own job, twice an hour](0126-dwd-downloads-in-their-own-hourly-job.md) |
 | 127 | 2026-12-20 | [Lake views from the DWD ladder: a shadow first](0127-lake-views-from-the-dwd-ladder-shadow.md) |
 | 128 | 2026-12-20 | [Open-Meteo: 450 calls a minute, and an hourly limit of 4,000 / 4,500](0128-open-meteo-450-a-minute-and-an-hourly-limit.md) |
+| 129 | 2026-12-20 | [Feels-like as Open-Meteo works it out, with DWD's sunshine and dew point](0129-feels-like-as-open-meteo-with-dwd-sun-and-dew-point.md) |

@@ -140,7 +140,7 @@ def test_a_run_sends_its_lines_once_and_keeps_them_on_the_pi(net, tmp_path):
     assert set(lines) == {("open-meteo", "club-48h", "used"), ("open-meteo", "sleet", "used"),
                           ("open-meteo", "lake-views", "other"), ("dwd", "radar", "all")}
     club = lines[("open-meteo", "club-48h", "used")]
-    assert club["requests"] == 1 and club["points"] == 2 and club["calls"] == 2.8
+    assert club["requests"] == 1 and club["points"] == 2 and club["calls"] == 3.0
     assert club["variables"] == ",".join(sorted(open_meteo.HOURLY))
     sleet = lines[("open-meteo", "sleet", "used")]
     assert sleet["requests"] == 0 and sleet["calls"] == 0.4 and sleet["variables"] == "rain,snowfall"

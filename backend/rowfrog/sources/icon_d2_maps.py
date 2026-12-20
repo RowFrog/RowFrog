@@ -356,10 +356,11 @@ def _encode(values: np.ndarray, enc: Encoding) -> np.ndarray:
 
 
 def feels_like(t_c: np.ndarray, rh: np.ndarray, wind: np.ndarray) -> np.ndarray:
-    """Steadman's apparent temperature without sunshine, as the forecasts use
-    (open_meteo.apparent_temperature)."""
+    """Open-Meteo's feels-like formula as the forecasts use it (open_meteo.apparent_temperature),
+    without the sunshine term: the maps download no sunshine fields (decision 0129)."""
+    wind_2m = wind * 0.75
     vapour = rh / 100 * 6.105 * np.exp(17.27 * t_c / (237.7 + t_c))
-    return t_c + 0.33 * vapour - 0.70 * wind - 4.0
+    return t_c + 0.348 * vapour - 0.70 * wind_2m - 4.25
 
 
 def visibility_from_humidity(rh: np.ndarray) -> np.ndarray:

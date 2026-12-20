@@ -35,6 +35,10 @@ def flat(model: dl.Model, n: int, **over):
                 "RELHUM_2M": 90.0,
                 "PMSL": 101300.0,
                 "CAPE_ML": 0.0,
+                "TD_2M": 281.65,
+                # Averages since the run began: 100 W/m² direct and 50 diffuse in every hour.
+                "ASWDIR_S": 100.0,
+                "ASWDIFD_S": 50.0,
                 "VIS": 800.0,
                 "RAIN_GSP": 0.5 * s,
                 "SNOW_GSP": 0.0,
@@ -99,6 +103,48 @@ def test_rows_in_open_meteos_meaning():
     start = part.rows[run]
     assert start["temperature_2m"][0] == pytest.approx(10.0), "the run's own hour has a row"
     assert "precipitation" not in start, "no rain of the hour before the run"
+
+
+def test_dew_point_and_sunshine_come_from_dwd():
+    """Decision 0129: TD_2M is the model's own dew point; ASWDIR_S + ASWDIFD_S are averages since the run
+    began, so the hour between steps k-1 and k gets k x A(k) - (k-1) x A(k-1)."""
+    model = dl.BY_NAME["icon-d2-ruc"]
+    run = RUNS["icon-d2-ruc"]
+    # Averages since the run began for an hourly sunshine of 0, 300, 600, 0 W/m² (direct, diffuse split 2:1).
+    hourly = {1: 0.0, 2: 300.0, 3: 600.0, 4: 0.0}
+    def average(share):
+        def at(s):
+            done = sum(hourly.get(h, 0.0) for h in range(1, s + 1))
+            return share * done / s if s else 0.0
+        return at
+    part = dl.model_hours(model, run, flat(model, 1, ASWDIR_S=average(2 / 3), ASWDIFD_S=average(1 / 3)))
+    for h, want in hourly.items():
+        assert part.rows[run + timedelta(hours=h)]["shortwave_radiation"][0] == pytest.approx(want)
+    assert part.rows[run + timedelta(hours=2)]["dew_point_2m"][0] == pytest.approx(8.5)
+    assert part.rows[run]["dew_point_2m"][0] == pytest.approx(8.5), "the run's own hour too"
+    assert "shortwave_radiation" not in part.rows[run], "no sunshine of the hour before the run"
+
+
+def test_three_hourly_sunshine_is_the_stretchs_mean():
+    model = dl.BY_NAME["icon-eu"]
+    run = RUNS["icon-eu"]
+    # 240 W/m² on average since the run began at step 78, 260 at step 81: the 3 hours had (260 x 81 - 240 x 78) / 3.
+    over = {"ASWDIR_S": lambda s: 240.0 if s <= 78 else 260.0, "ASWDIFD_S": 0.0}
+    part = dl.model_hours(model, run, flat(model, 1, **over))
+    want = (260.0 * 81 - 240.0 * 78) / 3
+    for h in (79, 80, 81):
+        assert part.rows[run + timedelta(hours=h)]["shortwave_radiation"][0] == pytest.approx(want)
+
+
+def test_the_ladder_forecast_uses_dwd_dew_point_and_sun_for_feels_like():
+    from rowfrog.sources import open_meteo
+
+    ladder = dl.Ladder([dl.model_hours(dl.BY_NAME["icon-d2-ruc"], RUNS["icon-d2-ruc"], flat(dl.BY_NAME["icon-d2-ruc"], 1))])
+    hours, _ = dl.forecasts(ladder, 1, RUNS["icon-d2-ruc"] + timedelta(hours=1), 3)[0]
+    h = hours[0]
+    assert h.dew_point_c == 8.5, "DWD's TD_2M, not worked out from humidity"
+    assert h.shortwave_wm2 == 150.0
+    assert h.apparent_temperature_c == open_meteo.apparent_temperature(10.0, 90.0, 3.0, 150.0)
 
 
 def test_the_current_hour_once_the_new_ruc_run_is_there():
