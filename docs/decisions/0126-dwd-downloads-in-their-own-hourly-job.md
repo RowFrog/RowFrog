@@ -13,14 +13,18 @@ Rollout, one step at a time (plan agreed with the Pi project, 6 Dec 2026):
 1. This job in RowFrog (nothing starts it yet).
 2. The unit and timer in the Pi's script folder; the Pi project adds the timer on the Pi.
 3. A few :50 runs are checked on the Pi.
-4. The publish runs stop downloading and only read the store.
+4. The publish runs stop starting downloads of their own. They only fetch again the files of a run the job has already started that are still missing (a download that failed in the job, a few minutes earlier), within a short time budget. They never start a newer run (owner, 20 Dec 2026 17:34 CET (16:34 UTC)).
 5. The lake reload moves to the 05:00 and 17:00 UTC runs.
 
-Until step 4 both download: the store writes every file through a temporary file and a rename, so a run never reads half a file, and a file the other job already has is not fetched again. Only if both work on the same new run at the same moment can a file be fetched twice (rare: the job normally ends by :53).
+Until step 4 both download in full: the store writes every file through a temporary file and a rename, so a run never reads half a file, and a file the other job already has is not fetched again. Only if both work on the same new run at the same moment can a file be fetched twice (rare: the job normally ends by :53).
 
 ## Logging
 
 As the Pi's other jobs: one line per model and one summary line (`dwd download: N files, X MB in, K failed; models ...`), the shared timing lines (`times: run ...`), a failed download as a warning on stderr (the next run fetches it), a job failure as an error on stderr with exit 1. Requests go to `sources_status.json` and the call log as the job `dwd-download`; the timing row to `timing/dwd_download_YYYY-MM.csv`. With `RW_DWD_LADDER=off` the job does nothing.
+
+## The Pi's RAM folders
+
+The run store stays on the card (owner, 20 Dec 2026: no move of the DWD store to RAM for now). The job does not touch the published site folder, so moving that folder to RAM does not affect it. The job runs from a temporary copy of the code in /tmp, which is already in RAM. If the store ever moves to RAM, it is empty after a reboot, and the next job or publish run fills it again (a first fill took 196 s on the Pi, within the job's 600 s).
 
 ## Why
 
