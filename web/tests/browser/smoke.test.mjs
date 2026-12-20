@@ -313,6 +313,21 @@ test("gusty two-digit winds fit the 48 hours on a phone, as in the app (screensh
   }
 });
 
+test("the glass buttons are as frosted as the app's Liquid Glass, light and dark (decision 0130)", async () => {
+  for (const scheme of ["light", "dark"]) {
+    const { page, errors, context } = await open(visitor());
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(`${base}/app/#/club/mrc-1880`);
+    const button = page.locator('.bar-side .glass[href="#/settings"]');
+    await button.waitFor({ timeout: 20000 });
+    const look = await button.evaluate((el) => { const s = getComputedStyle(el); return { filter: s.backdropFilter || s.webkitBackdropFilter, tint: s.backgroundImage + " " + s.backgroundColor }; });
+    const blur = Number(look.filter.match(/blur\(([\d.]+)px\)/)?.[1] ?? 0);
+    assert.ok(blur >= 20, `${scheme}: the page behind is blurred well (${look.filter})`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test("each night of the 48 hours is one line that opens on a tap", async () => {
   const { page, errors, context } = await open(visitor());
   await page.goto(`${base}/app/#/club/mrc-1880`);

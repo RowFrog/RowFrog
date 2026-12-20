@@ -451,28 +451,29 @@ body.has-picture[data-tiles="frosted"] .hhead.stuck { box-shadow: none; }
 .links { text-align: center; font-size: 13px; color: var(--sub); margin-top: 24px; }
 .links .build { white-space: nowrap; }
 
-/* Floating controls in glass, as the app's page bar and map buttons (floatingControl, Liquid Glass on iOS 26).
-   Owner's pick B (5 Nov 2026): clear glass, a light tint and little blur, a bright rim along the top edge and
-   a soft sheen, which looks the same in Safari and Chrome (browsers cannot bend what is behind, as iOS does).
-   Solid with reduced transparency or without backdrop-filter. */
-:root { --glass-tint: color-mix(in srgb, var(--card) 18%, transparent);
+/* Floating controls in glass, as the app's page bar and map buttons (floatingControl, Liquid Glass .regular on iOS 26):
+   a bright rim along the top edge and a soft sheen (browsers cannot bend what is behind, as iOS does). As frosted as
+   the app's (owner, 20 Dec 2026: "the website should follow the app"): text behind a button no longer reads through it,
+   where pick B (5 Nov 2026) had an 18 % tint and 8 px blur. Solid with reduced transparency or without backdrop-filter. */
+:root { --glass-blur: blur(var(--glass-radius, 28px)) saturate(1.8);
+  --glass-tint: color-mix(in srgb, var(--card) 66%, transparent);
   --glass-sheen: radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, .35), transparent 55%), radial-gradient(90% 70% at 80% 110%, rgba(255, 255, 255, .14), transparent 60%);
   --glass-rim: inset 0 1px .5px rgba(255, 255, 255, .75), inset 0 -1px .5px rgba(255, 255, 255, .25), inset 0 0 0 .5px rgba(255, 255, 255, .35);
   --glass-shadow: 0 6px 16px rgba(0, 0, 0, .16); }
-:root[data-theme="dark"] { --glass-tint: color-mix(in srgb, #1c1c1e 28%, transparent); --glass-sheen: radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, .16), transparent 55%);
+:root[data-theme="dark"] { --glass-tint: color-mix(in srgb, #1c1c1e 66%, transparent); --glass-sheen: radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, .16), transparent 55%);
   --glass-rim: inset 0 1px .5px rgba(255, 255, 255, .45), inset 0 -1px .5px rgba(255, 255, 255, .12), inset 0 0 0 .5px rgba(255, 255, 255, .18); --glass-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --glass-tint: color-mix(in srgb, #1c1c1e 28%, transparent); --glass-sheen: radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, .16), transparent 55%);
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --glass-tint: color-mix(in srgb, #1c1c1e 66%, transparent); --glass-sheen: radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, .16), transparent 55%);
   --glass-rim: inset 0 1px .5px rgba(255, 255, 255, .45), inset 0 -1px .5px rgba(255, 255, 255, .12), inset 0 0 0 .5px rgba(255, 255, 255, .18); --glass-shadow: 0 6px 16px rgba(0, 0, 0, .3); } }
 /* Dark mode as clear as the app's Liquid Glass (owner, 25 Nov 2026: the buttons looked darker than the app's): 28 % tint
    and nothing behind darkened, where it was 55 % and brightness .8. */
 /* Doubled class, so the glass wins over .round, .search and the other looks these controls also carry. */
 .glass.glass, .leaflet-touch .leaflet-bar, .leaflet-bar { background: var(--glass-sheen), var(--glass-tint);
-  backdrop-filter: blur(8px) saturate(1.4) brightness(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.4) brightness(1.1);
+  backdrop-filter: var(--glass-blur) brightness(1.05); -webkit-backdrop-filter: var(--glass-blur) brightness(1.05);
   border: 0; box-shadow: var(--glass-rim), var(--glass-shadow); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass.glass, .leaflet-bar { background: var(--card); } }
 /* Dark glass stays dark over a light map (the title pill was pale text on a pale pill), as iOS's dark material. */
-:root[data-theme="dark"] .glass.glass, :root[data-theme="dark"] .leaflet-bar { backdrop-filter: blur(8px) saturate(1.6); -webkit-backdrop-filter: blur(8px) saturate(1.6); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .glass.glass, :root:not([data-theme="light"]) .leaflet-bar { backdrop-filter: blur(8px) saturate(1.6); -webkit-backdrop-filter: blur(8px) saturate(1.6); } }
+:root[data-theme="dark"] .glass.glass, :root[data-theme="dark"] .leaflet-bar { backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .glass.glass, :root:not([data-theme="light"]) .leaflet-bar { backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); } }
 @media (prefers-reduced-transparency: reduce) { .glass.glass, .leaflet-touch .leaflet-bar, .leaflet-bar { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; } }
 
 /* Bottom bar: three floating pieces, all 44 px high: cog and boat, page dots, list (RootView.PageBar). */
