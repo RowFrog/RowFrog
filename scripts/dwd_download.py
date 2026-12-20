@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The DWD ladder's downloads as their own hourly job (decision 0126), started on the Pi at :50 UTC.
+"""The DWD ladder's downloads as their own job (decision 0126), started on the Pi at :25 and :50 UTC.
 
 Usage (from the repository root, with the backend's satellite extra installed):
     python3 scripts/dwd_download.py

@@ -146,4 +146,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 123 | 2026-12-18 | [Weather map files packed side by side](0123-map-files-packed-side-by-side.md) |
 | 124 | 2026-12-18 | [Weather map tile cells kept between runs](0124-map-tile-cells-kept-between-runs.md) |
 | 125 | 2026-12-18 | [Discharge limit per river gauge, and old discharge counts as missing](0125-discharge-limit-per-river-gauge.md) |
-| 126 | 2026-12-20 | [DWD downloads in their own hourly job](0126-dwd-downloads-in-their-own-hourly-job.md) |
+| 126 | 2026-12-20 | [DWD downloads in their own job, twice an hour](0126-dwd-downloads-in-their-own-hourly-job.md) |
