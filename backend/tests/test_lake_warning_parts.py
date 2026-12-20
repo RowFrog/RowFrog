@@ -146,3 +146,14 @@ def test_the_lake_view_file_lists_part_warnings_only_in_hours_that_have_one():
     assert first["zoneWide"][0]["reasons"][0]["topic"] == "fog"
     assert first["zoneWide"][1] == {"light": "green", "reasons": []}
     assert all("zoneWide" not in h for h in rest[2:]), "the warning ends after two hours"
+
+
+def test_warned_parts_are_at_least_as_bad_as_their_warning():
+    g = grid()
+    weather = [[hour(speed=1.0, gust=2.0)] for _ in g.samples]
+    (h,) = lake_view.lake_hours(g, weather, [], zone_warnings=[[fog()], [], [fog("Moderate")]])
+    assert h.zone_lights == [Light.AMBER, Light.GREEN, Light.RED]
+    for i, light in enumerate(h.lights):
+        assert light == [Light.AMBER, Light.GREEN, Light.RED][g.zone_of[i]]
+    (whole,) = lake_view.lake_hours(g, weather, [fog()])
+    assert set(whole.lights) == {Light.AMBER}, "a yellow warning for the whole lake: every cell at least amber"

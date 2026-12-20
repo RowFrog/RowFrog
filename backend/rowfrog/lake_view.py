@@ -715,6 +715,25 @@ def _zone_wide(lake_wide: list[tuple[str, Light]], lake_topic: str | None, zone_
     return lake_wide, lake_topic, zone_wide, [t if z else None for t, z in zip(topics, zone_wide, strict=True)]
 
 
+# Official warnings (decision 0128): the water they hold for is at least as bad as the warning.
+WARNING_REASONS = frozenset({"lake_warning", "lake_strong_wind", "weather_warning"})
+
+
+def _floored(grid: Grid, lights: list[Light], zone_lights: list[Light], lake_wide, zone_wide) -> tuple[list[Light], list[Light]]:
+    """The cells' and parts' lights raised to the official warnings that hold for them: the whole
+    lake's, and each part's own (owner, 7 and 20 Dec 2026: "Ganzer See: Nebelwarnung" with only the
+    north coloured). Sunset and cold water leave the cells their own colours, and so does a red
+    whole lake: the maps grey its cells and stripe them red, as before."""
+    whole = max((light for name, light in lake_wide if name in WARNING_REASONS), default=Light.GREEN)
+    if max((light for _, light in lake_wide), default=Light.GREEN) == Light.RED:
+        whole = Light.GREEN
+    least = [max([whole, *(light for name, light in z if name in WARNING_REASONS)]) for z in zone_wide] or [whole] * len(grid.zones)
+    if max(least, default=Light.GREEN) == Light.GREEN:
+        return lights, zone_lights
+    return ([max(light, least[grid.zone_of[i]]) for i, light in enumerate(lights)],
+            [max(light, floor) for light, floor in zip(zone_lights, least, strict=True)])
+
+
 def _lake_hours(grid, weather, warnings, water: Water, cells, zone_warnings=None) -> list[LakeHour]:
     water_temp_c, thresholds = water
     if not weather or not weather[0]:
@@ -759,9 +778,10 @@ def _lake_hours(grid, weather, warnings, water: Water, cells, zone_warnings=None
         ]
         lake_wide, topic, zone_wide, zone_topic = _zone_wide(
             wide.reasons, weather_warning_topic(list(warnings), when, end), zone_warnings, when, end)
+        cell_lights, part_lights = _floored(grid, lights[h], zone_lights[h], lake_wide, zone_wide)
         hours.append(
             LakeHour(
-                when, lake_wide, lights[h], waves[h], at_points, zone_lights[h], zone_waves[h], point_other,
+                when, lake_wide, cell_lights, waves[h], at_points, part_lights, zone_waves[h], point_other,
                 topic, zone_wide, zone_topic,
             )
         )
