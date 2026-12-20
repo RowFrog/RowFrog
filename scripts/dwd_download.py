@@ -11,7 +11,8 @@ in its "dwd ladder" step. The publish runs at :00 and :30 then find the files al
 The journal gets the ladder's line per model, one summary line and the shared timing lines
 ("  times: run ..."); a failed download goes to stderr as a warning (the next run fetches it).
 The run's requests go to sources_status.json (SOURCES_STATUS) and the call log as the job
-"dwd-download", the timing row to timing/dwd_download_YYYY-MM.csv next to sources_status.json.
+"dwd-download", the timing row to timing/dwd_download_YYYY-MM.csv next to sources_status.json, with the
+summary's figures as the columns files, mb_in, failed and models (to_timing).
 
 RW_DWD_LADDER=off: nothing is done. RW_DWD_DOWNLOAD_BUDGET_S: seconds the downloads may take
 (default 600, below the unit's 15-minute limit). Exit 1 only when the job itself failed.
@@ -69,6 +70,15 @@ def summary(stats) -> tuple[str, bool]:
     return line, stats.failed > 0
 
 
+def to_timing(stats) -> None:
+    """The same figures as columns of the run's timing row, every run (a column that comes and goes would start
+    a new numbered month file): files (downloads tried), mb_in, failed, models (models with a download)."""
+    timing.value("files", stats.requests)
+    timing.value("mb_in", stats.bytes / 1e6)
+    timing.value("failed", stats.failed)
+    timing.value("models", len(stats.by_model))
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)
@@ -104,6 +114,7 @@ def main() -> int:
         print(f"ERROR: dwd download failed: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     finally:
+        to_timing(dwd_store.totals)
         call_log.run_info(status)
         call_log.finish()
 
