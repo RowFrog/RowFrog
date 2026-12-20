@@ -1115,7 +1115,7 @@ def build_lake_view(inputs: LakeViewInputs) -> dict:
     sample = bool(SAMPLE_LAKE_WIND)
     if sample:
         weather = _sample_wind(weather)
-    hours = lake_view.lake_hours(grid, weather, warnings, water_c, zone_warnings=zone_warnings)
+    hours = lake_view.lake_hours(grid, weather, lake_view.LakeWarnings(warnings, zone_warnings), water_c)
     return {
         "lakeId": lake.id,
         "name": lake.name,

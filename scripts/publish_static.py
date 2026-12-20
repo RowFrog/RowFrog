@@ -886,36 +886,8 @@ def lake_cell_warnings(state: State, lake_ids: list[str], now: datetime) -> None
         return
     for lake_id in german:  # a failed query below must not leave an older run's warnings
         api.prepared.lake_cell_warnings.pop(lake_id, None)
-    grids, due = {}, []
-    for lake_id in german:
-        try:
-            grid = api.lake_grid(lake_id, outlines.load(lake_id))
-        except (OSError, ValueError, TypeError):
-            continue
-        key = lake_view.grid_key(grid)
-        grids[lake_id] = (grid, key)
-        if _lake_cells_due(state, lake_id, key, now):
-            due.append(lake_id)
-    due = due[:LAKE_CELL_LOOKUPS]
-
-    async def load() -> dict[int, list] | None:
-        async with httpx.AsyncClient() as client:
-            for lake_id in due:
-                grid, key = grids[lake_id]
-                try:
-                    found = await dwd_warnings.fetch_lake_cells(client, grid.samples, lake_view.shore_runs(grid))
-                except (httpx.HTTPError, ValueError, KeyError) as e:
-                    print(f"  lake warn cells for {lake_id} failed: {e!r}")
-                    continue
-                state.lake_cells[lake_id] = (now, key, (found.lake, found.parts))
-            cells = {c for i in grids if i in state.lake_cells for c in _lake_cells(state, i).all()}
-            try:
-                return await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
-            except (httpx.HTTPError, ValueError, KeyError) as e:
-                print(f"  lake warnings failed, each club's count for its part: {e!r}")
-                return None
-
-    by_cell = asyncio.run(load())
+    grids, due = _lake_grids(state, german, now)
+    by_cell = asyncio.run(_load_lake_cells(state, grids, due, now))
     if by_cell is None:
         return
     primed = 0
@@ -927,6 +899,40 @@ def lake_cell_warnings(state: State, lake_ids: list[str], now: datetime) -> None
         api.prepared.lake_cell_warnings[lake_id] = (whole, [[w for c in part for w in by_cell.get(c, [])] for part in cells.parts])
         primed += 1
     print(f"  lake warnings for {primed} of {len(german)} lakes ({len(due)} lakes' warn cells looked up)")
+
+
+def _lake_grids(state: State, lake_ids: list[str], now: datetime) -> tuple[dict, list[str]]:
+    """Each lake's grid and grid key, and the lakes whose warn cells are due (at most LAKE_CELL_LOOKUPS)."""
+    grids, due = {}, []
+    for lake_id in lake_ids:
+        try:
+            grid = api.lake_grid(lake_id, outlines.load(lake_id))
+        except (OSError, ValueError, TypeError):
+            continue
+        key = lake_view.grid_key(grid)
+        grids[lake_id] = (grid, key)
+        if _lake_cells_due(state, lake_id, key, now):
+            due.append(lake_id)
+    return grids, due[:LAKE_CELL_LOOKUPS]
+
+
+async def _load_lake_cells(state: State, grids: dict, due: list[str], now: datetime) -> dict[int, list] | None:
+    """Looks up the due lakes' warn cells, then reads the warnings of every kept cell in bulk; None when that fails."""
+    async with httpx.AsyncClient() as client:
+        for lake_id in due:
+            grid, key = grids[lake_id]
+            try:
+                found = await dwd_warnings.fetch_lake_cells(client, grid.samples, lake_view.shore_runs(grid))
+            except (httpx.HTTPError, ValueError, KeyError) as e:
+                print(f"  lake warn cells for {lake_id} failed: {e!r}")
+                continue
+            state.lake_cells[lake_id] = (now, key, (found.lake, found.parts))
+        cells = {c for i in grids if i in state.lake_cells for c in _lake_cells(state, i).all()}
+        try:
+            return await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            print(f"  lake warnings failed, each club's count for its part: {e!r}")
+            return None
 
 
 def _lake_cells(state: State, lake_id: str) -> dwd_warnings.LakeCells:

@@ -72,20 +72,38 @@ export function windAt(view, hour, at, i) {
 /** Official warnings: a DWD lake (storm or strong-wind) or weather warning (LakeWide.warningNames). */
 const WARNING_REASONS = ["lake_warning", "lake_strong_wind", "weather_warning"];
 
-/**
- * The least light every square and part gets this hour (LakeWide.floor): amber under an amber official warning,
- * as it holds for the whole lake (owner, 7 Dec 2026). Sunset and cold water leave the squares their own colours.
- */
-export function warningFloor(lakeWide) {
-  return lakeWide?.light === "amber" && (lakeWide.reasons ?? []).some((r) => r.light === "amber" && WARNING_REASONS.includes(r.condition))
-    ? "amber" : "green";
+/** The strictest official warning among the reasons; green without one (LakeWide.warningLight). */
+function warningLight(lakeWide) {
+  return (lakeWide?.reasons ?? []).filter((r) => WARNING_REASONS.includes(r.condition)).reduce((w, r) => worse(w, r.light), "green");
 }
 
-/** The hour with every square and part raised to its whole-lake floor (LakeHour.applyWarningFloor). */
-function withWarningFloor(hour) {
-  const least = warningFloor(hour.lakeWide);
-  if (least === "green") return hour;
-  return { ...hour, lights: hour.lights.map((l) => worse(l, least)), zones: hour.zones.map((z) => ({ ...z, light: worse(z.light, least) })) };
+/**
+ * The least light every square and part gets this hour (LakeWide.floor): the official warning's, as it holds for the
+ * whole lake (owner, 7 Dec 2026). Sunset and cold water leave the squares their own colours; a red whole lake greys them.
+ */
+export function warningFloor(lakeWide) {
+  return !lakeWide || lakeWide.light === "red" ? "green" : warningLight(lakeWide);
+}
+
+/** Part `z`'s own warning this hour, from its shore towns, when it has one (LakeHour.warning(ofZone:); decision 0128). */
+export function zoneWarning(hour, z) {
+  const w = hour.zoneWide?.[z];
+  return w && w.light !== "green" ? w : null;
+}
+
+/**
+ * The hour with every square and part raised to the official warnings that hold for it: the whole lake's and each
+ * part's own (LakeHour.applyWarningFloor). Without `cellZone` the squares get the whole lake's only.
+ */
+function withWarningFloor(hour, cellZone = []) {
+  const whole = warningFloor(hour.lakeWide);
+  const least = hour.zones.map((_, z) => worse(whole, warningLight(hour.zoneWide?.[z])));
+  if (least.every((l) => l === "green")) return hour;
+  return {
+    ...hour,
+    lights: hour.lights.map((l, i) => worse(l, least[cellZone[i]] ?? whole)),
+    zones: hour.zones.map((z, i) => ({ ...z, light: worse(z.light, least[i]) })),
+  };
 }
 
 /** The view as the backend sends it, with each hour's lights as a list (one digit per cell). */
@@ -97,7 +115,7 @@ export function decodeView(raw) {
       lights: [...hour.lights].map((c) => LIGHTS[Number(c)] ?? "green"),
       wind: hour.wind.map((w) => ({ ...w, other: w.other == null ? null : LIGHTS[Math.min(2, w.other)],
         storm: w.storm == null ? null : LIGHTS[Math.min(2, w.storm)] })),
-    })),
+    }, raw.grid?.cellZone)),
   };
 }
 
@@ -191,7 +209,7 @@ export function applyLakeLimits(view, limits, standard) {
         lakeWide: { light: reasons.reduce((w, r) => worse(w, r.light), "green"), reasons },
         lights,
         zones: hour.zones.map((z, i) => ({ ...z, light: zoneLights[i] })),
-      });
+      }, grid.cellZone);
     }),
   };
 }
@@ -336,11 +354,17 @@ export function headline(view, hour, limits = null) {
   return [key("Calmest %@, roughest %@"), zonePhrase(best[0]), zonePhrase(worst[0])];
 }
 
-/** What makes a part `lit` when its wind and waves don't: "Fog", or the strongest other reason; null when wind or waves do. */
+/**
+ * What makes a part `lit` when its wind and waves don't: its own official warning (as `{ reason }`), "Fog", or the
+ * strongest other reason; null when wind or waves do.
+ */
 function calmCause(view, hour, zone, lit, limits) {
   if (lit === "green" || zone < 0) return null;
   const r = zoneValues(view, hour, zone, limits);
   if (!r || RANK[worse(r.waves.light, r.wind.light)] >= RANK[lit]) return null;
+  // The part's own official warning (decision 0128): the page names it with its reason label.
+  const warning = zoneWarning(hour, zone);
+  if (warning?.light === lit && warning.reasons[0]) return { reason: warning.reasons[0] };
   if (r.visibility?.light === lit) return key("Fog");
   if (r.extra?.light === lit) return EXTRA_NAMES[r.extra.kind];
   return null;

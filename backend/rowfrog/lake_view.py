@@ -664,36 +664,46 @@ class Water(NamedTuple):
 UNKNOWN_WATER = Water()  # temperature unknown, the default limits
 
 
+@dataclass(frozen=True)
+class LakeWarnings:
+    """The warnings of a lake (decision 0128): `whole` hold for all of it (DWD lake warnings, the
+    lake's own warn cell), `parts` per part of the lake those of the shore towns it borders."""
+
+    whole: Sequence[Warning] = ()
+    parts: Sequence[Sequence[Warning]] | None = None
+
+
+def _lake_warnings(warnings: Sequence[Warning] | LakeWarnings) -> LakeWarnings:
+    return warnings if isinstance(warnings, LakeWarnings) else LakeWarnings(warnings)
+
+
 def lake_hours(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    warnings: Sequence[Warning] = (),
+    warnings: Sequence[Warning] | LakeWarnings = (),
     water_temp_c: float | None = None,
     thresholds: Thresholds = Thresholds(),
-    zone_warnings: Sequence[Sequence[Warning]] | None = None,
 ) -> list[LakeHour]:
     """One LakeHour per forecast hour; `weather` holds one hourly list per forecast point.
 
-    `warnings` hold for the whole lake (DWD lake warnings, the lake's own warn cell); `zone_warnings`,
-    per part of the lake, those of the shore towns it borders (decision 0128).
+    `warnings` hold for the whole lake, or are LakeWarnings with those of each part too.
 
     The cells are worked out for all hours at once with numpy (_cells_numpy); without numpy,
     hour by hour and cell by cell (_lake_hours_loop). Both give the very same numbers:
     tests/test_lake_view.py compares them."""
-    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop if np is None else _cells_numpy,
-                       zone_warnings)
+    return _lake_hours(grid, weather, _lake_warnings(warnings), Water(water_temp_c, thresholds),
+                       _cells_loop if np is None else _cells_numpy)
 
 
 def _lake_hours_loop(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    warnings: Sequence[Warning] = (),
+    warnings: Sequence[Warning] | LakeWarnings = (),
     water_temp_c: float | None = None,
     thresholds: Thresholds = Thresholds(),
-    zone_warnings: Sequence[Sequence[Warning]] | None = None,
 ) -> list[LakeHour]:
     """lake_hours without numpy: hour by hour, cell by cell."""
-    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop, zone_warnings)
+    return _lake_hours(grid, weather, _lake_warnings(warnings), Water(water_temp_c, thresholds), _cells_loop)
 
 
 def _zone_wide(lake_wide: list[tuple[str, Light]], lake_topic: str | None, zone_warnings, start, end):
@@ -734,8 +744,9 @@ def _floored(grid: Grid, lights: list[Light], zone_lights: list[Light], lake_wid
             [max(light, floor) for light, floor in zip(zone_lights, least, strict=True)])
 
 
-def _lake_hours(grid, weather, warnings, water: Water, cells, zone_warnings=None) -> list[LakeHour]:
+def _lake_hours(grid, weather, lake_warnings: LakeWarnings, water: Water, cells) -> list[LakeHour]:
     water_temp_c, thresholds = water
+    warnings, zone_warnings = lake_warnings.whole, lake_warnings.parts
     if not weather or not weather[0]:
         return []
     centre_lon = sum(p[0] for p in grid.samples) / len(grid.samples)

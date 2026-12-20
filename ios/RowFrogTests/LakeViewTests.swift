@@ -129,6 +129,40 @@ final class LakeViewTests: XCTestCase {
         XCTAssertEqual(LakeWide(light: .amber, reasons: [Reason(condition: "cold_water", light: .amber)]).floor, .green)
     }
 
+    /// Decision 0128: a warning of the northern shore towns only colours the north,
+    /// gets its own banner line and is named in the headline.
+    func testAPartsOwnWarningColoursOnlyThatPart() throws {
+        let source = """
+            {"lakeId": "warn-see", "name": "Warn See", "generatedAt": "2026-12-07T07:00:00+00:00", "sample": false,
+             "attribution": [],
+             "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 1, "rows": 3, "cellM": 1000,
+                      "cells": [0, 1, 2], "cellPoint": [1, 1, 0], "cellZone": [0, 0, 1]},
+             "zones": ["south", "north"],
+             "outline": [[[11.295, 47.795], [11.305, 47.795], [11.305, 47.825], [11.295, 47.825]]],
+             "points": [],
+             "clubs": [],
+             "hours": [{"time": "2026-12-07T07:00:00+00:00",
+                        "lakeWide": {"light": "green", "reasons": []},
+                        "zoneWide": [{"light": "green", "reasons": []},
+                                     {"light": "amber", "reasons": [{"condition": "weather_warning", "topic": "fog", "light": "amber"}]}],
+                        "lights": "000", "wavesMm": [10, 10, 20],
+                        "wind": [{"speedMs": 1.0, "gustMs": 2.0, "fromDeg": 315, "other": 0, "visM": 4900, "storm": 0},
+                                 {"speedMs": 1.0, "gustMs": 2.0, "fromDeg": 315, "other": 0, "visM": 4900, "storm": 0}],
+                        "zones": [{"light": "green", "maxWaveM": 0.01}, {"light": "green", "maxWaveM": 0.02}]}]}
+            """
+        let view = try APIClient.decoder.decode(LakeView.self, from: Data(source.utf8))
+        let hour = view.hours[0]
+        XCTAssertNil(hour.warning(ofZone: 0))
+        XCTAssertEqual(hour.warning(ofZone: 1)?.reasons.first?.label, "Fog warning")
+        XCTAssertEqual(hour.zones.map(\.light), [.green, .amber])
+        XCTAssertEqual(view.headline(for: hour), "Fog warning in the north, good to row elsewhere")
+        // With a boat's own limits the squares are worked out again, and the north keeps its warning.
+        var hourCells = hour
+        hourCells.lights = [.green, .green, .green]
+        hourCells.applyWarningFloor(cellZone: view.grid.cellZone)
+        XCTAssertEqual(hourCells.lights, [.green, .green, .amber])
+    }
+
     func testRasterHasOnePixelPerCell() throws {
         let view = try decode()
         let image = try XCTUnwrap(LakeRaster.image(view, hour: view.hours[0], layer: .light))

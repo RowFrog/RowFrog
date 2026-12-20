@@ -51,8 +51,10 @@ def test_fetch_lake_cells_takes_the_water_cell_for_the_whole_lake_and_shore_town
         asked.append(cql)
         if "MULTIPOINT" in cql:
             cells = [LAKE_CELL]
+        elif len(asked) == 2:
+            cells = [LAKE_CELL, NORTH_TOWN]
         else:
-            cells = [LAKE_CELL, NORTH_TOWN] if len(asked) == 2 else [SOUTH_TOWN]
+            cells = [SOUTH_TOWN]
         return httpx.Response(200, json={"features": [{"properties": {"WARNCELLID": c}} for c in cells]})
 
     water = [(11.31, 47.9), (11.32, 47.95)]
@@ -84,7 +86,7 @@ def test_water_in_several_cells_has_no_cell_of_its_own():
 def test_a_warning_in_the_north_towns_only_counts_for_the_north():
     g = grid()
     weather = [[hour(speed=1.0, gust=2.0)] for _ in g.samples]
-    (h,) = lake_view.lake_hours(g, weather, [], zone_warnings=[[fog()], [], []])
+    (h,) = lake_view.lake_hours(g, weather, lake_view.LakeWarnings([], [[fog()], [], []]))
     assert h.lake_wide == [], "not 'Ganzer See'"
     assert h.zone_wide == [[("weather_warning", Light.AMBER)], [], []]
     assert h.zone_warning_topic == ["fog", None, None]
@@ -93,7 +95,7 @@ def test_a_warning_in_the_north_towns_only_counts_for_the_north():
 def test_a_warning_in_every_part_is_a_warning_for_the_whole_lake():
     g = grid()
     weather = [[hour(speed=1.0, gust=2.0)] for _ in g.samples]
-    (h,) = lake_view.lake_hours(g, weather, [], zone_warnings=[[fog()], [fog()], [fog("Moderate")]])
+    (h,) = lake_view.lake_hours(g, weather, lake_view.LakeWarnings([], [[fog()], [fog()], [fog("Moderate")]]))
     assert ("weather_warning", Light.AMBER) in h.lake_wide and h.warning_topic == "fog"
     # The south's orange warning is stricter than the whole lake's yellow one, so it stays for the south.
     assert h.zone_wide == [[], [], [("weather_warning", Light.RED)]]
@@ -102,7 +104,7 @@ def test_a_warning_in_every_part_is_a_warning_for_the_whole_lake():
 def test_the_lake_cells_warning_holds_for_the_whole_lake_and_frost_counts_nowhere():
     g = grid()
     weather = [[hour(speed=1.0, gust=2.0)] for _ in g.samples]
-    (h,) = lake_view.lake_hours(g, weather, [fog()], zone_warnings=[[fog()], [frost()], []])
+    (h,) = lake_view.lake_hours(g, weather, lake_view.LakeWarnings([fog()], [[fog()], [frost()], []]))
     assert ("weather_warning", Light.AMBER) in h.lake_wide
     assert h.zone_wide == [] and h.zone_warning_topic == [], "the north's warning is no stricter than the lake's"
 
@@ -151,7 +153,7 @@ def test_the_lake_view_file_lists_part_warnings_only_in_hours_that_have_one():
 def test_warned_parts_are_at_least_as_bad_as_their_warning():
     g = grid()
     weather = [[hour(speed=1.0, gust=2.0)] for _ in g.samples]
-    (h,) = lake_view.lake_hours(g, weather, [], zone_warnings=[[fog()], [], [fog("Moderate")]])
+    (h,) = lake_view.lake_hours(g, weather, lake_view.LakeWarnings([], [[fog()], [], [fog("Moderate")]]))
     assert h.zone_lights == [Light.AMBER, Light.GREEN, Light.RED]
     for i, light in enumerate(h.lights):
         assert light == [Light.AMBER, Light.GREEN, Light.RED][g.zone_of[i]]
