@@ -169,7 +169,7 @@ struct LakeHour: Decodable, Hashable, Identifiable {
     /// Per part of the lake: the worst light and the highest waves in it.
     var zones: [LakeZone]
     /// Per part of the lake, the official warnings of its shore towns that the
-    /// whole lake does not have; empty in an hour without any (decision 0128).
+    /// whole lake does not have; empty in an hour without any (decision 0130).
     var zoneWide: [LakeWide] = []
 
     var id: Date { time }

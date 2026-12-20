@@ -20,7 +20,7 @@ struct LakeZoneTable: View {
         let name: String
         let light: Light
         let reading: LakeZoneReading
-        /// The part's shore towns have an official warning of their own (decision 0128).
+        /// The part's shore towns have an official warning of their own (decision 0130).
         let warned: Bool
         let note: String?
         /// A note may come once the notes are worked out (a part that is not green).

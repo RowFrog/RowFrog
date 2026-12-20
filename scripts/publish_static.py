@@ -483,7 +483,7 @@ class State:
         self.landsat_read: dict[str, str] = {}
         # club -> (looked up, DWD warn cell or None, launch point "lat,lon" it was looked up for)
         self.warn_cells: dict[str, tuple] = {}
-        # lake -> (looked up, grid key, dwd_warnings.LakeCells as (lake cell, cells per part)), decision 0128
+        # lake -> (looked up, grid key, dwd_warnings.LakeCells as (lake cell, cells per part)), decision 0130
         self.lake_cells: dict[str, tuple] = {}
         # The ICON-D2 run the weather maps were last made from.
         self.maps_run: datetime | None = None
@@ -868,7 +868,7 @@ def lake_warnings(state: State, lake_ids: list[str], now: datetime) -> None:
     """The local DWD warnings of the clubs on each lake, in the bulk query of local_warnings, for
     clubs this run has not loaded yet. The first club's give the view DWD's lake warnings; every
     club's count for its part of the lake while the lake's own warn cells are unknown (decision
-    0128). Called right before the lake views load, so the warnings are as fresh as when each lake
+    0130). Called right before the lake views load, so the warnings are as fresh as when each lake
     asked DWD on its own: in a lake reload run that was about 314 requests of up to 30 s each
     (20 Dec 2026). A first club whose cell is unknown, or when the query fails, still asks DWD itself."""
     catalog = locations.load()
@@ -878,7 +878,7 @@ def lake_warnings(state: State, lake_ids: list[str], now: datetime) -> None:
         local_warnings(state, todo, now)
 
 
-# Lakes whose warn cells (decision 0128) one run looks up at most: 1 + parts queries each, so the
+# Lakes whose warn cells (decision 0130) one run looks up at most: 1 + parts queries each, so the
 # first fill of about 314 German lakes spreads over a few runs; DWD answers them in well under a second.
 LAKE_CELL_LOOKUPS = 40
 
@@ -889,7 +889,7 @@ def _lake_cells_due(state: State, lake_id: str, key: str, now: datetime) -> bool
 
 
 def lake_cell_warnings(state: State, lake_ids: list[str], now: datetime) -> None:
-    """The local DWD warnings of each German lake's own warn cells (decision 0128, owner 20 Dec 2026):
+    """The local DWD warnings of each German lake's own warn cells (decision 0130, owner 20 Dec 2026):
     the cell its water lies in, for the whole lake, and the shore towns per part of the lake.
     Looks up the cells that are due (kept WARN_CELL_DAYS, again when the lake's grid changes), then
     reads the warnings of all cells in the bulk query, and hands them to the API

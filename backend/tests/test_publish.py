@@ -452,7 +452,7 @@ def test_warn_cells_are_looked_up_once_and_warnings_read_in_bulk(monkeypatch):
 
 
 def test_lake_warn_cells_are_kept_and_their_warnings_read_in_bulk(monkeypatch):
-    """Decision 0128: each German lake's own warn cells, looked up once, warnings in the bulk query."""
+    """Decision 0130: each German lake's own warn cells, looked up once, warnings in the bulk query."""
     from rowfrog import api
     from rowfrog.sources import dwd_warnings
 
@@ -512,7 +512,7 @@ def test_lake_views_get_their_warnings_in_the_bulk_query(monkeypatch):
     assert len(bulk) == 1, "one query for all lakes"
     assert {c.id for c in firsts} <= set(api.prepared.local_warnings)
     on_lakes = {c.id for i in lakes for c in catalog.clubs_on(i) if c.country == "de"}
-    assert on_lakes <= set(api.prepared.local_warnings), "every German club on the lakes (decision 0128)"
+    assert on_lakes <= set(api.prepared.local_warnings), "every German club on the lakes (decision 0130)"
     publish.lake_warnings(state, lakes, utc(25, 12, 11))
     assert len(bulk) == 1, "nothing asked again for clubs already loaded"
     assert alone == []

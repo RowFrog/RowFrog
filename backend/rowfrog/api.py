@@ -1023,7 +1023,7 @@ class LakeViewInputs(NamedTuple):
     warnings: list
     water_c: float | None
     now: datetime
-    # Per part of the lake, the shore towns' warnings (decision 0128); `warnings` then hold for the whole lake.
+    # Per part of the lake, the shore towns' warnings (decision 0130); `warnings` then hold for the whole lake.
     zone_warnings: list | None = None
 
 
@@ -1038,7 +1038,7 @@ def _nearest_zone(grid: lake_view.Grid, point: locations.Point) -> int:
 
 
 def lake_warnings(lake_id: str, grid: lake_view.Grid, clubs: list, first: list) -> tuple[list, list | None]:
-    """The lake view's warnings for the whole lake and per part (decision 0128, owner 20 Dec 2026).
+    """The lake view's warnings for the whole lake and per part (decision 0130, owner 20 Dec 2026).
 
     `first`: the warnings of the lake's first club (DWD's lake warnings are per lake area, so they
     hold for the whole lake). Local warnings come from the lake's own warn cells when the run found
@@ -1150,7 +1150,7 @@ def build_lake_view(inputs: LakeViewInputs) -> dict:
                     "light": h.lake_wide_light.name.lower(),
                     "reasons": _reasons_json(h.lake_wide, h.warning_topic),
                 },
-                # Per part of the lake, its shore towns' warnings, only in hours that have one (decision 0128).
+                # Per part of the lake, its shore towns' warnings, only in hours that have one (decision 0130).
                 **({"zoneWide": [
                     {"light": max((light for _, light in z), default=Light.GREEN).name.lower(), "reasons": _reasons_json(z, t)}
                     for z, t in zip(h.zone_wide, h.zone_warning_topic, strict=True)

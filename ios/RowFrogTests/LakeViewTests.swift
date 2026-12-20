@@ -129,7 +129,7 @@ final class LakeViewTests: XCTestCase {
         XCTAssertEqual(LakeWide(light: .amber, reasons: [Reason(condition: "cold_water", light: .amber)]).floor, .green)
     }
 
-    /// Decision 0128: a warning of the northern shore towns only colours the north,
+    /// Decision 0130: a warning of the northern shore towns only colours the north,
     /// gets its own banner line and is named in the headline.
     func testAPartsOwnWarningColoursOnlyThatPart() throws {
         let source = """

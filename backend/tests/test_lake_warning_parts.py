@@ -1,4 +1,4 @@
-"""Lake view warnings per part of the lake (decision 0128, owner 20 Dec 2026): the water's own DWD
+"""Lake view warnings per part of the lake (decision 0130, owner 20 Dec 2026): the water's own DWD
 warn cell for the whole lake, the shore towns' cells per part; offline (DWD answers are mocked)."""
 
 import asyncio

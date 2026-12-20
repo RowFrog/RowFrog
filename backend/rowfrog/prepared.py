@@ -28,7 +28,7 @@ class Prepared:
     outlook: dict[str, list | None] = field(default_factory=dict)
     # Local DWD warnings per club; a missing club asks DWD itself.
     local_warnings: dict[str, list] = field(default_factory=dict)
-    # Per lake, local DWD warnings from its own warn cells (decision 0128): (for the whole lake,
+    # Per lake, local DWD warnings from its own warn cells (decision 0130): (for the whole lake,
     # per part of the lake). A missing lake takes each club's for its part (api.lake_warnings).
     lake_cell_warnings: dict[str, tuple[list, list[list]]] = field(default_factory=dict)
     # The last good warnings check per club: (checked at, block for the app, warnings in force),

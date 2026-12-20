@@ -121,7 +121,7 @@ class LakeHour:
     # What the weather warning behind a lake-wide "weather_warning" reason is about.
     warning_topic: str | None = None
     # Per part of the lake (Grid.zones): weather warnings of the shore towns it borders that do not
-    # already hold for the whole lake (decision 0128), and what each is about. Empty: none anywhere.
+    # already hold for the whole lake (decision 0130), and what each is about. Empty: none anywhere.
     zone_wide: list[list[tuple[str, Light]]] = field(default_factory=list)
     zone_warning_topic: list[str | None] = field(default_factory=list)
 
@@ -258,7 +258,7 @@ def shore_runs(grid: Grid) -> list[list[list[tuple[float, float]]]]:
     """Per part of the lake (grid.zones), the runs of the outline that border it, (lon, lat): each
     outline point goes to the part of its nearest water cell, and consecutive points of one part
     form a run (a run that ends where its ring starts is joined up). For the DWD warn cells of
-    the shore towns per part (dwd_warnings.fetch_lake_cells, decision 0128)."""
+    the shore towns per part (dwd_warnings.fetch_lake_cells, decision 0130)."""
     runs: list[list[list[tuple[float, float]]]] = [[] for _ in grid.zones]
     if not grid.points:
         return runs
@@ -666,7 +666,7 @@ UNKNOWN_WATER = Water()  # temperature unknown, the default limits
 
 @dataclass(frozen=True)
 class LakeWarnings:
-    """The warnings of a lake (decision 0128): `whole` hold for all of it (DWD lake warnings, the
+    """The warnings of a lake (decision 0130): `whole` hold for all of it (DWD lake warnings, the
     lake's own warn cell), `parts` per part of the lake those of the shore towns it borders."""
 
     whole: Sequence[Warning] = ()
@@ -709,7 +709,7 @@ def _lake_hours_loop(
 def _zone_wide(lake_wide: list[tuple[str, Light]], lake_topic: str | None, zone_warnings, start, end):
     """Per part, its towns' counting weather warning in the hour, and the lake-wide reasons and topic
     after a warning that every part has moved to the whole lake. A part's warning no stricter
-    than one for the whole lake is left out (decision 0128)."""
+    than one for the whole lake is left out (decision 0130)."""
     if not zone_warnings:
         return lake_wide, lake_topic, [], []
     lights = [_weather_warning(list(ws), start, end) for ws in zone_warnings]
@@ -725,7 +725,7 @@ def _zone_wide(lake_wide: list[tuple[str, Light]], lake_topic: str | None, zone_
     return lake_wide, lake_topic, zone_wide, [t if z else None for t, z in zip(topics, zone_wide, strict=True)]
 
 
-# Official warnings (decision 0128): the water they hold for is at least as bad as the warning.
+# Official warnings (decision 0130): the water they hold for is at least as bad as the warning.
 WARNING_REASONS = frozenset({"lake_warning", "lake_strong_wind", "weather_warning"})
 
 

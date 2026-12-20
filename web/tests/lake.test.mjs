@@ -346,7 +346,7 @@ test("an amber official warning for the whole lake makes every square at least a
   assert.equal(warningFloor({ light: "red", reasons: [{ condition: "weather_warning", light: "red" }] }), "green");
 });
 
-test("a part's own warning colours only that part, also with a boat's own limits, and names it (decision 0128)", () => {
+test("a part's own warning colours only that part, also with a boat's own limits, and names it (decision 0130)", () => {
   const view = sampleView({ zoneWide: [{ light: "green", reasons: [] }, FOG_WARNING] });
   const hour = view.hours[0];
   assert.deepEqual(hour.lights, ["green", "green", "amber"]);

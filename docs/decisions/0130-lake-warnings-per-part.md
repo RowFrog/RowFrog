@@ -1,4 +1,4 @@
-# 0128. Lake warnings per part of the lake
+# 0130. Lake warnings per part of the lake
 
 - Date: 2026-12-20
 - Status: accepted (owner, 20 Dec 2026: "each club should get its appropriate and local warnings", and "Starnberger See itself (so the lake itself) has an own warning area additionally to the local warnings of the locations/towns on its shore. So this should be taken into account as well where and if possible and available")

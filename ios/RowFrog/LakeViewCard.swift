@@ -132,7 +132,7 @@ struct LakeViewCard: View {
 }
 
 /// The hour's banners: the whole lake's, then one line per part of the lake with
-/// its shore towns' own warning, "North: Fog warning" (decision 0128).
+/// its shore towns' own warning, "North: Fog warning" (decision 0130).
 struct LakeWarningBanners: View {
     let hour: LakeHour
     let zones: [String]

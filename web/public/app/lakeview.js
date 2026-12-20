@@ -548,7 +548,7 @@ function windText(hour) {
 }
 
 /** What holds for the whole lake (or river stretch) this hour, such as a DWD storm warning or darkness (LakeWideBanner). */
-/** The hour's banners: the whole lake's, then one line per part with its shore towns' own warning (decision 0128). */
+/** The hour's banners: the whole lake's, then one line per part with its shore towns' own warning (decision 0130). */
 function lakeWideBanners(hour, view, oneLine = false) {
   return lakeWideBanner(hour.lakeWide, view, oneLine)
     + view.zones.map((z, i) => { const w = zoneWarning(hour, i); return w ? lakeWideBanner(w, view, oneLine, z) : ""; }).join("");

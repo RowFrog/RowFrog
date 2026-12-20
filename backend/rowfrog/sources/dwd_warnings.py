@@ -292,7 +292,7 @@ SHORE_POINTS_PER_QUERY = 60
 
 @dataclass(frozen=True)
 class LakeCells:
-    """The DWD warn cells a lake's warnings come from (decision 0128, owner 20 Dec 2026).
+    """The DWD warn cells a lake's warnings come from (decision 0130, owner 20 Dec 2026).
 
     `lake`: the cell the water itself lies in, when all of it lies in one (Starnberger See:
     "gemeindefreies Gebiet Starnberger See"); its warnings hold for the whole lake. `parts`: per

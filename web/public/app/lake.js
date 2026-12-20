@@ -85,7 +85,7 @@ export function warningFloor(lakeWide) {
   return !lakeWide || lakeWide.light === "red" ? "green" : warningLight(lakeWide);
 }
 
-/** Part `z`'s own warning this hour, from its shore towns, when it has one (LakeHour.warning(ofZone:); decision 0128). */
+/** Part `z`'s own warning this hour, from its shore towns, when it has one (LakeHour.warning(ofZone:); decision 0130). */
 export function zoneWarning(hour, z) {
   const w = hour.zoneWide?.[z];
   return w && w.light !== "green" ? w : null;
@@ -362,7 +362,7 @@ function calmCause(view, hour, zone, lit, limits) {
   if (lit === "green" || zone < 0) return null;
   const r = zoneValues(view, hour, zone, limits);
   if (!r || RANK[worse(r.waves.light, r.wind.light)] >= RANK[lit]) return null;
-  // The part's own official warning (decision 0128): the page names it with its reason label.
+  // The part's own official warning (decision 0130): the page names it with its reason label.
   const warning = zoneWarning(hour, zone);
   if (warning?.light === lit && warning.reasons[0]) return { reason: warning.reasons[0] };
   if (r.visibility?.light === lit) return key("Fog");
