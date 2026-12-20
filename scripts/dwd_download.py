@@ -64,10 +64,12 @@ def download(store, client, now: datetime, points: list[tuple[float, float]], bu
 
 
 def summary(stats) -> tuple[str, bool]:
-    """The summary line from the store's totals, and whether any download failed."""
+    """The summary line from the store's totals, and whether any download failed or did not fit."""
     models = ", ".join(sorted(stats.by_model)) or "none"
     line = f"dwd download: {stats.requests} files, {stats.bytes / 1e6:.1f} MB in, {stats.failed} failed; models {models}"
-    return line, stats.failed > 0
+    if stats.full:
+        line += "; dwd store full: no space left, files not kept"
+    return line, stats.failed > 0 or stats.full
 
 
 def to_timing(stats) -> None:

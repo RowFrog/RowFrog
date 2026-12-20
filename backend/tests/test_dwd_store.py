@@ -248,3 +248,100 @@ def test_decoding_runs_on_several_threads_at_once(store, monkeypatch):
         stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M", "PMSL"], range(4)), client=c)
     assert stats.missing == 0
     assert most[0] == 2
+
+
+def disk_full_after(n: int, monkeypatch):
+    """np.save writes n files, then fails like a full disk (after writing a few bytes)."""
+    import errno
+
+    real = np.save
+    left = [n]
+
+    def save(f, array):
+        if left[0] <= 0:
+            f.write(b"half")
+            raise OSError(errno.ENOSPC, "No space left on device")
+        left[0] -= 1
+        real(f, array)
+
+    monkeypatch.setattr(ds.np, "save", save)
+    return left
+
+
+def tmp_files(root):
+    return [p for p in root.rglob(".*.tmp*")]
+
+
+def test_a_full_disk_stops_the_fill_keeps_the_served_run_and_leaves_no_temporary_files(store, monkeypatch):
+    old = T0 - timedelta(hours=3)
+    with client(FakeDWD(old)) as c:
+        register(c)
+        ds.fill(ds.Files("icon-d2", old, ["T_2M"], range(3)), client=c)
+    monkeypatch.setattr(ds, "PARALLEL", 1)  # one download at a time, so the count below is exact
+    disk_full_after(2, monkeypatch)  # cells.npy of the new run, then one file
+    fake = FakeDWD(T0)
+    with client(fake) as c:
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert stats.full and ds.totals.full
+    assert (stats.kept, stats.missing, stats.failed) == (1, 2, 1)
+    assert len(fake.gets) == 2, "no download starts after the file that did not fit"
+    assert "dwd store full" in stats.line()
+    assert tmp_files(store) == [], "the half-written file is deleted"
+    assert ds.newest_complete("icon-d2", ["T_2M"], range(3)) == old, "the last good run is still served"
+
+
+def test_after_a_full_disk_the_next_run_fetches_the_rest(store, monkeypatch):
+    with client(FakeDWD(T0)) as c:
+        register(c)
+        monkeypatch.setattr(ds, "PARALLEL", 1)
+        left = disk_full_after(2, monkeypatch)
+        first = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+        left[0] = 99  # space again
+        ds.totals = ds.Stats()
+        second = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert first.full and not second.full
+    assert (second.requests, second.missing) == (2, 0)
+    assert ds.newest_complete("icon-d2", ["T_2M"], range(3)) == T0
+
+
+def test_a_full_disk_removes_old_temporary_files_of_killed_processes(store, monkeypatch):
+    import os
+    import time
+
+    with client(FakeDWD(T0)) as c:
+        register(c)
+        folder = store / "icon-d2"
+        stray, fresh = folder / ".want.npy.111.tmp", folder / ".want.npy.222.tmp"
+        stray.write_bytes(b"x")
+        fresh.write_bytes(b"x")
+        hours_ago = time.time() - 2 * 3600
+        os.utime(stray, (hours_ago, hours_ago))
+        disk_full_after(1, monkeypatch)
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert stats.full
+    assert not stray.exists(), "left by a killed process: deleted"
+    assert fresh.exists(), "younger than an hour: another process may still be writing it"
+
+
+def test_get_still_answers_when_the_file_does_not_fit(store, monkeypatch):
+    with client(FakeDWD(T0)) as c:
+        ids = register(c)
+        disk_full_after(0, monkeypatch)
+        got = ds.get(ds.File("icon-d2", T0, "PMSL", 5), ids, client=c)
+    assert got == pytest.approx(value_of("PMSL", T0, 5)[ids])
+    assert ds.totals.full
+    assert tmp_files(store) == []
+
+
+def test_other_write_errors_still_stop_the_run(store, monkeypatch):
+    import errno
+
+    def save(f, array):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    with client(FakeDWD(T0)) as c:
+        register(c)
+        monkeypatch.setattr(ds.np, "save", save)
+        with pytest.raises(OSError):
+            ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(1)), client=c)
+    assert tmp_files(store) == []
