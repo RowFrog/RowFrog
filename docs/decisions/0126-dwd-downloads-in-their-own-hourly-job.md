@@ -2,7 +2,7 @@
 
 - Date: 2026-12-20
 - Status: accepted (owner, Pi speed thread, 6 Dec 2026: the ladder's downloads in their own job at :50, the lake reload moved to 05:00 and 17:00 UTC once that job exists; started after the ladder was switched on, #884, 20 Dec 2026 17:05 CET (16:05 UTC))
-- Where: `scripts/dwd_download.py`, `backend/rowfrog/source_status.py` (`EXPECT`), `backend/tests/test_dwd_download.py`. The unit and timer live in the Pi's script folder.
+- Where: `scripts/dwd_download.py`, `backend/rowfrog/source_status.py` (`EXPECT`), `backend/tests/test_dwd_download.py`; step 4: `backend/rowfrog/sources/dwd_ladder.py` (`top_up`), `scripts/publish_static.py` (`build_ladder`). The unit and timer live in the Pi's script folder.
 
 ## Decision
 
@@ -13,7 +13,7 @@ Rollout, one step at a time (plan agreed with the Pi project, 6 Dec 2026):
 1. This job in RowFrog (nothing starts it yet).
 2. The unit and timer in the Pi's script folder; the Pi project adds the timer on the Pi.
 3. A few :50 runs are checked on the Pi.
-4. The publish runs stop starting downloads of their own. They only fetch again the files of a run the job has already started that are still missing (a download that failed in the job, a few minutes earlier), within a short time budget. They never start a newer run (owner, 20 Dec 2026 17:34 CET (16:34 UTC)).
+4. The publish runs stop starting downloads of their own. They only fetch again the files of a run the job has already started that are still missing (a download that failed in the job, a few minutes earlier), within a short time budget. They never start a newer run (owner, 20 Dec 2026 17:34 CET (16:34 UTC)). Built 20 Dec 2026 after clean first runs at 20:25 and 20:50 CET (19:25 and 19:50 UTC; Pi project): `dwd_ladder.top_up`, budget `RW_DWD_TOP_UP_BUDGET_S` (default 60 s, shared with the fog inputs); `RW_DWD_PUBLISH_DOWNLOADS=full` goes back to full downloads in the publish runs without a code change.
 5. The lake reload moves to the 05:00 and 17:00 UTC runs.
 
 Until step 4 both download in full: the store writes every file through a temporary file and a rename, so a run never reads half a file, and a file the other job already has is not fetched again. Only if both work on the same new run at the same moment can a file be fetched twice (rare: the job normally ends within a few minutes).

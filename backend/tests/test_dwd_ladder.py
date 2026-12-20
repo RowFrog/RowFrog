@@ -9,6 +9,7 @@ import pytest
 np = pytest.importorskip("numpy")
 
 from rowfrog.sources import dwd_ladder as dl  # noqa: E402
+from rowfrog.sources import dwd_store  # noqa: E402
 from rowfrog.sources.open_meteo import ForecastHour  # noqa: E402
 
 NOW = datetime(2026, 12, 5, 10, 20, tzinfo=UTC)
@@ -227,6 +228,71 @@ def test_the_time_budget_stops_further_models():
     assert store.filled == [] and all("time budget" in line for line in lines)
 
 
+class StartedRuns:
+    """A store where the download job has started some runs: complete[model] is served, begun[model] lists
+    the runs with a folder (newest first); fill completes a run unless its model is in `failing`."""
+
+    def __init__(self, complete, begun, failing=()):
+        self.complete, self.begun, self.failing = dict(complete), {m: list(r) for m, r in begun.items()}, set(failing)
+        self.filled = []
+
+    def newest_complete(self, model, vars, steps):
+        return self.complete.get(model)
+
+    def runs(self, model):
+        return self.begun.get(model, [])
+
+    def fill(self, files, client, budget_s=None):
+        self.filled.append((files.model, files.run, budget_s))
+        if files.model not in self.failing:
+            self.complete[files.model] = files.run
+        return dwd_store.Stats(requests=3)
+
+
+def test_top_up_fetches_only_what_a_started_run_misses_and_never_a_newer_run():
+    ruc, d2 = RUNS["icon-d2-ruc"], RUNS["icon-d2"]
+    store = StartedRuns(
+        complete={"icon-d2-ruc": ruc - timedelta(hours=1), "icon-d2": d2, "icon-eu": RUNS["icon-eu"]},
+        begun={"icon-d2-ruc": [ruc, ruc - timedelta(hours=1)], "icon-d2": [d2], "icon-eu": [RUNS["icon-eu"]]},
+        failing={"icon-d2-ruc"},
+    )
+    with httpx.Client(transport=httpx.MockTransport(lambda r: pytest.fail(f"asked DWD: {r.url}"))) as client:
+        lines = dl.top_up(store, client, budget_s=60)
+    assert [(m, r) for m, r, _ in store.filled] == [("icon-d2-ruc", ruc)], "only the run the job began"
+    assert lines[0].startswith(f"ICON-D2-RUC: {ruc:%d %H} UTC topped up, not complete yet; dwd store:")
+    assert lines[1] == f"ICON-D2: {d2:%d %H} UTC kept"
+    assert lines[3] == "ICON global: no run kept", "nothing begun, nothing asked"
+
+
+def test_top_up_keeps_to_its_time_budget():
+    ruc = RUNS["icon-d2-ruc"]
+    store = StartedRuns(complete={}, begun={"icon-d2-ruc": [ruc]})
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))) as client:
+        lines = dl.top_up(store, client, budget_s=0)
+    assert store.filled == [] and lines[0] == f"ICON-D2-RUC: {ruc:%d %H} UTC not topped up (time budget used)"
+
+
+def test_publish_tops_up_by_default_and_downloads_in_full_when_set(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    publish = _publish()
+    store = FakeStore(dict(RUNS))
+    monkeypatch.setitem(sys.modules, "rowfrog.sources.dwd_store", store)
+    import rowfrog.sources as sources
+
+    monkeypatch.setattr(sources, "dwd_store", store, raising=False)
+    monkeypatch.setenv("RW_DWD_LADDER", "on")
+    called = []
+    monkeypatch.setattr(dl, "top_up", lambda store, client: called.append("top-up") or [])
+    monkeypatch.setattr(dl, "refresh", lambda store, client, now: called.append("full") or [])
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    publish.build_ladder([club], NOW)
+    monkeypatch.setenv("RW_DWD_PUBLISH_DOWNLOADS", "full")
+    publish.build_ladder([club], NOW)
+    assert called == ["top-up", "full"]
+
+
 def _publish():
     import importlib.util
     import sys
@@ -254,7 +320,7 @@ def test_the_shadow_step_compares_and_keeps_a_line(monkeypatch, tmp_path, capsys
     monkeypatch.setattr(sources, "dwd_store", store, raising=False)
     monkeypatch.setenv("RW_DWD_LADDER", "shadow")
     # Offline and clock-free: asking DWD for its newest runs would make the runs depend on the real time.
-    monkeypatch.setattr(dl, "refresh", lambda store, client, now: ["refresh skipped (test)"])
+    monkeypatch.setattr(dl, "top_up", lambda store, client: ["top-up skipped (test)"])
     club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
     state = publish.State(None)
     start = NOW.replace(minute=0)
