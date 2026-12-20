@@ -63,8 +63,43 @@ LAKE_HOURLY = [
 ]
 
 
-# Open-Meteo allows 600 calls a minute; staying at half leaves room for other users of GitHub's runners.
-MAX_CALLS_PER_MINUTE = 300
+# Open-Meteo allows 600 calls a minute and 5,000 an hour (decision 0128, 20 Dec 2026: 450 = 75 %).
+# Until then 300, half of 600, to leave room for other users of GitHub's runners; the GitHub backup
+# workflow now uses 450 too. If it ever runs into 429 answers there, 300 is the value to go back to.
+MAX_CALLS_PER_MINUTE = 450
+# Any 60 minutes (decision 0128): above HOUR_SOFT only requests for places in use still go out
+# (call_log part "used", or "all" where the run does not tell them apart); above HOUR_HARD none.
+HOUR_SOFT = 4_000
+HOUR_HARD = 4_500
+
+
+class HourLimit(httpx.HTTPError):
+    """A request not sent because the last 60 minutes are at the hourly limit (decision 0128)."""
+
+
+# Calls of other runs in the 60 minutes before this process started (the publish run reads them
+# from the Pi's call log), and the requests held back by the hourly limit: {"soft": n, "hard": n}.
+hour_before = 0.0
+held_back = {"soft": 0, "hard": 0}
+
+
+def _check_hour(weight: float) -> None:
+    """Raises HourLimit when the request would take the last 60 minutes past the hourly limit."""
+    total = hour_before + calls_counted + weight
+    if total > HOUR_HARD:
+        held_back["hard"] += 1
+        raise HourLimit(f"Open-Meteo: {total:,.0f} calls in 60 minutes would pass the hard limit {HOUR_HARD:,}")
+    if total > HOUR_SOFT and call_log.current_part() == "other":
+        held_back["soft"] += 1
+        raise HourLimit(f"Open-Meteo: {total:,.0f} calls in 60 minutes; above {HOUR_SOFT:,} only places in use load")
+
+
+def hour_line() -> str | None:
+    """The run log line when the hourly limit held requests back, else None."""
+    if not any(held_back.values()):
+        return None
+    return (f"Open-Meteo hour limit: {held_back['soft']} requests for places not in use held back above {HOUR_SOFT:,}, "
+            f"{held_back['hard']} held back above {HOUR_HARD:,}; {hour_before:,.0f} calls in the 60 minutes before this run")
 
 
 def call_weight(variables: int, points: int = 1, days: float = 2) -> float:
@@ -92,13 +127,15 @@ _recent: deque[tuple[float, float]] = deque()
 
 
 async def _pace(weight: float) -> None:
-    """Waits until the request fits into the last minute's allowance."""
+    """Waits until the request fits into the last minute's allowance; raises HourLimit when the hour
+    is used up (checked right before the request counts, so requests waiting together never pass it)."""
     while True:
         now = time.monotonic()
         while _recent and now - _recent[0][0] > 60:
             _recent.popleft()
         used = sum(w for _, w in _recent)
         if not _recent or used + weight <= MAX_CALLS_PER_MINUTE:
+            _check_hour(weight)
             _recent.append((now, weight))
             return
         await timing.asleep("open-meteo pacing", 60 - (now - _recent[0][0]) + 0.5)

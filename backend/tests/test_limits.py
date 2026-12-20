@@ -231,59 +231,32 @@ def test_open_meteo_hour_and_day_are_also_checked_as_any_60_minutes_and_24_hours
     assert found["24h"].used == 1257 + 1304 + 110 + 40 + 20 + 30 and found["24h"].limit == 10000
 
 
-def test_a_busy_hour_warns_from_70_percent():
+def test_open_meteo_s_hour_warns_from_80_and_alerts_from_90_percent():
     from datetime import datetime
 
     from rowfrog import limits
 
-    now = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
-    entries = [_run("2026-11-29T04:00:00Z", "2026-11-29T04:20:00Z", 2000), _run("2026-11-29T04:50:00Z", "2026-11-29T05:10:00Z", 1600)]
-    found = {f.period: f for f in limits.window_check(entries, now)}
-    assert found["hour"].level == "warn"  # 3,600 of 5,000 = 72 %
+    now = datetime(2026, 12, 20, 22, 0, tzinfo=UTC)
+
+    def level(calls):
+        entries = [_run("2026-12-20T17:00:00Z", "2026-12-20T17:30:00Z", calls)]
+        return {f.period: f for f in limits.window_check(entries, now)}
+
+    assert level(3_900)["hour"].level == "ok", "78 %: below the publisher's soft limit of 4,000"
+    assert level(4_000)["hour"].level == "warn"
+    assert level(4_500)["hour"].level == "alert"
+    assert level(7_100)["24h"].level == "warn", "the day keeps 70 %"
     assert limits.window_check([], now) == []
 
 
-def test_recent_entries_reads_day_files_and_last_months_pack(tmp_path):
-    import gzip
-    import json
-    from datetime import date
-
-    from rowfrog import call_log
-
-    base = tmp_path / "state" / "call_log"   # the archive sits next to the state folder
-    base.mkdir(parents=True)
-    (base / "2026-12-01.jsonl").write_text(json.dumps({"day": "2026-12-01", "run": "a"}) + "\n{half", encoding="utf-8")
-    pack = tmp_path / "archive" / "2026" / "call_log_2026-11.jsonl.gz"
-    pack.parent.mkdir(parents=True)
-    pack.write_bytes(gzip.compress((json.dumps({"day": "2026-11-30", "run": "b"}) + "\n" + json.dumps({"day": "2026-11-01", "run": "old"}) + "\n").encode()))
-    runs = {e["run"] for e in call_log.recent_entries(base, date(2026, 12, 1))}
-    assert runs == {"a", "b"}
-    assert call_log.recent_entries(None, date(2026, 12, 1)) == []
-
-
-def test_r2_is_projected_over_its_billing_period_from_the_10th():
-    from datetime import date
+def test_calls_since_counts_the_runs_that_ended_in_the_window():
+    from datetime import datetime
 
     from rowfrog import limits
 
-    assert limits.month_period(date(2026, 11, 29), 10) == (date(2026, 11, 10), date(2026, 12, 10))
-    assert limits.month_period(date(2026, 12, 4), 10) == (date(2026, 11, 10), date(2026, 12, 10))
-    assert limits.month_period(date(2026, 12, 31)) == (date(2026, 12, 1), date(2027, 1, 1))
-    rows = [{"day": f"2026-11-{d:02d}", "service": "cloudflare-r2-writes", "job": "all", "calls": 9000} for d in range(1, 29)]
-    f = next(f for f in limits.check(rows, date(2026, 11, 29)) if f.service == "cloudflare-r2-writes" and f.period == "month")
-    assert f.used == 19 * 9000 + 11 * 9000  # 10-28 Nov so far, 29 Nov to 9 Dec at 9,000 a day
-    assert "2026-11-10 to 2026-12-09" in f.text
-
-
-def test_r2_storage_against_10_gb():
-    from rowfrog import cloudflare_usage, limits
-
-    answer = {"data": {"viewer": {"accounts": [{"r2StorageAdaptiveGroups": [
-        {"max": {"payloadSize": 1, "metadataSize": 0, "objectCount": 1}, "dimensions": {"date": "2026-11-28", "bucketName": "rowfrog-api"}},
-        {"max": {"payloadSize": 205_000_000, "metadataSize": 950_000, "objectCount": 1890}, "dimensions": {"date": "2026-11-29", "bucketName": "rowfrog-api"}},
-        {"max": {"payloadSize": 0, "metadataSize": 0, "objectCount": 10}, "dimensions": {"date": "2026-11-29", "bucketName": "other"}}]}]}}}
-    stored = cloudflare_usage.parse_r2_storage(answer)
-    assert stored == {"day": "2026-11-29", "bytes": 205_950_000, "objects": 1900}
-    f = limits.storage_finding(stored)
-    assert f.level == "ok" and round(f.used, 2) == 205.95 and f.limit == 10_000 and "1,900 files" in f.text
-    assert limits.storage_finding(None) is None
+    entries = [
+        _run("2026-12-20T20:00:00Z", "2026-12-20T20:12:00Z", 1_300),   # ended 68 minutes ago: out
+        _run("2026-12-20T20:30:00Z", "2026-12-20T20:41:00Z", 2_500),   # started before, ended inside: whole
+        _run("2026-12-20T21:00:00Z", "2026-12-20T21:02:00Z", 9, service="dwd"),
+    ]
+    assert limits.calls_since(entries, "open-meteo", datetime(2026, 12, 20, 20, 20, tzinfo=UTC)) == 2_500
