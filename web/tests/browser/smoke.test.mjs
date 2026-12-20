@@ -318,11 +318,16 @@ test("the glass buttons are as frosted as the app's Liquid Glass, light and dark
     const { page, errors, context } = await open(visitor());
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(`${base}/app/#/club/mrc-1880`);
-    const button = page.locator('.bar-side .glass[href="#/settings"]');
-    await button.waitFor({ timeout: 20000 });
-    const look = await button.evaluate((el) => { const s = getComputedStyle(el); return { filter: s.backdropFilter || s.webkitBackdropFilter, tint: s.backgroundImage + " " + s.backgroundColor }; });
-    const blur = Number(look.filter.match(/blur\(([\d.]+)px\)/)?.[1] ?? 0);
-    assert.ok(blur >= 20, `${scheme}: the page behind is blurred well (${look.filter})`);
+    // The club page draws its bar again once the forecast is in, so the button is read
+    // when it is in the page and styled, not from an element that is being replaced.
+    const filter = await (await page.waitForFunction(() => {
+      const el = document.querySelector('.bar-side .glass[href="#/settings"]');
+      if (!el || !el.isConnected) return null;
+      const s = getComputedStyle(el);
+      return s.getPropertyValue("backdrop-filter") || s.getPropertyValue("-webkit-backdrop-filter") || null;
+    }, null, { timeout: 20000 })).jsonValue();
+    const blur = Number(filter.match(/blur\(([\d.]+)px\)/)?.[1] ?? 0);
+    assert.ok(blur >= 20, `${scheme}: the page behind is blurred well (${filter})`);
     assert.deepEqual(errors, []);
     await context.close();
   }
