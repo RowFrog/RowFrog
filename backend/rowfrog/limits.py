@@ -37,6 +37,9 @@ R2_STORAGE_MB = 10_000
 # hour and day are also checked as any 60 minutes and any 24 hours, from the Pi's call log.
 WINDOWS = {"open-meteo": {"hour": (3600, 5_000), "24h": (86400, 10_000)}}
 WINDOW_TEXT = {"hour": "busiest 60 minutes", "24h": "busiest 24 hours"}
+# Open-Meteo's hour runs up to the publisher's own limits (decision 0128): above 4,000 only places in
+# use load, 4,500 stops it. So its warning starts at 80 % and its alert at 90 % instead of 70 / 85 %.
+WINDOW_LEVELS = {("open-meteo", "hour"): (0.80, 0.90)}
 # Reported only since 29 Nov 2026 (#684): left out until the first run reports units.
 OPTIONAL = {"copernicus-units"}
 WARN = 0.70
@@ -70,8 +73,8 @@ class Finding:
     limit: int = 0
 
 
-def _level(share: float) -> str:
-    return "alert" if share >= ALERT else "warn" if share >= WARN else "ok"
+def _level(share: float, warn: float = WARN, alert: float = ALERT) -> str:
+    return "alert" if share >= alert else "warn" if share >= warn else "ok"
 
 
 def per_day(rows: list[dict], service: str) -> dict[date, float]:
@@ -167,6 +170,11 @@ def run_calls(entries: list[dict], service: str) -> list[tuple[datetime, datetim
     return sorted(out)
 
 
+def calls_since(entries: list[dict], service: str, since: datetime) -> float:
+    """The calls of the runs that ended at or after `since`, each run whole (as busiest_window counts them)."""
+    return sum(calls for _, end, calls in run_calls(entries, service) if end >= since)
+
+
 def busiest_window(runs: list[tuple[datetime, datetime, float]], seconds: int) -> tuple[float, datetime | None]:
     """The most calls in any `seconds` long window, and where it starts. A run counts whole in every
     window it touches (its calls are not known by the minute), so this is never too low."""
@@ -194,7 +202,7 @@ def window_check(entries: list[dict], now: datetime, days: int = 7) -> list[Find
             share = used / limit
             when = at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") if at else ""
             findings.append(Finding(
-                service, _level(share),
+                service, _level(share, *WINDOW_LEVELS.get((service, period), (WARN, ALERT))),
                 f"{service}: {WINDOW_TEXT[period]} of the last {days} days {used:,.0f} calls (window from {when}) = {share:.0%} of {limit:,}.",
                 period, used, limit,
             ))

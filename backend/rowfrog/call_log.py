@@ -70,6 +70,11 @@ def part(used: bool | None):
         _PART.reset(token)
 
 
+def current_part() -> str:
+    """The part the request being made serves: "used", "other" or "all"."""
+    return _PART.get()
+
+
 def set_part(used: bool | None) -> None:
     """The same as part() for a loop that changes it each time (reset with set_part(None))."""
     _PART.set("all" if used is None else "used" if used else "other")

@@ -89,6 +89,16 @@ def quick_radar_retries(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fresh_open_meteo_hour(monkeypatch):
+    """Each test starts with an empty Open-Meteo hour (decision 0128); the calls of earlier tests do not count."""
+    from rowfrog.sources import open_meteo
+
+    monkeypatch.setattr(open_meteo, "hour_before", 0.0)
+    monkeypatch.setattr(open_meteo, "held_back", {"soft": 0, "hard": 0})
+    monkeypatch.setattr(open_meteo, "calls_counted", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def no_live_fog_or_ladder(monkeypatch):
     """The publisher asks Open-Meteo for ECMWF IFS visibility (fog_blend) and builds the DWD ladder (also for the
 lake views' shadow, dwd_lakes); tests stay offline."""

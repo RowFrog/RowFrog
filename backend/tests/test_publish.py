@@ -1816,6 +1816,21 @@ def test_a_busy_batch_is_tried_again_after_seconds_and_a_rate_limited_one_past_t
     assert publish.batch_retry_wait(_status_error(503), 2) is None  # three attempts in all
 
 
+def test_a_batch_held_back_by_the_hourly_limit_is_not_tried_again():
+    assert publish.batch_retry_wait(open_meteo.HourLimit("hour used up"), 0) is None
+
+
+def test_the_run_starts_with_the_open_meteo_calls_of_the_last_hour(tmp_path, monkeypatch):
+    import json
+
+    day = tmp_path / "2026-12-20.jsonl"
+    runs = [("20:00:05", "20:11:00", 1300), ("20:30:05", "20:41:00", 2500)]
+    day.write_text("".join(json.dumps({"time": f"2026-12-20T{end}Z", "day": "2026-12-20", "info": {"start": f"2026-12-20T{start}Z"},
+                                       "lines": [{"service": "open-meteo", "calls": calls}]}) + "\n" for start, end, calls in runs))
+    monkeypatch.setattr(publish.call_log, "folder", lambda: tmp_path)
+    assert publish.open_meteo_last_hour(datetime(2026, 12, 20, 21, 30, tzinfo=UTC)) == 2500
+
+
 def test_a_batch_is_not_tried_again_while_open_meteo_counts_as_down(monkeypatch):
     assert publish.batch_retry_wait(publish.outage.SourceDown("openmeteo down; not sent"), 0) is None
     monkeypatch.setattr(open_meteo, "_down_until", float("inf"))

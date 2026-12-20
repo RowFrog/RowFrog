@@ -78,6 +78,7 @@ from rowfrog import (
     helper_plan,
     ice,
     lake_view,
+    limits,
     locations,
     outage,
     outlines,
@@ -663,6 +664,8 @@ def batch_retry_wait(error: Exception, attempt: int) -> float | None:
     """Seconds before the next attempt at a failed batch, or None for no next attempt: none
     while Open-Meteo counts as down (outage rule, or its own count in open_meteo), and none after the last."""
     if attempt >= len(RETRY_WAITS) or outage.is_down(error) or open_meteo.resting():
+        return None
+    if isinstance(error, open_meteo.HourLimit):  # the hour does not free up within these waits
         return None
     too_many = isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429
     return (RETRY_WAITS if too_many else BUSY_RETRY_WAITS)[attempt]
@@ -2865,6 +2868,7 @@ def main() -> int:
     source_status.start("publish", args.state.parent if args.state else None, expect=every)
     # The same requests by category, sent to the usage counter at the end (decision 0069).
     call_log.start("publish", args.state.parent if args.state else None)
+    open_meteo.hour_before = open_meteo_last_hour(now)
     place_log.start()
     # The outage rule (outage.py): a source or the network that is down is not waited for.
     # Sources that failed in the last run (sources_status.json) start on trial.
@@ -3114,6 +3118,12 @@ def publish_place_pictures(plan: RunPlan) -> None:
     remove_gone_places(out, every)
 
 
+def open_meteo_last_hour(now: datetime) -> float:
+    """Open-Meteo calls of the runs in the Pi's call log that ended in the last 60 minutes (decision 0128)."""
+    entries = call_log.recent_entries(call_log.folder(), now.astimezone(UTC).date(), days=2)
+    return limits.calls_since(entries, "open-meteo", now - timedelta(hours=1))
+
+
 def report_run_calls() -> None:
     """Prints the run's Open-Meteo and Copernicus calls and reports them to the usage counter.
     The Schneeregen values are reported as their own job, so their cost can be read apart (decision 0042)."""
@@ -3123,6 +3133,8 @@ def report_run_calls() -> None:
     # Processing units: only Sentinel Hub (sentinel2) spends them; lake_ice_satellite downloads files.
     copernicus_units = round(sentinel2.units_spent, 2)
     print(sleet_line())
+    if line := open_meteo.hour_line():
+        print(line)
     print(f"Open-Meteo calls: {calls} + {sleet_calls} for Schneeregen, Copernicus requests: {copernicus}, units: {copernicus_units}")
     if usage:
         usage.report_calls("open-meteo", calls, "publish")
