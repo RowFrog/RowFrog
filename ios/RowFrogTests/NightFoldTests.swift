@@ -32,6 +32,34 @@ final class NightFoldTests: XCTestCase {
         XCTAssertEqual(night.hours.count, 2)
     }
 
+    func testTheTableStartsWithTheRunningHour() {
+        // A file built at 00:30 starts with the hour 00:00 (`start`); the clock reads 01:05.
+        let clock = start.addingTimeInterval(3600 + 5 * 60)
+        let shown = NightFold.fromRunningHour(hours([true, true, true, false]), at: clock)
+        XCTAssertEqual(shown.first?.time, start.addingTimeInterval(3600), "the ended hour has no row")
+        XCTAssertEqual(shown.count, 3)
+    }
+
+    func testTheRunningHourKeepsItsNowRowAtNight() {
+        let clock = start.addingTimeInterval(3600 + 5 * 60)
+        let parts = NightFold.parts(NightFold.fromRunningHour(hours([true, true, true, true, false]), at: clock))
+        guard case let .hour(now) = parts[0], case let .night(night) = parts[1] else {
+            return XCTFail("the running hour, then the rest of the night")
+        }
+        XCTAssertEqual(now.time, start.addingTimeInterval(3600))
+        XCTAssertEqual(night.hours.count, 2)
+    }
+
+    func testAnHourThatEndsNowHasEnded() {
+        let shown = NightFold.fromRunningHour(hours([false, false]), at: start.addingTimeInterval(3600))
+        XCTAssertEqual(shown.map(\.time), [start.addingTimeInterval(3600)])
+    }
+
+    func testAFileWithOnlyEndedHoursKeepsThem() {
+        let shown = NightFold.fromRunningHour(hours([false, false]), at: start.addingTimeInterval(5 * 3600))
+        XCTAssertEqual(shown.count, 2, "a stale file still shows its table")
+    }
+
     func testOneDarkHourStaysARow() {
         let parts = NightFold.parts(hours([false, true, false]))
         XCTAssertEqual(parts.count, 3)

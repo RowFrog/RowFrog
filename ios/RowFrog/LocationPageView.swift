@@ -1515,9 +1515,10 @@ private struct HourlyCard: View {
         .task {
             // Screenshot hook: `-RWOpenHour n` opens the n-th hour of the table.
             let n = UserDefaults.standard.integer(forKey: DefaultsKey.openHour)
-            if n > 0, forecast.hours.indices.contains(n) {
+            let hours = tableHours
+            if n > 0, hours.indices.contains(n) {
                 try? await Task.sleep(for: .milliseconds(800))
-                openHour = forecast.hours.sorted { $0.time < $1.time }[n]
+                openHour = hours[n]
             }
         }
     }
@@ -1560,12 +1561,15 @@ private struct HourlyCard: View {
         .id("hourly-fold")
     }
 
+    /// The hours from the running one on; ended hours have no row (decision 0134).
+    private var tableHours: [ForecastHour] { NightFold.fromRunningHour(forecast.hours) }
+
     /// The hours past the first 24, left out while folded.
-    private var hiddenHours: Int { max(0, forecast.hours.count - Self.foldedHours) }
+    private var hiddenHours: Int { max(0, tableHours.count - Self.foldedHours) }
 
     /// The hours the table shows: all, or the first 24 while folded.
     private var shownHours: [ForecastHour] {
-        let hours = forecast.hours.sorted { $0.time < $1.time }
+        let hours = tableHours
         return folds && !open ? Array(hours.prefix(Self.foldedHours)) : hours
     }
 
