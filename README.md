@@ -97,7 +97,8 @@ the ice line shows only when ice is reported or the water is 3 °C or colder
    failed).
 3. Lake view (River or Canal view for river and canal clubs).
 4. Next 48 hours, with a feels-like column and a day header that stays in
-   place while scrolling; tapping an hour opens that hour's view. The first row, "Now", shows the light of
+   place while scrolling; tapping an hour opens that hour's view. The first row, "Now", is the hour running
+   now (hours that have ended are left out, `docs/decisions/0134`) and shows the light of
    this minute, as the top tile does. Each night's
    dark hours fold into one tinted line (lowest temperature, strongest wind,
    highest waves, all its rain), which opens on a tap. When the 48 hours end
