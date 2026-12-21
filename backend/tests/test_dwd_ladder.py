@@ -420,6 +420,7 @@ def test_switched_on_the_clubs_take_the_ladder_and_ask_open_meteo_nothing(monkey
     assert loaded == NOW and len(hours) == publish.FETCH_HOURS and hours[0].temperature_c == 7.0
     assert state.club_runs["mrc"]["model"] == "ICON-D2-RUC"
     assert state.club_runs["mrc"]["started"] == RUNS["icon-d2-ruc"].isoformat()
+    assert publish.api.prepared.weather_from_dwd == {"mrc"}, "the credits name DWD itself"
 
 
 def test_unchanged_ladder_hours_keep_their_time_so_the_weather_state_is_not_rewritten(monkeypatch):
@@ -465,6 +466,7 @@ def test_a_gap_in_the_ladder_sends_the_club_to_open_meteo(monkeypatch):
     publish.club_weather(state, [club], {"mrc"}, True, NOW)
     assert asked == [[(47.9, 11.3)]]
     assert state.clubs["mrc"][1][0].temperature_c == 3.0
+    assert publish.api.prepared.weather_from_dwd == set(), "the credits name Open-Meteo"
 
 
 def test_switched_on_the_outlook_is_the_ladder_with_uv_and_yesterday_kept(monkeypatch):

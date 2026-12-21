@@ -49,7 +49,7 @@ def site(tmp_path, monkeypatch, app_js, strings_de="{}"):
         "ios/RowFrog/Charts/route.json": '{"id": "route"}\n',
         "ios/RowFrog/Assets.xcassets/AppIcon.appiconset/light.png": icon.getvalue(),
         "ios/project.yml": 'settings:\n  MARKETING_VERSION: "0.3.1"\n',
-        "backend/rowfrog/club_forecast.py": 'ATTRIBUTION = ["Data by Open-Meteo"]\n',
+        "backend/rowfrog/club_forecast.py": 'WEATHER_CREDIT = {\n    "open-meteo": "Data by Open-Meteo",\n}\n',
         "web/strings-de.json": strings_de,
         "web/public/index.html": "<footer>Build 1 · dev</footer>",
         "web/public/app/shared.js": 'export const BUILD = { build: "1", commit: "dev" };\n',

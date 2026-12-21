@@ -163,6 +163,9 @@ NEW_USED_PER_DAY = 0
 # (14 variables plus a UV call), so it is loaded for used clubs only, after
 # every model run (3 hours): about 19 calls a day per used club.
 OUTLOOK_HOURS = 3
+# The model a club's weather run names when its weather came from the DWD ladder (its first, finest model).
+LADDER_MODEL = "ICON-D2-RUC"
+
 # With the DWD ladder, an outlook may end this many hours short of 168 (decision 0096).
 OUTLOOK_SHORT_OK = 3
 # Lakes nobody uses are loaded twice a day, at a different hour from the clubs
@@ -738,6 +741,10 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
     for club in clubs:
         if club.id in state.clubs:
             api.prepared.weather[club.id] = state.clubs[club.id][1]
+    # Kept weather counts too: club_runs keeps the ladder's model until Open-Meteo's next forecast replaces it.
+    api.prepared.weather_from_dwd = set(from_ladder) | {
+        c.id for c in clubs if c.id in state.clubs and state.club_runs.get(c.id, {}).get("model") == LADDER_MODEL
+    }
 
 
 def _ladder_weather(state: State, clubs: list[locations.Club], now: datetime) -> dict[str, list]:
@@ -772,8 +779,8 @@ def _keep_ladder_club(state: State, club_id: str, hours: list, now: datetime) ->
     if kept is None or pickle.dumps(kept[1], protocol=5) != pickle.dumps(hours, protocol=5):
         state.clubs[club_id] = (now, hours)
     run, seen = this_run.ladder.run, state.club_runs.get(club_id, {})
-    if run is not None and (seen.get("started"), seen.get("model")) != (run.isoformat(), "ICON-D2-RUC"):
-        state.club_runs[club_id] = {"started": run.isoformat(), "available": now.isoformat(), "model": "ICON-D2-RUC"}
+    if run is not None and (seen.get("started"), seen.get("model")) != (run.isoformat(), LADDER_MODEL):
+        state.club_runs[club_id] = {"started": run.isoformat(), "available": now.isoformat(), "model": LADDER_MODEL}
 
 
 Spot = tuple[float, float, bool]

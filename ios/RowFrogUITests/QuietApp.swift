@@ -14,6 +14,29 @@ extension XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
         app.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
+        app.launchEnvironment[UITestQuit.key] = "1"
         return app
+    }
+}
+
+/// Ends a tap test with the app closed, so the next test's launch need not stop it.
+///
+/// `launch()` stops an app left running and gives up after 60 s ("Failed to terminate"). On the CI
+/// runner the app sometimes took 12 to 30 s to stop and XCTest saw it gone 45 to 50 s later still,
+/// so the next test failed though the app had quit (PR 1043, 20-21 Dec 2026; probes #1054, #1055:
+/// the same slow stops on main). Here the app goes to the Home Screen, quits on its own there
+/// (RootView, Debug builds with UITestQuit.key set) and the test waits up to 150 s for XCTest to
+/// see it gone. A slow stop then costs time, not the next test.
+enum UITestQuit {
+    static let key = "RW_UI_TEST_QUIT_WHEN_HIDDEN"
+    static let wait: TimeInterval = 150
+
+    static func closeApp() {
+        let app = XCUIApplication()
+        guard app.state != .notRunning else { return }
+        XCUIDevice.shared.press(.home)
+        let started = Date()
+        let gone = app.wait(for: .notRunning, timeout: wait)
+        print(String(format: "App closed for the next test: %@ after %.1f s", gone ? "gone" : "still running", Date().timeIntervalSince(started)))
     }
 }

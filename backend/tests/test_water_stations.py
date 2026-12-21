@@ -78,4 +78,4 @@ def test_bafu_values_newest_first_and_credited(monkeypatch):
     bern = api._locations.clubs["rowing-club-bern"]
     station = water_stations.for_club(bern, api._locations.lakes[bern.lake_id])
     assert (station.network, station.id) == ("bafu", "2135")
-    assert club_forecast.STATION_CREDIT["bafu"].startswith("Water temperature: Bundesamt für Umwelt BAFU")
+    assert club_forecast.WATER_STATION_CREDIT["bafu"].startswith("Water temperature: Bundesamt für Umwelt BAFU")

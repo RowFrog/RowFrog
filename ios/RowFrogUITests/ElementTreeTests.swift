@@ -14,6 +14,10 @@ final class ElementTreeTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    override func tearDown() {
+        UITestQuit.closeApp()
+    }
+
     func testClubPageElementTreeStaysSmall() throws {
         let app = XCUIApplication.quiet()
         app.launchArguments = [

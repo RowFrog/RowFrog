@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from rowfrog import api, lake_view
+from rowfrog import api, club_forecast, lake_view
 from rowfrog.score import Light
 from rowfrog.sources import open_meteo
 from rowfrog.sources.dwd_warnings import Warning
@@ -334,3 +334,15 @@ def test_grids_are_kept_between_runs_until_the_outline_or_code_changes(tmp_path,
     assert len(built) == 6 and not (tmp_path / "other-lake.pickle").exists()
     new_run()
 
+
+
+def test_lake_view_credits_name_the_water_station_only_when_it_measured():
+    grid = lake_view.build_grid(LAKE, target_cells=200)
+    weather = [[hour(at=START + timedelta(hours=h)) for h in range(3)] for _ in grid.samples]
+    gkd = club_forecast.WATER_STATION_CREDIT["gkd"]
+    measured, _ = api.lake_view_json(("starnberger-see", grid, weather, [], 8.0, START, "gkd"))
+    unmeasured, _ = api.lake_view_json(("starnberger-see", grid, weather, [], None, START))
+    assert measured["attribution"] == [
+        club_forecast.WEATHER_CREDIT["open-meteo"], club_forecast.WARNING_CREDIT["de"], club_forecast.OUTLINE_CREDIT["lake"], gkd,
+    ]
+    assert gkd not in unmeasured["attribution"]
