@@ -112,7 +112,9 @@ struct LakeViewCard: View {
                     .background(.green.opacity(0.15), in: Capsule())
                     .transition(.opacity)
             }
-            LakeWarningBanners(hour: hour, zones: view.zones, water: water)
+            if hour.lakeWide.light > .green {
+                LakeWideBanner(lakeWide: hour.lakeWide, water: water)
+            }
             MapBoatNote(clubID: clubID)
             // A small table like the 48-hour one, wind with its direction, also for a
             // lake or stretch in one part; the old wind line under it went (owner's H1, 12 Nov 2026).
@@ -131,42 +133,16 @@ struct LakeViewCard: View {
     }
 }
 
-/// The hour's banners: the whole lake's, then one line per part of the lake with
-/// its shore towns' own warning, "North: Fog warning" (decision 0130).
-struct LakeWarningBanners: View {
-    let hour: LakeHour
-    let zones: [String]
-    var water: WaterKind = .lake
-
-    var body: some View {
-        if hour.lakeWide.light > .green {
-            LakeWideBanner(lakeWide: hour.lakeWide, water: water)
-        }
-        ForEach(zones.indices, id: \.self) { z in
-            if let warning = hour.warning(ofZone: z) {
-                LakeWideBanner(lakeWide: warning, water: water, zone: zones[z])
-            }
-        }
-    }
-}
-
-/// What holds for the whole lake (or river stretch) this hour, such as a DWD storm warning or darkness,
-/// or with `zone` for one part of the lake.
+/// What holds for the whole lake (or river stretch) this hour, such as a DWD storm warning or darkness.
 struct LakeWideBanner: View {
     let lakeWide: LakeWide
     var water: WaterKind = .lake
-    var zone: String?
 
     private var reasons: String { lakeWide.reasons.map(\.label).joined(separator: ", ") }
 
-    private var text: String {
-        if let zone { return LakeZoneName.title(zone) + ": " + reasons }
-        return water == .lake ? tr("Whole lake: %@", reasons) : tr("Whole stretch: %@", reasons)
-    }
-
     var body: some View {
         Label {
-            Text(text)
+            Text(water == .lake ? tr("Whole lake: %@", reasons) : tr("Whole stretch: %@", reasons))
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: lakeWide.reasons.first?.symbol ?? "exclamationmark.triangle.fill")
