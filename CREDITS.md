@@ -1,6 +1,6 @@
 # Data sources and credits
 
-The app must show these credits wherever their data appears. Since 21 Dec 2026 each club page and lake view lists only the sources its own data came from (`docs/decisions/0133`).
+The app must show these credits wherever their data appears. Since 21 Dec 2026 each club page and lake view lists only the sources its own data came from (`docs/decisions/0133`). The website's Data sources page (`/credits/`) names them all; `web/tests/creditspage.test.mjs` keeps it in step with the backend's credit texts.
 
 | Source | Used for | Licence | Required credit |
 | --- | --- | --- | --- |
