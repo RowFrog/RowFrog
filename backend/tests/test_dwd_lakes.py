@@ -137,6 +137,49 @@ def test_shadow_counts_changed_lights():
     near = row["lights"]["0-27"]
     assert near["om_red"] == near["cell_hours"], "Open-Meteo's storm makes every cell red"
     assert near["same"] < near["cell_hours"]
+    changed = near["cell_hours"] - near["same"]
+    assert near["wind_waves"] == near["om_worse"] == changed, "wind changed them, and Open-Meteo is the worse one"
+    assert near["fog"] == near["storm_rain"] == near["dwd_worse"] == 0
+    every = sum(c["cell_hours"] - c["same"] for c in row["lights"].values())
+    assert f"(changed: fog 0, storm_rain 0, wind_waves {every})" in dwd_lakes.line(row)
+
+
+def _changed_by(**fields):
+    g = grid()
+    store = KeptStore()
+    points = [(lat, lon) for lon, lat in g.samples]
+    ladder, _ = dwd_lakes.ladder_weather(store, points, NOW)
+    calm = [[replace(h, wind_speed_ms=1.0, wind_gust_ms=2.0, visibility_m=20000.0) for h in hours] for hours in ladder]
+    om = [[replace(h, **fields) for h in hours] for hours in calm]
+    lights = dwd_lakes.LightCount()
+    lights.add(g, om, calm, NOW)
+    near = lights.bands()["0-27"]
+    assert near["same"] < near["cell_hours"], "the field changes the lights"
+    return near
+
+
+@pytest.mark.parametrize(
+    ("fields", "cause"),
+    [
+        ({"visibility_m": 50.0}, "fog"),
+        ({"cape_jkg": 3000.0, "weather_code": 95, "precipitation_mm": 8.0}, "storm_rain"),
+        ({"wind_speed_ms": 15.0, "wind_gust_ms": 25.0}, "wind_waves"),
+    ],
+)
+def test_changed_lights_are_put_down_to_their_cause(fields, cause):
+    near = _changed_by(**fields)
+    changed = near["cell_hours"] - near["same"]
+    assert near[cause] == changed
+    assert sum(near[c] for c in dwd_lakes.CAUSES) == changed
+
+
+def test_with_fields_takes_only_the_named_fields_at_the_same_hour():
+    t = NOW.replace(minute=0)
+    mine = [[replace(hour(t), visibility_m=9000.0, wind_speed_ms=3.0), replace(hour(t + timedelta(hours=1)), visibility_m=9000.0)]]
+    theirs = [[replace(hour(t), visibility_m=100.0, wind_speed_ms=9.0)]]
+    out = dwd_lakes.with_fields(mine, theirs, ("visibility_m",))
+    assert out[0][0].visibility_m == 100.0 and out[0][0].wind_speed_ms == 3.0
+    assert out[0][1].visibility_m == 9000.0, "no such hour in theirs"
 
 
 def test_no_lights_without_light_lakes():

@@ -11,7 +11,9 @@ from the ladder for every lake whose Open-Meteo weather is new in this run and c
 
 - the weather at the points, per lead band (dwd_ladder.compare: wind, gusts, rain, fog);
 - the lake view's cell lights (lake_view.lake_hours), for at most LIGHT_LAKES lakes a run (used
-  lakes first, the others in turn), without warnings or water temperature, so only the weather differs.
+  lakes first, the others in turn), without warnings or water temperature, so only the weather differs;
+  each changed cell-hour is put down to fog, thunderstorm and rain, or wind and waves (CAUSES), by
+  building the lights again from the ladder's weather with Open-Meteo's values of that cause.
 
 The ladder's fog uses the ECMWF IFS series the Open-Meteo lake load has just kept (fog_blend.CACHE),
 so the shadow asks Open-Meteo for nothing. The app is not changed.
@@ -30,7 +32,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -46,7 +48,8 @@ from .sources.open_meteo import ForecastHour
 HOURS = 78
 # Lead bands where the ladder's models take over (ICON-D2-RUC, ICON-D2, ICON-EU).
 BANDS = ((0, 27), (27, 48), (48, 78))
-# Lakes whose lights are compared per run: two lake views each, about 0.3 s Pi CPU a view.
+# Lakes whose lights are compared per run: four lake views each (both sources and two mixes for the
+# causes), about 0.3 s Pi CPU a view.
 LIGHT_LAKES = int(os.environ.get("RW_DWD_LAKES_LIGHTS") or 40)
 POINTS_FILE = "lake_points.npy"
 
@@ -182,35 +185,67 @@ def pick_light_lakes(lake_ids: list[str], used: set[str], now: datetime, count: 
     return set(first) | set((others[turn:] + others[:turn])[:left])
 
 
+# Why a cell-hour's light differs, tried in this order: the ladder's weather with Open-Meteo's
+# visibility, then also with its thunderstorm, rain and hail values; what is still different is wind and waves.
+CAUSES = ("fog", "storm_rain", "wind_waves")
+FOG_FIELDS = ("visibility_m",)
+STORM_RAIN_FIELDS = ("visibility_m", "cape_jkg", "precipitation_mm", "weather_code")
+
+
 @dataclass
 class LightCount:
-    """Cell-hours per lead band: how many have the same light from both sources, and the amber and red ones of each."""
+    """Cell-hours per lead band: how many have the same light from both sources, the amber and red ones of each,
+    and the changed ones by cause (CAUSES) and by which source is worse."""
 
     lakes: int = 0
 
     def __post_init__(self) -> None:
-        self.counts = {f"{a}-{b}": dict.fromkeys(("cell_hours", "same", "om_amber", "om_red", "dwd_amber", "dwd_red"), 0) for a, b in BANDS}
+        names = ("cell_hours", "same", "om_amber", "om_red", "dwd_amber", "dwd_red", "om_worse", "dwd_worse") + CAUSES
+        self.counts = {f"{a}-{b}": dict.fromkeys(names, 0) for a, b in BANDS}
 
     def add(self, grid: lake_view.Grid, om: list[list[ForecastHour]], dwd: list[list[ForecastHour]], now: datetime) -> None:
-        theirs = {h.time: h.lights for h in lake_view.lake_hours(grid, from_now(om, now))}
-        mine = lake_view.lake_hours(grid, from_now(dwd, now)) if all(dwd) else []
         self.lakes += 1
-        for h in mine:
-            other = theirs.get(h.time)
-            band = _band(h.time, now)
+        if not all(dwd):
+            return
+        om, dwd = from_now(om, now), from_now(dwd, now)
+        theirs = _lights_by_time(grid, om)
+        fog = _lights_by_time(grid, with_fields(dwd, om, FOG_FIELDS))
+        storm_rain = _lights_by_time(grid, with_fields(dwd, om, STORM_RAIN_FIELDS))
+        for h in lake_view.lake_hours(grid, dwd):
+            other, band = theirs.get(h.time), _band(h.time, now)
             if other is None or band is None:
                 continue
-            c = self.counts[band]
-            for a, b in zip(h.lights, other, strict=True):
-                c["cell_hours"] += 1
-                c["same"] += a == b
-                c["dwd_amber"] += a == Light.AMBER
-                c["dwd_red"] += a == Light.RED
-                c["om_amber"] += b == Light.AMBER
-                c["om_red"] += b == Light.RED
+            self._count(self.counts[band], h.lights, other, (fog.get(h.time), storm_rain.get(h.time)))
+
+    @staticmethod
+    def _count(c: dict[str, int], mine: list[Light], theirs: list[Light], steps: tuple) -> None:
+        for i, (a, b) in enumerate(zip(mine, theirs, strict=True)):
+            c["cell_hours"] += 1
+            c["dwd_amber"] += a == Light.AMBER
+            c["dwd_red"] += a == Light.RED
+            c["om_amber"] += b == Light.AMBER
+            c["om_red"] += b == Light.RED
+            if a == b:
+                c["same"] += 1
+                continue
+            c["om_worse" if b > a else "dwd_worse"] += 1
+            c[next((cause for cause, step in zip(CAUSES, steps, strict=False) if step is not None and step[i] == b), "wind_waves")] += 1
 
     def bands(self) -> dict[str, dict[str, int]]:
         return {band: c for band, c in self.counts.items() if c["cell_hours"]}
+
+
+def _lights_by_time(grid: lake_view.Grid, weather: list[list[ForecastHour]]) -> dict[datetime, list[Light]]:
+    return {h.time: h.lights for h in lake_view.lake_hours(grid, weather)}
+
+
+def with_fields(mine: list[list[ForecastHour]], theirs: list[list[ForecastHour]], fields: tuple[str, ...]) -> list[list[ForecastHour]]:
+    """`mine` with `fields` taken from `theirs` at the same point and hour (left as they are where theirs has no such hour)."""
+    out = []
+    for hours, other in zip(mine, theirs, strict=True):
+        at = {h.time: h for h in other}
+        out.append([replace(h, **{f: getattr(at[h.time], f) for f in fields}) if h.time in at else h for h in hours])
+    return out
 
 
 def from_now(weather: list[list[ForecastHour]], now: datetime) -> list[list[ForecastHour]]:
@@ -225,10 +260,13 @@ def _band(t: datetime, now: datetime) -> str | None:
 
 
 def line(row: dict) -> str:
-    """The run's log line: lakes, points, seconds and the share of cell-hours with the same light."""
+    """The run's log line: lakes, points, seconds, the share of cell-hours with the same light and the causes of the rest."""
     same = sum(c["same"] for c in row["lights"].values())
     total = sum(c["cell_hours"] for c in row["lights"].values())
     share = f"{100 * same / total:.1f} % of {total} cell-hours same light" if total else "no lights compared"
+    if total > same:
+        causes = ", ".join(f"{cause} {sum(c[cause] for c in row['lights'].values())}" for cause in CAUSES)
+        share += f" (changed: {causes})"
     return (
         f"dwd lakes shadow: {row['lakes']} lakes, {row['points']} points, {row['seconds']:.0f} s"
         f" ({row['cpu_s']:.0f} s CPU); {share} in {row['light lakes']} lakes"
