@@ -16,6 +16,10 @@ final class SwipeTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    override func tearDown() {
+        UITestQuit.closeApp()
+    }
+
     private func launch() -> XCUIApplication {
         let app = XCUIApplication.quiet()
         app.launchArguments = [
