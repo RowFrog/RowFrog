@@ -493,6 +493,8 @@ class State:
         self.model_runs: list[dict[str, str]] = []
         # Per club, the model run its saved forecast came from ({"started", "available"}).
         self.club_runs: dict[str, dict[str, str]] = {}
+        # Per "<club>@<model>" of the model picker, the run its saved forecast came from (decision 0135).
+        self.picked_runs: dict[str, dict[str, str]] = {}
         # Fingerprints of what save() last wrote (or load found), so an unchanged part is not written again.
         self._written: dict[str, str] = {}
         # Per published file, a print of what it says apart from its build time, and its size and
@@ -515,6 +517,7 @@ class State:
                 self.maps_run = saved.get("maps_run")
                 self.model_runs = saved.get("model_runs", [])
                 self.club_runs = saved.get("club_runs", {})
+                self.picked_runs = saved.get("picked_runs", {})
                 fog_blend.CACHE.clear()
                 fog_blend.CACHE.update(saved.get("ifs_vis", {}))
                 self.file_prints = saved.get("file_prints", {})
@@ -563,6 +566,7 @@ class State:
             "outlooks": self.outlooks,
             "models": self.models,
             "club_runs": self.club_runs,
+            "picked_runs": self.picked_runs,
             "ifs_vis": fog_blend.CACHE,  # per point, ECMWF IFS visibility and when it was asked (decision 0106)
         }
         rest = {
@@ -779,8 +783,19 @@ def _keep_ladder_club(state: State, club_id: str, hours: list, now: datetime) ->
     if kept is None or pickle.dumps(kept[1], protocol=5) != pickle.dumps(hours, protocol=5):
         state.clubs[club_id] = (now, hours)
     run, seen = this_run.ladder.run, state.club_runs.get(club_id, {})
-    if run is not None and (seen.get("started"), seen.get("model")) != (run.isoformat(), LADDER_MODEL):
-        state.club_runs[club_id] = {"started": run.isoformat(), "available": now.isoformat(), "model": LADDER_MODEL}
+    if run is None:
+        return
+    # When DWD finished the run, not when we built the file (decision 0135).
+    published = this_run.ladder.runs.get(LADDER_MODEL, (run, None))[1]
+    if seen.get("started") == run.isoformat() and seen.get("model") == LADDER_MODEL and published is None:
+        return
+    # Transition: a run kept before the store noted DWD's times has none; the build time stands in, as
+    # before, because installed apps need "available". Ends with the first RUC run kept by the new store
+    # (an hour after the release); remove this fallback in the next release.
+    available = (published or now).isoformat()
+    want = {"started": run.isoformat(), "available": available, "model": LADDER_MODEL}
+    if seen != want:
+        state.club_runs[club_id] = want
 
 
 Spot = tuple[float, float, bool]
@@ -1014,6 +1029,8 @@ class LadderWeather(NamedTuple):
     describe: str
     coverage: dict[str, int]
     seconds: float
+    # Each model's run in use: label -> (run start, when DWD published it or None); for the info sheet (decision 0135).
+    runs: dict = {}
 
     def full(self, point: tuple[float, float], hours: int) -> list | None:
         """The point's first `hours` hours when a model has every one of them, else None."""
@@ -1090,6 +1107,7 @@ def build_ladder(clubs: list[locations.Club], now: datetime) -> LadderWeather | 
         describe=ladder.describe(now),
         coverage=dwd_ladder.coverage([s for _, s in built]),
         seconds=time.monotonic() - t0,
+        runs={p.model.label: (p.run, dwd_store.published(p.model.name, p.run)) for p in ladder.parts},
     )
     for line in lines:
         print(f"  dwd ladder {line}")
@@ -1238,27 +1256,52 @@ def model_weather(state: State, clubs: list[locations.Club], now: datetime) -> l
         for choice in weather_models.choices_for(club.launch_point.lat, club.launch_point.lon):
             by_model.setdefault(choice.id, []).append(club)
 
-    async def load(model: str, stale: list[locations.Club]) -> list[list] | None:
+    async def load(model: str, stale: list[locations.Club]) -> tuple[list[list] | None, dict | None]:
         points = [(c.launch_point.lat, c.launch_point.lon) for c in stale]
         async with httpx.AsyncClient() as client:
             try:
-                return await open_meteo.fetch_many(client, points, FETCH_HOURS, models=model)
+                weather = await open_meteo.fetch_many(client, points, FETCH_HOURS, models=model)
             except (httpx.HTTPError, ValueError, KeyError) as e:
                 print(f"  model {model}: {e!r}")
-                return None
+                return None, None
+            return weather, await picked_run(client, model)
 
     pairs = []
     for model, model_clubs in by_model.items():
         stale = [c for c in model_clubs if due(state.models.get(f"{c.id}@{model}", (None,))[0], now, WEATHER_HOURS["used"])]
         if stale:
-            for club, weather in zip(stale, asyncio.run(load(model, stale)) or [], strict=False):
+            weathers, run = asyncio.run(load(model, stale))
+            for club, weather in zip(stale, weathers or [], strict=False):
                 state.models[f"{club.id}@{model}"] = (now, weather)
+                _note_picked_run(state, club, model, run)
         for club in model_clubs:
             key = f"{club.id}@{model}"
             if key in state.models:
                 api.prepared.weather[key] = state.models[key][1]
                 pairs.append((club, model))
     return pairs
+
+
+def _note_picked_run(state: State, club: locations.Club, model: str, run: dict | None) -> None:
+    """Which run a club's newly loaded picked-model forecast is from; unknown when meta.json failed."""
+    key = f"{club.id}@{model}"
+    if run is None:
+        state.picked_runs.pop(key, None)
+        return
+    picked = weather_models.choice(club.launch_point.lat, club.launch_point.lon, model)
+    state.picked_runs[key] = {**run, "model": picked.model.name if picked else model}
+
+
+async def picked_run(client: httpx.AsyncClient, model: str) -> dict | None:
+    """The newest run of a picked model on Open-Meteo (its meta.json), asked right after its weather,
+    for the club page's "Data from" line (decision 0135); None when it can't be read. One ask per model
+    every 3 hours; a 503 does not count toward the outage rule, as for the ICON-D2 check."""
+    try:
+        run = await open_meteo.newest_run(client, model, busy_is_not_down=True)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        print(f"  model {model}: run unknown ({e!r})")
+        return None
+    return {"started": run.started.isoformat(), "available": run.available.isoformat()}
 
 
 def lake_weather(state: State, lake_ids: list[str], used: set[str], now: datetime) -> list[str]:
@@ -3067,6 +3110,8 @@ def publish_part(plan: RunPlan, part: list, part_lakes: list[str], totals: PartT
             if problem:
                 print(f"  {club.id} with {model}: {problem}")
                 continue
+            if f"{club.id}@{model}" in state.picked_runs:
+                body["weatherRun"] = state.picked_runs[f"{club.id}@{model}"]
             write(plan.out / "clubs" / club.id / "models" / model / "forecast", body)
             totals.models_written += 1
     with timing.step("club writes and early upload"):
@@ -3077,6 +3122,30 @@ def publish_part(plan: RunPlan, part: list, part_lakes: list[str], totals: PartT
         totals.views += lake_views(plan.out, new_views,
                                    weather_at={i: state.lakes[i][0] for i in new_views if i in state.lakes})
     totals.viewed.update(new_views)
+
+
+def ladder_runs(point: tuple[float, float]) -> list[dict]:
+    """The ladder's model runs behind a launch point's hours, in the order they take over, each with its
+    start, when DWD published it (when known) and the hours it gives, counted from the hour the file is
+    built in, as in forecastSource (decision 0135). Empty without the ladder at this point."""
+    ladder = this_run.ladder
+    got = ladder.at.get(point) if ladder is not None else None
+    if got is None:
+        return []
+    spans: dict[str, list[int]] = {}
+    for i, label in enumerate(got[1]):
+        if label:
+            spans.setdefault(label, [i, i])[1] = i
+    out = []
+    for label, (first, last) in spans.items():
+        run, published = ladder.runs.get(label, (None, None))
+        if run is None:
+            continue
+        entry = {"model": label, "started": run.isoformat(), "fromHour": first, "toHour": last + 1}
+        if published is not None:
+            entry["available"] = published.isoformat()
+        out.append(entry)
+    return out
 
 
 def write_club_forecasts(plan: RunPlan, rows, radar: dict) -> list[str]:
@@ -3092,6 +3161,9 @@ def write_club_forecasts(plan: RunPlan, rows, radar: dict) -> list[str]:
             body["radar"] = radar[club.id]
         if club.id in state.club_runs:
             body["weatherRun"] = {"model": "ICON-D2", **state.club_runs[club.id]}
+            runs = ladder_runs((club.launch_point.lat, club.launch_point.lon))
+            if runs and state.club_runs[club.id].get("model") == LADDER_MODEL:
+                body["weatherRun"]["runs"] = runs
         if club.id in state.clubs:
             # When this weather came from Open-Meteo: the file is written every run, the weather
             # only when a new model run is due, so the app judges "out of date" by this.

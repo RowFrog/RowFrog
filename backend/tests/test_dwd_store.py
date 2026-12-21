@@ -24,6 +24,7 @@ def value_of(var: str, run: datetime, step: int) -> np.ndarray:
 class FakeDWD:
     def __init__(self, newest: datetime, fail: set | None = None, broken: bool = False, n: int = N, odd: set | None = None):
         self.newest = newest
+        self.stamps: dict = {}  # (var, step) -> the Last-Modified header DWD sends with that file
         self.fail = fail or set()
         self.broken = broken
         self.n = n  # cells per side of the grid DWD serves (another n: DWD changed the grid)
@@ -50,7 +51,8 @@ class FakeDWD:
         values = value_of(var, run, step) if self.n == N else np.arange(self.n * self.n, dtype=np.float32)
         if (var, step) in self.odd:
             values = np.append(values, np.float32(0))
-        return httpx.Response(200, content=values.tobytes())
+        headers = {"last-modified": self.stamps[(var, step)]} if (var, step) in self.stamps else {}
+        return httpx.Response(200, content=values.tobytes(), headers=headers)
 
 
 class FrozenClock(datetime):
@@ -115,6 +117,29 @@ def test_fill_keeps_only_our_cells_and_get_reads_them(store):
     with client(fake) as c:
         again = ds.fill(ds.Files("icon-d2", T0, ["T_2M", "PMSL"], range(3)), client=c)
     assert (again.requests, again.kept) == (0, 6), "the next publish run downloads nothing"
+
+
+def test_the_run_keeps_when_dwd_published_its_newest_file(store):
+    # Decision 0135: the info sheet's "ready" time is when DWD finished the run (Last-Modified of its newest file).
+    fake = FakeDWD(T0, fail={("T_2M", 2)})
+    fake.stamps = {("T_2M", 0): "Sat, 05 Dec 2026 10:31:00 GMT", ("T_2M", 1): "Sat, 05 Dec 2026 10:40:05 GMT"}
+    with client(fake) as c:
+        register(c)
+        ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert ds.published("icon-d2", T0) == datetime(2026, 12, 5, 10, 40, 5, tzinfo=UTC)
+    fake = FakeDWD(T0)
+    fake.stamps = {("T_2M", 2): "Sat, 05 Dec 2026 10:46:59 GMT"}
+    with client(fake) as c:
+        ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert ds.published("icon-d2", T0) == datetime(2026, 12, 5, 10, 46, 59, tzinfo=UTC), "the newest file of all fills"
+    assert ds.published("icon-d2", T0 - timedelta(hours=3)) is None, "unknown for a run without the note"
+    assert not list(store.rglob(".*.tmp*")), "no temporary file left"
+
+
+def test_a_last_modified_header_reads_as_utc_or_none():
+    assert icon_native.last_modified("Mon, 21 Dec 2026 12:32:35 GMT") == datetime(2026, 12, 21, 12, 32, 35, tzinfo=UTC)
+    assert icon_native.last_modified(None) is None
+    assert icon_native.last_modified("yesterday") is None
 
 
 def test_a_failed_file_is_fetched_next_run_and_the_old_run_is_served_meanwhile(store):

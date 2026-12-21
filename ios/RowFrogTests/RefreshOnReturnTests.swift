@@ -113,18 +113,24 @@ final class RefreshOnReturnTests: XCTestCase {
         XCTAssertFalse(ForecastStore.isSame(shown, try forecast("2026-10-28T13:51:00+00:00", club: "b")))
     }
 
-    func testThePageNamesTheModelRunAndWhenTheServerUpdated() {
-        // 06 UTC run, ready 07:26 UTC, file built 10:01 UTC (MRC 1880, 15 Nov 2026).
-        let started = ISO8601DateFormatter().date(from: "2026-11-15T06:00:00Z")!
-        let ready = ISO8601DateFormatter().date(from: "2026-11-15T07:26:27Z")!
-        let updated = ISO8601DateFormatter().date(from: "2026-11-15T10:01:05Z")!
-        let run = WeatherRun(model: "ICON-D2", started: started, available: ready)
-        let line = LocationPageView.updatedLine(run: run, updated: updated)
-        XCTAssertTrue(line.contains("06"), line)
-        XCTAssertTrue(line.contains(Format.time(updated)), line)
+    func testThePageSaysWhenTheDataIsFromAndWhenTheServerUpdated() {
+        // Decision 0135: ICON-D2-RUC run of 13 UTC, ready 13:47 UTC, file built 14:00 UTC (MRC 1880, 21 Dec 2026),
+        // both times local ("Data from 14:00 · Updated 15:00" in Germany), no UTC hour.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let started = calendar.startOfDay(for: .now).addingTimeInterval(13 * 3600)
+        let ready = started.addingTimeInterval(47 * 60)
+        let updated = started.addingTimeInterval(3600)
+        let run = WeatherRun(model: "ICON-D2-RUC", started: started, available: ready)
+        let line = LocationPageView.updatedLine(run: run, updated: updated, calendar: calendar)
+        XCTAssertEqual(line, tr("Data from %@ · Updated %@", Format.time(started), Format.time(updated)))
+        XCTAssertFalse(line.contains("UTC"), line)
         XCTAssertFalse(line.contains(Format.time(ready)), line)
-        XCTAssertEqual(LocationPageView.runHour(ISO8601DateFormatter().date(from: "2026-11-15T21:00:00Z")!), "21")
-        // Without a run (the club list, older files): only the update time.
+        // A run from another day says which day.
+        let old = WeatherRun(model: "ICON-D2", started: started.addingTimeInterval(-2 * 86400), available: ready)
+        XCTAssertTrue(LocationPageView.updatedLine(run: old, updated: updated, calendar: calendar)
+            .contains(Format.dayTime(old.started, calendar: calendar)))
+        // Without a run (the club list, picked models without a known run): only the update time.
         let plain = LocationPageView.updatedLine(run: nil, updated: updated)
         XCTAssertTrue(plain.contains(Format.time(updated)), plain)
         XCTAssertFalse(plain.contains("·"), plain)

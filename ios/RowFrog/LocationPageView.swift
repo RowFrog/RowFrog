@@ -45,22 +45,16 @@ struct LocationPageView: View {
     /// The launch's first frame is on screen: from then on every card is built (FirstFrameCards).
     @State private var firstFrameSeen = FirstFrameCards.drawn
 
-    /// "Model run 06 UTC · updated 10:01": the weather model run by its usual name (the hour
-    /// it started, in UTC, as forecasters call it) and when the server last built the file.
-    /// Without a run, only "Updated 10:01". One time for the page, the club list and the
-    /// widget (owner's pick, 15 Nov 2026, decision 0039); when the phone loaded it is in
-    /// the update cycles sheet. No "pull down to refresh": as in Apple's apps, the gesture
-    /// goes without saying.
-    static func updatedLine(run: WeatherRun?, updated: Date) -> String {
+    /// "Data from 14:00 · Updated 15:00": when the run behind the first hours started and when
+    /// the server last built the file, both in local time (decision 0135, replacing 0039's
+    /// "Model run 13 UTC"). With the DWD ladder each model has its own run; the first one's start
+    /// is the data the page shows first, the others are in the update cycles sheet. A run from
+    /// another day gets its weekday. Without a run, only "Updated 15:00". When the phone loaded
+    /// the file is in the sheet. No "pull down to refresh": as in Apple's apps, the gesture goes
+    /// without saying.
+    static func updatedLine(run: WeatherRun?, updated: Date, calendar: Calendar = .current) -> String {
         guard let run else { return tr("Updated %@", Format.time(updated)) }
-        return tr("Model run %@ UTC · updated %@", runHour(run.started), Format.time(updated))
-    }
-
-    /// A run's start hour in UTC, two digits ("06"): the name runs go by.
-    static func runHour(_ started: Date) -> String {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        return String(format: "%02d", utc.component(.hour, from: started))
+        return tr("Data from %@ · Updated %@", UpdateCyclesSheet.timeWithDay(run.started, calendar: calendar), Format.time(updated))
     }
 
     /// Whose satellite picture the page shows: the lake's or river section's, or for water

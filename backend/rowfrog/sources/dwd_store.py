@@ -10,6 +10,7 @@ native grid is never kept), and written to disk:
     <root>/<model>/want.npy                    every cell any caller registered (sorted)
     <root>/<model>/<run>/cells.npy             the cells this run's files hold, in order
     <root>/<model>/<run>/<VAR>/<step>.npy      float32, one value per cell in cells.npy
+    <root>/<model>/<run>/published.txt         when DWD published the newest file kept of the run
 
 The run to serve is `newest_complete`: the newest run where every file asked
 for is kept. It stays until a newer run is complete, so a slow or failing DWD
@@ -257,13 +258,17 @@ class Stats:
 totals = Stats()
 
 
-def _download(client: httpx.Client, model: str, address: str, stats: Stats) -> bytes | None:
+def _download(client: httpx.Client, model: str, address: str, stats: Stats,
+              published: list[datetime] | None = None) -> bytes | None:
+    """The file, or None when it failed; when DWD published it goes to `published`, when given."""
     try:
-        data = icon_native.fetch(client, address, tries=2)
+        data, when = icon_native.fetch_dated(client, address, tries=2)
     except httpx.HTTPError:
         stats.add(model, requests=1, failed=1)
         totals.add(model, requests=1, failed=1)
         return None
+    if published is not None and when is not None:
+        published.append(when)
     stats.add(model, requests=1, nbytes=len(data))
     totals.add(model, requests=1, nbytes=len(data))
     return data
@@ -536,6 +541,34 @@ def runs(model: str) -> list[datetime]:
     return sorted(out, reverse=True)
 
 
+def _published_file(model: str, run: datetime) -> Path:
+    return _run_dir(model, run) / "published.txt"
+
+
+def published(model: str, run: datetime) -> datetime | None:
+    """When DWD published the newest file kept of the run (its Last-Modified time). For a complete run
+    this is when DWD finished the run, as far as our files go: the info sheet's "ready" time (decision
+    0135). None when unknown (runs kept before 21 Dec 2026, or a server without the header)."""
+    try:
+        return datetime.fromisoformat(_published_file(model, run).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _note_published(model: str, run: datetime, times: list[datetime]) -> None:
+    """Keeps the newest of `times` and what is kept already, via a temporary file and a rename."""
+    if not times:
+        return
+    newest = max([*times, published(model, run) or min(times)])
+    path = _published_file(model, run)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(newest.isoformat())
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)  # a full disk: the time is only shown, never needed
+
+
 # Files DWD never publishes; a run counts as complete without them (checked 5 Dec 2026).
 NOT_PUBLISHED = {("icon-d2-ruc", "WW", 0)}
 
@@ -622,10 +655,12 @@ def _fill(files: Files, client: httpx.Client, budget_s: float | None, stats: Sta
             if stored is None:
                 full.set()  # every one() below then returns at once
 
+            times: list[datetime] = []
+
             def one(var: str, step: int) -> bool:
                 if _stopped(full, stats, started, budget_s):
                     return False
-                data = _download(client, model, icon_native.url(model, var, run, step), stats)
+                data = _download(client, model, icon_native.url(model, var, run, step), stats, times)
                 if data is None:
                     return False
                 values = _cut_or_count(data, stored, size, f"{model} {var} {step}", stats)
@@ -642,6 +677,8 @@ def _fill(files: Files, client: httpx.Client, budget_s: float | None, stats: Sta
             with ThreadPoolExecutor(PARALLEL) as pool:
                 futures = [pool.submit(one, v, s) for v, s in todo]
                 done = sum(f.result() for f in as_completed(futures))
+            if not full.is_set():
+                _note_published(model, run, times)
             stats.missing = len(todo) - done
             stats.kept += done
         if not _grid_changed(model, run, client, stats):
