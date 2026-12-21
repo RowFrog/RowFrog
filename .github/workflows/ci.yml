@@ -354,6 +354,14 @@ jobs:
       - name: Known flakes in the run summary
         if: failure()
         run: python3 ../scripts/known_flakes.py "${{ matrix.name }}" build.log unit-tests.log ui-tests.log | tee -a "$GITHUB_STEP_SUMMARY"
+      # Test only (quit-time probe, do not merge): every app quit in the tap tests, timed.
+      - name: Quit times in the tap tests
+        if: always() && matrix.decides
+        run: |
+          xcrun simctl spawn "$DEVICE" log show --last 60m --style compact \
+            --predicate 'process == "runningboardd" OR process == "testmanagerd"' > "$RUNNER_TEMP/quit-log.txt" 2>&1 || true
+          echo "Machine: $(sysctl -n machdep.cpu.brand_string) $(sysctl -n hw.ncpu) cores, load $(sysctl -n vm.loadavg)" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 ../scripts/probes/quit_times.py ui-tests.log "$RUNNER_TEMP/quit-log.txt" | tee -a "$GITHUB_STEP_SUMMARY"
       # When a tap test fails, what the app and the simulator left behind: the
       # app's crash and hang reports, its log of the last hour and the test
       # results with their screenshots. "Failed to terminate" (PR 1043, 20 Dec
