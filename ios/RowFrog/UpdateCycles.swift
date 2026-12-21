@@ -169,7 +169,6 @@ struct UpdateCyclesSheet: View {
     }
 }
 
-
 /// The model runs behind the forecast in the update cycles sheet: each with when it started and when
 /// it was ready, on DWD for the ladder's models, on Open-Meteo otherwise (decision 0135).
 struct RunsSection: View {

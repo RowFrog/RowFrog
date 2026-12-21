@@ -128,8 +128,8 @@ final class RefreshOnReturnTests: XCTestCase {
         XCTAssertFalse(line.contains(Format.time(ready)), line)
         // A run from another day says which day.
         let old = WeatherRun(model: "ICON-D2", started: started.addingTimeInterval(-2 * 86400), available: ready)
-        XCTAssertTrue(LocationPageView.updatedLine(run: old, updated: updated, calendar: calendar)
-            .contains(Format.dayTime(old.started, calendar: calendar)))
+        let oldLine = LocationPageView.updatedLine(run: old, updated: updated, calendar: calendar)
+        XCTAssertTrue(oldLine.contains(Format.dayTime(old.started, calendar: calendar)), oldLine)
         // Without a run (the club list, picked models without a known run): only the update time.
         let plain = LocationPageView.updatedLine(run: nil, updated: updated)
         XCTAssertTrue(plain.contains(Format.time(updated)), plain)
