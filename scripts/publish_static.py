@@ -764,11 +764,23 @@ def _ladder_weather(state: State, clubs: list[locations.Club], now: datetime) ->
         from_ladder = dict(zip(ids, foggy, strict=True))
     for c in clubs:
         if c.id in from_ladder:
-            state.clubs[c.id] = (now, from_ladder[c.id])
-            if this_run.ladder.run is not None:
-                state.club_runs[c.id] = {"started": this_run.ladder.run.isoformat(), "available": now.isoformat(), "model": LADDER_MODEL}
+            _keep_ladder_club(state, c.id, from_ladder[c.id], now)
     print(f"  club weather from the DWD ladder: {len(from_ladder)} of {len(clubs)} clubs, the rest from Open-Meteo")
     return from_ladder
+
+
+def _keep_ladder_club(state: State, club_id: str, hours: list, now: datetime) -> None:
+    """Stores a club's ladder hours and the DWD run they come from. Hours that did not change (the same
+    run and hour, as in the :30 run after the :00 one) keep the time they came, and a run seen before keeps
+    the time it was first seen, so the weather state file (about 6 MB) is not written again for nothing:
+    since the ladder went live it was written in every run, before only when weather was loaded (Pi
+    journal 18-21 Dec 2026: 13 of 48 runs a day before, every run after)."""
+    kept = state.clubs.get(club_id)
+    if kept is None or pickle.dumps(kept[1], protocol=5) != pickle.dumps(hours, protocol=5):
+        state.clubs[club_id] = (now, hours)
+    run, seen = this_run.ladder.run, state.club_runs.get(club_id, {})
+    if run is not None and (seen.get("started"), seen.get("model")) != (run.isoformat(), LADDER_MODEL):
+        state.club_runs[club_id] = {"started": run.isoformat(), "available": now.isoformat(), "model": LADDER_MODEL}
 
 
 Spot = tuple[float, float, bool]
