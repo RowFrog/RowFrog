@@ -366,8 +366,12 @@ jobs:
           find "$HOME/Library/Logs/DiagnosticReports" -iname '*RowFrog*' -mmin -90 -exec cp {} "$out/" \; 2>/dev/null || true
           ls -la "$out" | tee -a "$GITHUB_STEP_SUMMARY"
           xcrun simctl spawn "$DEVICE" log show --last 60m --style compact \
-            --predicate 'process == "RowFrog" OR (process == "SpringBoard" AND eventMessage CONTAINS "com.rowfrog")' \
+            --predicate 'process == "RowFrog" OR ((process == "SpringBoard" OR process == "runningboardd" OR process == "testmanagerd") AND eventMessage CONTAINS[c] "rowfrog")' \
             > "$out/app-log.txt" 2>&1 || true
+          # The artifact needs a GitHub login to open, so the end of the log goes in the job log too.
+          echo "::group::App and termination log, last 300 lines"
+          grep -viE "Failed to send CA Event" "$out/app-log.txt" | tail -300 || true
+          echo "::endgroup::"
           [ -d "$RUNNER_TEMP/ui.xcresult" ] && cp -R "$RUNNER_TEMP/ui.xcresult" "$out/" || true
       - uses: actions/upload-artifact@v7
         if: failure()
