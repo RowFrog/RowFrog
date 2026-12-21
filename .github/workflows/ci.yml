@@ -266,6 +266,8 @@ jobs:
           echo "Using $(xcodebuild -version | head -1) on $OS:$LINE"
           echo "| ${{ matrix.name }} | $(xcodebuild -version | head -1) | $OS | $(echo "$LINE" | sed 's/ (.*//' | xargs) |" > "$RUNNER_TEMP/versions.md"
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          # Test only (quit-time probe): the machine's load every 10 s until the job ends.
+          nohup sh -c 'while :; do echo "$(date -u +%H:%M:%S) $(sysctl -n vm.loadavg)"; sleep 10; done' > "$RUNNER_TEMP/load.txt" 2>&1 &
       - uses: ./.github/actions/xcodegen
       - run: xcodegen
       - name: Build and run the unit tests on a simulator
@@ -354,6 +356,14 @@ jobs:
       - name: Known flakes in the run summary
         if: failure()
         run: python3 ../scripts/known_flakes.py "${{ matrix.name }}" build.log unit-tests.log ui-tests.log | tee -a "$GITHUB_STEP_SUMMARY"
+      # Test only (quit-time probe, do not merge): every app quit in the tap tests, timed.
+      - name: Quit times in the tap tests
+        if: always() && matrix.decides
+        run: |
+          xcrun simctl spawn "$DEVICE" log show --last 60m --style compact \
+            --predicate 'process == "runningboardd" OR process == "testmanagerd"' > "$RUNNER_TEMP/quit-log.txt" 2>&1 || true
+          echo "Machine: $(sysctl -n machdep.cpu.brand_string) $(sysctl -n hw.ncpu) cores, load $(sysctl -n vm.loadavg)" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 ../scripts/probes/quit_times.py ui-tests.log "$RUNNER_TEMP/quit-log.txt" "$RUNNER_TEMP/load.txt" "$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Coverage in the run summary
         if: always() && matrix.decides
         run: |
