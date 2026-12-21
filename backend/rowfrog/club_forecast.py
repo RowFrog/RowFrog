@@ -15,7 +15,7 @@ from . import ice, lake_level, lake_view, locations, outlines, river, water_esti
 from .errors import Unavailable
 from .forecast import LOCAL, Around, RowingHour, rowing_forecast
 from .score import Light
-from .sources import gkd
+from .sources import fog_blend, gkd
 from .sun import sun_days
 
 # Hours of forecast the app gets, from the current hour.
@@ -46,26 +46,80 @@ SATELLITE_WATER_CREDIT = {
 }
 
 
-ATTRIBUTION = [
-    "Weather: Deutscher Wetterdienst (DWD) via Open-Meteo, CC BY 4.0",
-    "Warnings: Deutscher Wetterdienst (DWD), CC BY 4.0",
-    "Lake outlines: © OpenStreetMap contributors, ODbL",
-    "Water temperature: Gewässerkundlicher Dienst Bayern (LfU), CC BY 4.0",
-]
+# The credit lines (owner, 21 Dec 2026: each place names only the sources its own data comes from).
+# Every text in a *_CREDIT constant gets German in the app's table; scripts/check_translations.py and
+# scripts/build_web.py read them from here.
+WEATHER_CREDIT = {
+    "open-meteo": "Weather: Deutscher Wetterdienst (DWD) via Open-Meteo, CC BY 4.0",
+    # The DWD ladder (decision 0096): DWD's own files, read on the Pi.
+    "dwd": "Weather: Deutscher Wetterdienst (DWD), CC BY 4.0",
+}
 
 
-# Added to the credits for clubs whose warnings come from another service than DWD.
+# Visibility is a blend with ECMWF IFS visibility from Open-Meteo (fog_blend, decision 0106).
+VISIBILITY_CREDIT = "Visibility: with ECMWF IFS via Open-Meteo, CC BY 4.0"
+
+
+# With the DWD ladder the outlook's UV index still comes from Open-Meteo (DWD has none).
+UV_CREDIT = "UV index: via Open-Meteo, CC BY 4.0"
+
+
+# Who issues the warnings, by the club's country (api.LOCAL_WARNING_SERVICES).
 WARNING_CREDIT = {
+    "de": "Warnings: Deutscher Wetterdienst (DWD), CC BY 4.0",
     "at": "Warnings: GeoSphere Austria, CC BY 4.0",
     "ch": "Warnings: MeteoSwiss, via MeteoAlarm (EUMETNET)",
 }
 
 
-# Added to the credits when the club's station is not a GKD Bayern one.
-STATION_CREDIT = {
+OUTLINE_CREDIT = {
+    "lake": "Lake outlines: © OpenStreetMap contributors, ODbL",
+    "river": "River outlines: © OpenStreetMap contributors, ODbL",
+}
+
+
+# By the network of the station that measured the water temperature.
+WATER_STATION_CREDIT = {
+    "gkd": "Water temperature: Gewässerkundlicher Dienst Bayern (LfU), CC BY 4.0",
     "pegelonline": "Water temperature: PEGELONLINE, Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), DL-DE Zero 2.0",
     "bafu": "Water temperature: Bundesamt für Umwelt BAFU (Swiss Federal Office for the Environment), via api.existenz.ch",
 }
+
+
+RIVER_LEVEL_CREDIT = "River level: WSV PEGELONLINE, DL-DE Zero 2.0"
+
+
+# lake_level.ATTRIBUTION with its topic, written out so the scripts above find it.
+LAKE_LEVEL_CREDIT = "Lake level: Gewässerkundlicher Dienst Bayern, CC BY 4.0"
+
+
+@dataclass(frozen=True)
+class PlaceSources:
+    """Where a place's data came from, for its credit lines."""
+
+    country: str
+    water_kind: str  # "lake" or "river"
+    has_outline: bool
+    weather_from_dwd: bool = False
+    visibility_blend: bool = False
+    has_outlook: bool = False
+    water_network: str | None = None  # the station's network when the water temperature was measured
+
+
+def place_credits(place: PlaceSources) -> list[str]:
+    """The credit lines for the weather, warnings, outline and measured water of one club or lake."""
+    lines = [WEATHER_CREDIT["dwd" if place.weather_from_dwd else "open-meteo"]]
+    if place.visibility_blend:
+        lines.append(VISIBILITY_CREDIT)
+    if place.weather_from_dwd and place.has_outlook:
+        lines.append(UV_CREDIT)
+    if place.country in WARNING_CREDIT:
+        lines.append(WARNING_CREDIT[place.country])
+    if place.has_outline:
+        lines.append(OUTLINE_CREDIT.get(place.water_kind, OUTLINE_CREDIT["lake"]))
+    if place.water_network in WATER_STATION_CREDIT:
+        lines.append(WATER_STATION_CREDIT[place.water_network])
+    return lines
 
 
 def _from_now(weather: list, now: datetime, hours: int = FORECAST_HOURS) -> list:
@@ -210,6 +264,29 @@ def _water_estimate_credit(estimate) -> str:
     return credit
 
 
+def _club_credits(
+    club: locations.Club, lake: locations.Lake, inputs: ClubInputs, picked: weather_models.Choice | None, has_outline: bool
+) -> list[str]:
+    """The club's credit lines: only the sources its own forecast used (the river or lake level's are added by build)."""
+    lines = place_credits(PlaceSources(
+        country=club.country,
+        water_kind=lake.kind,
+        has_outline=has_outline,
+        weather_from_dwd=inputs.weather_from_dwd,
+        visibility_blend=fog_blend.ifs_on(),
+        has_outlook=bool(inputs.outlook),
+        water_network=inputs.station.network if inputs.water is not None and inputs.station is not None else None,
+    ))
+    if picked is not None:
+        # A picked model gets its own weather credit; the hours past its reach stay DWD's.
+        lines[0] = picked.credit
+    if inputs.estimate is not None:
+        lines.append(_water_estimate_credit(inputs.estimate))
+    if inputs.ice_estimate is not None and inputs.ice_estimate.satellite is not None:
+        lines.append(ice_credit(inputs.ice_estimate.satellite.day.year))
+    return lines
+
+
 def _ice_json(e: ice.IceEstimate | None) -> dict:
     if e is None:
         return {"status": "unavailable", "light": None, "days": []}
@@ -263,6 +340,8 @@ class ClubInputs:
     # The lake view's forecast points, for the water near the launch point (option C);
     # only when already loaded for the lake view, never fetched for the club alone.
     lake_weather: list | None = None
+    # The weather came from the DWD ladder (decision 0096), not from Open-Meteo.
+    weather_from_dwd: bool = False
 
 
 def _with_nearby(hour: dict, n: lake_view.Nearby | None) -> dict:
@@ -361,14 +440,9 @@ class ClubForecasts:
             # Lakes lowered on purpose: the level from the lake's gauge (lake_level.py); while
             # the lake is lowered the app shows the Water level tile instead of the ice tile.
             "waterLevel": lake_level.to_json(level_now, level_lake) if level_lake else None,
-            # A picked model gets its own weather credit; the hours past its reach stay DWD's.
-            "attribution": (ATTRIBUTION if picked is None else [picked.credit, *ATTRIBUTION[1:]])
-            + ([STATION_CREDIT[station.network]] if water is not None and station.network in STATION_CREDIT else [])
-            + ([WARNING_CREDIT[club.country]] if club.country in WARNING_CREDIT else [])
-            + ([] if estimate is None else [_water_estimate_credit(estimate)])
-            + ([] if ice_estimate is None or ice_estimate.satellite is None else [ice_credit(ice_estimate.satellite.day.year)])
-            + (["River level: WSV PEGELONLINE, DL-DE Zero 2.0"] if river_now is not None else [])
-            + (["Lake level: " + lake_level.ATTRIBUTION] if level_now is not None else []),
+            "attribution": _club_credits(club, lake, inputs, picked, bool(rings))
+            + ([RIVER_LEVEL_CREDIT] if river_now is not None else [])
+            + ([LAKE_LEVEL_CREDIT] if level_now is not None else []),
             "forecastSource": weather_models.source_json(chain, len(hours))
             if picked is None
             else weather_models.picked_source_json(chain, picked, len(hours)),

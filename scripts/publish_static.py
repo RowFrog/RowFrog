@@ -163,6 +163,9 @@ NEW_USED_PER_DAY = 0
 # (14 variables plus a UV call), so it is loaded for used clubs only, after
 # every model run (3 hours): about 19 calls a day per used club.
 OUTLOOK_HOURS = 3
+# The model a club's weather run names when its weather came from the DWD ladder (its first, finest model).
+LADDER_MODEL = "ICON-D2-RUC"
+
 # With the DWD ladder, an outlook may end this many hours short of 168 (decision 0096).
 OUTLOOK_SHORT_OK = 3
 # Lakes nobody uses are loaded twice a day, at a different hour from the clubs
@@ -738,6 +741,10 @@ def club_weather(state: State, clubs: list[locations.Club], used: set[str], with
     for club in clubs:
         if club.id in state.clubs:
             api.prepared.weather[club.id] = state.clubs[club.id][1]
+    # Kept weather counts too: club_runs keeps the ladder's model until Open-Meteo's next forecast replaces it.
+    api.prepared.weather_from_dwd = set(from_ladder) | {
+        c.id for c in clubs if c.id in state.clubs and state.club_runs.get(c.id, {}).get("model") == LADDER_MODEL
+    }
 
 
 def _ladder_weather(state: State, clubs: list[locations.Club], now: datetime) -> dict[str, list]:
@@ -759,7 +766,7 @@ def _ladder_weather(state: State, clubs: list[locations.Club], now: datetime) ->
         if c.id in from_ladder:
             state.clubs[c.id] = (now, from_ladder[c.id])
             if this_run.ladder.run is not None:
-                state.club_runs[c.id] = {"started": this_run.ladder.run.isoformat(), "available": now.isoformat(), "model": "ICON-D2-RUC"}
+                state.club_runs[c.id] = {"started": this_run.ladder.run.isoformat(), "available": now.isoformat(), "model": LADDER_MODEL}
     print(f"  club weather from the DWD ladder: {len(from_ladder)} of {len(clubs)} clubs, the rest from Open-Meteo")
     return from_ladder
 
