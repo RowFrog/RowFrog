@@ -40,9 +40,10 @@ final class UpdateCyclesTests: XCTestCase {
         let run = try APIClient.decoder.decode(WeatherRun.self, from: Data(json.utf8))
         XCTAssertEqual(run.parts.map(\.model), ["ICON-D2-RUC", "ICON-D2", "ICON-EU", "ICON global"])
         XCTAssertNil(run.parts[1].available)
-        XCTAssertEqual(run.parts.map(RunsSection.hoursLabel), [
+        let hours = [
             tr("%@–%@ h", "0", "27"), tr("%@–%@ h", "27", "48"), tr("%@–%@ days", "2", "5"), tr("%@–%@ days", "5", "7"),
-        ])
+        ]
+        XCTAssertEqual(run.parts.map(RunsSection.hoursLabel), hours)
         // Open-Meteo and picked models: the one run, without hours.
         let single = WeatherRun(model: "ICON-D2", started: run.started, available: run.available)
         XCTAssertEqual(single.parts.count, 1)
