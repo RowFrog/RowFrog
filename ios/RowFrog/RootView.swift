@@ -193,6 +193,11 @@ struct RootView: View {
                 WidgetBridge.publish(locations)
                 QuickActions.publish(locations)
                 wasInBackground = true
+                #if DEBUG
+                    // Test hook: the tap tests end each test by going to the Home Screen, and the app
+                    // then quits on its own, so the next test's launch need not stop it (UITestQuit in the UI tests).
+                    if ProcessInfo.processInfo.environment["RW_UI_TEST_QUIT_WHEN_HIDDEN"] == "1" { exit(0) }
+                #endif
             } else if phase != .background, wasInBackground {
                 // On the way back the scene is inactive about 0.2 s before it is active
                 // (diagnosis logs, 7-12 Dec 2026): the downloads start then (decision 0108).

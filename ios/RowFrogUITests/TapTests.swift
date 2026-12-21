@@ -8,6 +8,10 @@ final class TapTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    override func tearDown() {
+        UITestQuit.closeApp()
+    }
+
     /// MRC 1880's page, as the only club, over a background picture with
     /// frosted cards, with the published forecasts (the Debug build otherwise asks the backend on the Mac).
     private func launchClubPage(_ extra: [String] = []) -> XCUIApplication {
