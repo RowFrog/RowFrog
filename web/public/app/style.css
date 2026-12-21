@@ -885,6 +885,10 @@ button.red { color: var(--red); }
 .lake-wide { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; font-weight: 600; padding: 0; margin: 4px 0; }
 .lake-wide.red { color: var(--red); }
 .lake-wide.orange { color: var(--orange); }
+.zone-warn { display: inline-flex; margin-left: 4px; vertical-align: -2px; }
+.zone-warn svg { width: 12px; height: 12px; }
+.zone-warn.red { color: var(--red); }
+.zone-warn.orange { color: var(--orange); }
 /* Close and the lake's name over the map's top left (LakeMapScreen.topBar). */
 /* Below the clock on the Home Screen, where the map runs on under it (decision 0063). */
 .lake-top { position: absolute; top: calc(10px + var(--safe-top)); left: 16px; right: 72px; z-index: 1000; display: flex; gap: 10px; align-items: center; pointer-events: none; }

@@ -3,18 +3,18 @@ import assert from "node:assert/strict";
 import { GROUPS, limitsFor } from "../public/app/logic.js";
 import {
   decodeView, applyLakeLimits, shares, headline, stripes, stripesFall, RouteEdit, routePlanner, planRoute, bestStart, plansBetter, windRelation, pace,
-  lakeWideAt, withDaylightNow, fineLight, shoreDistance, zoneNotes, zoneNoteText, zoneValues, meanFrom, arrowGlyph,
+  lakeWideAt, withDaylightNow, warningFloor, zoneWarning, fineLight, shoreDistance, zoneNotes, zoneNoteText, zoneValues, meanFrom, arrowGlyph,
 } from "../public/app/lake.js";
 
 // A 3×1 strip of water running east, one forecast point, two zones.
-function sampleView({ speeds = [3, 3], lakeWide = { light: "green", reasons: [] } } = {}) {
+function sampleView({ speeds = [3, 3], lakeWide = { light: "green", reasons: [] }, zoneWide = undefined } = {}) {
   return decodeView({
     generatedAt: "2026-10-26T10:00:00Z", waterC: 14,
     grid: { south: 47.9, west: 11.3, dLat: 0.01, dLon: 0.01, cols: 3, rows: 1, cells: [0, 1, 2], cellPoint: [0, 0, 0], cellZone: [0, 0, 1] },
     zones: ["west", "east"], outline: [], clubs: [],
     points: [{ lat: 47.905, lon: 11.315 }],
     hours: speeds.map((s, i) => ({
-      time: `2026-10-26T${String(10 + i).padStart(2, "0")}:00:00Z`, lakeWide, lights: "000", wavesMm: [50, 100, 200],
+      time: `2026-10-26T${String(10 + i).padStart(2, "0")}:00:00Z`, lakeWide, zoneWide, lights: "000", wavesMm: [50, 100, 200],
       wind: [{ speedMs: s, gustMs: s + 2, fromDeg: 270, other: 0 }],
       zones: [{ light: "green", maxWaveM: 0.1 }, { light: "green", maxWaveM: 0.2 }],
     })),
@@ -333,4 +333,32 @@ test("a cell on a forecast point gets its values, so an amber at the limit isn't
   for (const [x, y] of [[k, k], [2 * k - 1, k], [k, 2 * k - 1], [2 * k - 1, 2 * k - 1], [k + (k >> 1), k + (k >> 1)]]) {
     assert.equal(pixel(x, y), green, `pixel ${x},${y}`);
   }
+});
+
+const FOG_WARNING = { light: "amber", reasons: [{ condition: "weather_warning", topic: "fog", light: "amber" }] };
+
+test("an amber official warning for the whole lake makes every square at least amber (LakeWide.floor)", () => {
+  const view = sampleView({ lakeWide: FOG_WARNING });
+  assert.deepEqual(view.hours[0].lights, ["amber", "amber", "amber"]);
+  assert.deepEqual(view.hours[0].zones.map((z) => z.light), ["amber", "amber"]);
+  assert.equal(warningFloor({ light: "amber", reasons: [{ condition: "sunset_soon", light: "amber" }] }), "green");
+  assert.equal(warningFloor({ light: "amber", reasons: [{ condition: "cold_water", light: "amber" }] }), "green");
+  assert.equal(warningFloor({ light: "red", reasons: [{ condition: "weather_warning", light: "red" }] }), "green");
+});
+
+test("a part's own warning colours only that part, also with a boat's own limits, and names it (decision 0130)", () => {
+  const view = sampleView({ zoneWide: [{ light: "green", reasons: [] }, FOG_WARNING] });
+  const hour = view.hours[0];
+  assert.deepEqual(hour.lights, ["green", "green", "amber"]);
+  assert.deepEqual(hour.zones.map((z) => z.light), ["green", "amber"]);
+  assert.equal(zoneWarning(hour, 0), null);
+  assert.equal(zoneWarning(hour, 1), view.hours[0].zoneWide[1]);
+  const limits = { boat: GROUPS[0], custom: {} };
+  // The east has 0.2 m waves, amber for an eight: a red warning there is named, not the waves.
+  const red = { light: "red", reasons: [{ condition: "weather_warning", topic: "fog", light: "red" }] };
+  const redView = sampleView({ zoneWide: [{ light: "green", reasons: [] }, red] });
+  assert.deepEqual(headline(redView, redView.hours[0], limits), ["%@ %@, good to row elsewhere", { reason: red.reasons[0] }, "in the east"]);
+  const own = applyLakeLimits(view, limitsFor(GROUPS[0], { windAmber: 9 }), false);
+  assert.deepEqual(own.hours[0].lights, ["green", "green", "amber"]);
+  assert.deepEqual(own.hours[0].zones.map((z) => z.light), ["green", "amber"]);
 });

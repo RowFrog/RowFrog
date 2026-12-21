@@ -471,6 +471,38 @@ def test_warn_cells_are_looked_up_once_and_warnings_read_in_bulk(monkeypatch):
     api.prepared.local_warnings.clear()
 
 
+def test_lake_warn_cells_are_kept_and_their_warnings_read_in_bulk(monkeypatch):
+    """Decision 0130: each German lake's own warn cells, looked up once, warnings in the bulk query."""
+    from rowfrog import api
+    from rowfrog.sources import dwd_warnings
+
+    looked, bulk = [], []
+
+    async def fake_cells(client, water, shores):
+        looked.append(len(shores))
+        return dwd_warnings.LakeCells(809188451, [[809188139], [], [809190152]][: len(shores)])
+
+    async def fake_bulk(client, cells):
+        bulk.append(sorted(cells))
+        return {c: (["fog"] if c == 809188139 else []) for c in cells}
+
+    monkeypatch.setattr(dwd_warnings, "fetch_lake_cells", fake_cells)
+    monkeypatch.setattr(dwd_warnings, "fetch_local_warnings_for_cells", fake_bulk)
+    state = publish.State(None)
+    api.prepared.lake_cell_warnings.clear()
+    api.prepared.lake_cells_read.clear()
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12))
+    assert looked == [3] and bulk == [[809188139, 809188451, 809190152]]
+    assert api.prepared.lake_cell_warnings["starnberger-see"] == ([], [["fog"], [], []])
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12))
+    assert len(bulk) == 1, "the club pages and the lake views of one run share one read"
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12, 30))
+    assert looked == [3], "cells are kept between runs"
+    publish.lake_cell_warnings(state, ["starnberger-see"], utc(25, 12) + timedelta(days=publish.WARN_CELL_DAYS + 1))
+    assert looked == [3, 3], "and looked up again after a while"
+    api.prepared.lake_cell_warnings.clear()
+
+
 def test_lake_views_get_their_warnings_in_the_bulk_query(monkeypatch):
     """A lake reload asked DWD once per lake (about 314 requests); now the lakes' first clubs go into one query."""
     from rowfrog import api, locations
@@ -502,6 +534,8 @@ def test_lake_views_get_their_warnings_in_the_bulk_query(monkeypatch):
     publish.lake_warnings(state, lakes, utc(25, 12, 10))
     assert len(bulk) == 1, "one query for all lakes"
     assert {c.id for c in firsts} <= set(api.prepared.local_warnings)
+    on_lakes = {c.id for i in lakes for c in catalog.clubs_on(i) if c.country == "de"}
+    assert on_lakes <= set(api.prepared.local_warnings), "every German club on the lakes (decision 0130)"
     publish.lake_warnings(state, lakes, utc(25, 12, 11))
     assert len(bulk) == 1, "nothing asked again for clubs already loaded"
     assert alone == []
