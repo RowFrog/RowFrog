@@ -4,7 +4,8 @@ For every "Terminate com.rowfrog.RowFrog:<pid>" step in the xcodebuild log, find
 simulator log when that pid's connection dropped, when launchd reported it gone and when
 testmanagerd saw it "not running", and prints the delays as a Markdown table.
 
-Usage: quit_times.py ui-tests.log app-log.txt
+Usage: quit_times.py ui-tests.log app-log.txt [load.txt]
+load.txt: lines "HH:MM:SS <vm.loadavg>" sampled during the run; the last sample before each quit is shown.
 """
 
 from __future__ import annotations
@@ -34,27 +35,39 @@ def terminations(xcode_log: str) -> list[tuple[str, int, datetime]]:
 
 def first(sim_log: list[str], pid: int, marker: str, after: datetime) -> datetime | None:
     for line in sim_log:
-        if f":{pid}" in line and marker in line and (m := LINE.match(line)):
+        if re.search(rf"[:\s]{pid}\b", line) and marker in line and (m := LINE.match(line)):
             at = datetime.strptime(m.group(1), STAMP)
             if at >= after - timedelta(seconds=1):
                 return at
     return None
 
 
-def main(xcode_path: str, sim_path: str) -> None:
+def load_at(samples: list[str], t0: datetime) -> str:
+    shown = ""
+    for line in samples:
+        if line[:8] <= f"{t0:%H:%M:%S}":
+            shown = line[9:].strip("{} ")
+    return shown or "?"
+
+
+def main(xcode_path: str, sim_path: str, load_path: str | None = None) -> None:
     with open(xcode_path, errors="replace") as f:
         xcode_log = f.read()
     with open(sim_path, errors="replace") as f:
         sim_log = f.read().splitlines()
-    print("| Test | pid | Terminate at | connection gone s | launchd gone s | test runner sees it s |")
-    print("|---|---|---|---|---|---|")
+    samples = []
+    if load_path:
+        with open(load_path, errors="replace") as f:
+            samples = f.read().splitlines()
+    print("| Test | pid | Terminate at | connection gone s | launchd gone s | test runner sees it s | load (1, 5, 15 min) |")
+    print("|---|---|---|---|---|---|---|")
     for test, pid, t0 in terminations(xcode_log):
         cells = []
         for marker in ("XPC connection invalidated", "termination reported by launchd", "state: not running"):
             at = first(sim_log, pid, marker, t0)
             cells.append(f"{(at - t0).total_seconds():.2f}" if at else "not seen")
-        print(f"| {test} | {pid} | {t0:%H:%M:%S.%f}"[:-3] + f" | {' | '.join(cells)} |")
+        print(f"| {test} | {pid} | {t0:%H:%M:%S.%f}"[:-3] + f" | {' | '.join(cells)} | {load_at(samples, t0)} |")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])
