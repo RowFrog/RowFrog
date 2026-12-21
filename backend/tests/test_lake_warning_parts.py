@@ -141,7 +141,7 @@ def _club_fields() -> dict:
 def test_the_lake_view_file_lists_part_warnings_only_in_hours_that_have_one():
     g = grid()
     weather = [[hour(at=START + timedelta(hours=h)) for h in range(4)] for _ in g.samples]
-    body, problem = api.lake_view_json(("starnberger-see", g, weather, [], 8.0, START, [[fog()], [], []]))
+    body, problem = api.lake_view_json(("starnberger-see", g, weather, [], 8.0, START, None, [[fog()], [], []]))
     assert problem is None
     first, *rest = body["hours"]
     assert first["zoneWide"][0]["light"] == "amber"

@@ -43,13 +43,10 @@ def web_keys() -> set[str]:
         # A choice inside t(), e.g. t(mm < 2.5 ? "Light rain" : "Rain"): every text in it.
         for choice in re.findall(r"\bt\(([^()`\"]*\?[^()`]*)\)", source):
             keys |= {unescape(k) for k in re.findall(STRING, choice)}
+    # The backend's credits (its *_CREDIT constants), shown part by part through credit() (i18n.js).
     api = Path("backend/rowfrog/club_forecast.py").read_text(encoding="utf-8")
-    credits = re.search(r"ATTRIBUTION = \[(.*?)\]", api, re.S).group(1)
-    keys |= set(re.findall(r'"([^"]+)"', credits))
-    # The satellite credits (ice map, water estimate), shown part by part through credit() (i18n.js).
-    keys |= set(re.findall(r'^ICE_CREDIT = "([^"]+)"', api, re.M))
-    water = re.search(r"SATELLITE_WATER_CREDIT = \{(.*?)\}", api, re.S)
-    return keys | set(re.findall(r':\s*"([^"]+)"', water.group(1) if water else ""))
+    blocks = re.findall(r'^\w+_CREDIT = (\{.*?^\}|"[^"\n]*")', api, re.S | re.M)
+    return keys | {t for b in blocks for t in re.findall(r'"([^"]+)"', b) if " " in t}
 
 
 def missing_german() -> list[str]:

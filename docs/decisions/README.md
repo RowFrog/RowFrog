@@ -152,3 +152,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 129 | 2026-12-20 | [Feels-like as Open-Meteo works it out, with DWD's sunshine and dew point](0129-feels-like-as-open-meteo-with-dwd-sun-and-dew-point.md) |
 | 130 | 2026-12-20 | [Lake warnings per part of the lake](0130-lake-warnings-per-part.md) |
 | 132 | 2026-12-21 | [Dynamic helpers and eight club inputs at once by default](0132-dynamic-helpers-and-eight-club-inputs-by-default.md) |
+| 133 | 2026-12-21 | [Credits name only the place's own sources](0133-credits-name-only-the-place-s-own-sources.md) |

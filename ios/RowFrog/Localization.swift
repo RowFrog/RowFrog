@@ -370,6 +370,16 @@ enum German {
         "Warnings: MeteoSwiss, via MeteoAlarm (EUMETNET)": "Warnungen: MeteoSchweiz, über MeteoAlarm (EUMETNET)",
         "Lake outlines: © OpenStreetMap contributors, ODbL": "Seeumrisse: © OpenStreetMap-Mitwirkende, ODbL",
         "Water temperature: Gewässerkundlicher Dienst Bayern (LfU), CC BY 4.0": "Wassertemperatur: Gewässerkundlicher Dienst Bayern (LfU), CC BY 4.0",
+        "Water temperature: PEGELONLINE, Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), DL-DE Zero 2.0":
+            "Wassertemperatur: PEGELONLINE, Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), DL-DE Zero 2.0",
+        "Water temperature: Bundesamt für Umwelt BAFU (Swiss Federal Office for the Environment), via api.existenz.ch":
+            "Wassertemperatur: Bundesamt für Umwelt BAFU (Schweiz), über api.existenz.ch",
+        "Weather: Deutscher Wetterdienst (DWD), CC BY 4.0": "Wetter: Deutscher Wetterdienst (DWD), CC BY 4.0",
+        "Visibility: with ECMWF IFS via Open-Meteo, CC BY 4.0": "Sicht: mit EZMW (ECMWF) IFS über Open-Meteo, CC BY 4.0",
+        "UV index: via Open-Meteo, CC BY 4.0": "UV-Index: über Open-Meteo, CC BY 4.0",
+        "River outlines: © OpenStreetMap contributors, ODbL": "Flussumrisse: © OpenStreetMap-Mitwirkende, ODbL",
+        "River level: WSV PEGELONLINE, DL-DE Zero 2.0": "Pegelstand: WSV PEGELONLINE, DL-DE Zero 2.0",
+        "Lake level: Gewässerkundlicher Dienst Bayern, CC BY 4.0": "Wasserstand: Gewässerkundlicher Dienst Bayern, CC BY 4.0",
 
         // Warnings
         "Warnings could not be loaded. Check dwd.de or the shore lights before going out.":

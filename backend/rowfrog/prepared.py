@@ -21,6 +21,8 @@ from datetime import date, datetime
 class Prepared:
     # Forecast hours per club (and per "club@model" for the model choices), used once.
     weather: dict[str, list] = field(default_factory=dict)
+    # The clubs whose weather the publishing job took from the DWD ladder (decision 0096), for the credits.
+    weather_from_dwd: set[str] = field(default_factory=set)
     # The same for the lake view's sample points, per lake.
     lake_weather: dict[str, list] = field(default_factory=dict)
     # The 8-day outlook behind the conditions charts; None means "none this

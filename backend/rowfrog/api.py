@@ -38,15 +38,16 @@ from . import (
     weather_models,
 )
 from .club_forecast import (
-    ATTRIBUTION,
     FORECAST_HOURS,
     NIGHT_TAIL_HOURS,
     ClubForecasts,
     ClubInputs,
+    PlaceSources,
     _from_now,
     _reasons_json,
     _utc,
     offers_choices,
+    place_credits,
 )
 from .errors import Unavailable
 from .forecast import LOCAL, _thunderstorm
@@ -869,7 +870,8 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
         level_lake = lake_level.for_lake(lake.id) if lake.kind == "lake" else None
         levels = await _lake_levels(client, level_lake) if level_lake else None
     return ClubInputs(weather, outlook, station, water, water_history, warnings_block, warnings, estimate, water_model_c,
-                      ice_estimate, air_days, gauge, readings, level_lake, levels, _loaded_lake_weather(lake.id))
+                      ice_estimate, air_days, gauge, readings, level_lake, levels, _loaded_lake_weather(lake.id),
+                      weather_from_dwd=club.id in prepared.weather_from_dwd)
 
 
 async def _club_weather_and_water(client: httpx.AsyncClient, club: locations.Club, station, now: datetime) -> tuple:
@@ -1033,6 +1035,8 @@ class LakeViewInputs(NamedTuple):
     warnings: list
     water_c: float | None
     now: datetime
+    # The network of the station that measured water_c, for the credits.
+    water_network: str | None = None
     # Per part of the lake, the shore towns' warnings (decision 0130); `warnings` then hold for the whole lake.
     zone_warnings: list | None = None
 
@@ -1074,15 +1078,15 @@ async def lake_view_inputs(lake_id: str) -> LakeViewInputs:
         raise Unavailable(status_code=404, detail="no outline for this lake")
     grid = lake_grid(lake_id, rings)
     clubs = _locations.clubs_on(lake_id)
+    station = water_stations.for_lake(lake, clubs)
     now = _now()
     async with httpx.AsyncClient() as client:
         cached = run.lake_views.get(lake_id)
         if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
             weather, water = cached[1]
         elif (primed := prepared.lake_weather.pop(lake_id, None)) is not None:
-            weather, water = primed, None
-            if station := water_stations.for_lake(lake, clubs):
-                water = (await _water(client, station, now))[0]
+            weather = primed
+            water = (await _water(client, station, now))[0] if station else None
             run.lake_views[lake_id] = (time.monotonic(), (weather, water))
         else:
             try:
@@ -1093,13 +1097,12 @@ async def lake_view_inputs(lake_id: str) -> LakeViewInputs:
                 body = e.response.text[:300] if isinstance(e, httpx.HTTPStatusError) else ""
                 logging.getLogger(__name__).warning("Open-Meteo failed for lake view %s: %r %s", lake_id, e, body)
                 raise Unavailable(status_code=503, detail="weather service unavailable, try again shortly") from e
-            water = None
-            if station := water_stations.for_lake(lake, clubs):
-                water = (await _water(client, station, now))[0]
+            water = (await _water(client, station, now))[0] if station else None
             run.lake_views[lake_id] = (time.monotonic(), (weather, water))
         first = (await _warnings(client, clubs[0], now))[1] if clubs else []
+    network = station.network if water is not None and station is not None else None
     warnings, zone_warnings = lake_warnings(lake_id, grid, clubs, first)
-    return LakeViewInputs(lake_id, grid, weather, warnings, water.celsius if water else None, now, zone_warnings)
+    return LakeViewInputs(lake_id, grid, weather, warnings, water.celsius if water else None, now, network, zone_warnings)
 
 
 def lake_view_json(inputs: LakeViewInputs) -> tuple[dict | None, str | None]:
@@ -1118,7 +1121,7 @@ _LIGHT_DIGIT = {light: str(int(light)) for light in Light}
 def build_lake_view(inputs: LakeViewInputs) -> dict:
     """The lake view's JSON from what lake_view_forecast loaded, without any network,
     so the publishing job can build several lake views at once on separate cores."""
-    lake_id, grid, weather, warnings, water_c, now, zone_warnings = LakeViewInputs(*inputs)
+    lake_id, grid, weather, warnings, water_c, now, water_network, zone_warnings = LakeViewInputs(*inputs)
     lake = _locations.lakes[lake_id]
     clubs = _locations.clubs_on(lake_id)
     weather = [_from_now(w, now) for w in weather]
@@ -1133,7 +1136,13 @@ def build_lake_view(inputs: LakeViewInputs) -> dict:
         "section": _section_json(lake, full=True),
         "generatedAt": now.replace(microsecond=0).isoformat(),
         "sample": sample,
-        "attribution": ATTRIBUTION,
+        # The lake view's weather is Open-Meteo's; its warnings are those of the lake's first club (lake_view_inputs).
+        "attribution": place_credits(PlaceSources(
+            country=clubs[0].country if clubs else lake.country,
+            water_kind=lake.kind,
+            has_outline=True,
+            water_network=water_network,
+        )),
         # The measured water the lights used; the app lowers its own wind limits
         # with it and draws the shore blue in cold water.
         "waterC": round(water_c, 1) if water_c is not None else None,

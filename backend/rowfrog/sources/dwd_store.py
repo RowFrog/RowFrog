@@ -30,6 +30,13 @@ deleted and the file saved again, so new runs keep coming while someone frees sp
 the log line then says "dwd store reserve used". The reserve comes back by itself once
 the disk has twice its size free again.
 
+If DWD changes a model's grid (a model upgrade; rare and announced), its files no longer fit the kept
+grid. When a downloaded file has another number of values than the kept grid has cells, and the run's
+own CLAT has that number too, everything kept for the model is dropped (grid, registered cells, runs):
+it was all cut to the old cells. The fill stops, the log line says "dwd grid changed", and the next
+process registers its points on the new grid and fills the model again. A single bad file (CLAT still
+the old size) only counts as failed.
+
 RW_DWD_STORE_DIR sets the root (default ~/data/rowfrog/state/dwd).
 RW_DWD_STORE=off keeps nothing: every `get` downloads (tests and benches).
 
@@ -221,6 +228,8 @@ class Stats:
     missing: int = 0  # files still missing when fill stopped (budget or failures)
     full: bool = False  # a file did not fit on the disk
     reserve_used: bool = False  # the reserve file was deleted to make room
+    grid_changed: bool = False  # DWD changed a model's grid: its kept files were dropped
+    other_sizes: list[int] = field(default_factory=list)  # values of files that did not fit the kept grid
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def add(self, model: str, requests: int = 0, nbytes: int = 0, failed: int = 0) -> None:
@@ -237,10 +246,11 @@ class Stats:
         return f"dwd store: {'; '.join(parts) or 'nothing fetched'}; kept {self.kept}, missing {self.missing}, {self.seconds:.1f} s{self.alarm()}"
 
     def alarm(self) -> str:
-        """The warning the log lines end with when the disk ran full, or ""."""
+        """The warning the log lines end with when the disk ran full or a grid changed, or ""."""
         reserve = "; dwd store reserve used: disk nearly full, free space" if self.reserve_used else ""
         full = "; dwd store full: no space left, files not kept" if self.full else ""
-        return reserve + full
+        grid = "; dwd grid changed: the model's kept files were dropped, the next run fills it again" if self.grid_changed else ""
+        return reserve + full + grid
 
 
 # Everything this process fetched through the store (for the run's log line).
@@ -433,11 +443,19 @@ DECODE_THREADS = max(1, int(os.environ.get("RW_DWD_DECODE_THREADS") or cores.dec
 _decode_lock = threading.BoundedSemaphore(DECODE_THREADS)
 
 
+class OtherSize(ValueError):
+    """A file has another number of values than the kept grid has cells."""
+
+    def __init__(self, label: str, values: int, size: int) -> None:
+        super().__init__(f"{label}: {values} values for {size} cells")
+        self.values = values
+
+
 def _cut(data: bytes, stored_cells: np.ndarray, size: int, label: str) -> np.ndarray:
     with _decode_lock:
         full = icon_native.values(data)
     if full.size != size:
-        raise ValueError(f"{label}: {full.size} values for {size} cells")
+        raise OtherSize(label, full.size, size)
     return full[stored_cells]
 
 
@@ -572,14 +590,28 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
     Stops starting new downloads once budget_s seconds have passed; the rest is
     fetched by the next publish run. When the run is complete, older runs are deleted."""
     stats = Stats()
+    if not keeping():
+        return stats
+    with _client(client) as client:
+        _fill(files, client, budget_s, stats)
+    return stats
+
+
+@contextmanager
+def _client(client: httpx.Client | None):
+    """The caller's client, or one of our own that is closed afterwards."""
+    if client is not None:
+        yield client
+        return
+    with httpx.Client(follow_redirects=True) as own:
+        yield own
+
+
+def _fill(files: Files, client: httpx.Client, budget_s: float | None, stats: Stats) -> None:
     started = time.monotonic()
     full = threading.Event()  # set once a file did not fit: no more downloads this fill
     model, run = files.model, files.run
     vars, steps = list(files.vars), list(files.steps)
-    if not keeping():
-        return stats
-    own = client is None
-    client = client or httpx.Client(follow_redirects=True)
     try:
         _ensure_reserve()
         todo = missing(model, run, vars, steps)
@@ -591,15 +623,13 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
                 full.set()  # every one() below then returns at once
 
             def one(var: str, step: int) -> bool:
-                if full.is_set() or (budget_s is not None and time.monotonic() - started > budget_s):
+                if _stopped(full, stats, started, budget_s):
                     return False
                 data = _download(client, model, icon_native.url(model, var, run, step), stats)
                 if data is None:
                     return False
-                try:
-                    values = _cut(data, stored, size, f"{model} {var} {step}")
-                except ValueError:
-                    stats.add(model, failed=1)
+                values = _cut_or_count(data, stored, size, f"{model} {var} {step}", stats)
+                if values is None:
                     return False
                 del data
                 if not _keep(_file(model, run, var, step), values):
@@ -614,12 +644,53 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
                 done = sum(f.result() for f in as_completed(futures))
             stats.missing = len(todo) - done
             stats.kept += done
-        _tidy(model, vars, steps, stats, full.is_set())
+        if not _grid_changed(model, run, client, stats):
+            _tidy(model, vars, steps, stats, full.is_set())
     finally:
-        if own:
-            client.close()
         stats.seconds = time.monotonic() - started
-    return stats
+
+
+def _stopped(full: threading.Event, stats: Stats, started: float, budget_s: float | None) -> bool:
+    """No more downloads in this fill: the disk is full, a file did not fit the kept grid, or the time is up."""
+    return full.is_set() or bool(stats.other_sizes) or (budget_s is not None and time.monotonic() - started > budget_s)
+
+
+def _cut_or_count(data: bytes, stored: np.ndarray, size: int, label: str, stats: Stats) -> np.ndarray | None:
+    """_cut, or None for a file that cannot be read: counted as failed, and its number of values noted
+    when it does not fit the kept grid (stats.other_sizes)."""
+    model = label.split()[0]
+    try:
+        return _cut(data, stored, size, label)
+    except ValueError as e:
+        stats.add(model, failed=1)
+        totals.add(model, failed=1)
+        if isinstance(e, OtherSize):
+            stats.other_sizes.append(e.values)
+        return None
+
+
+def _grid_changed(model: str, run: datetime, client: httpx.Client, stats: Stats) -> bool:
+    """A file of the run did not fit the kept grid (stats.other_sizes). When the run's own CLAT has as many
+    values, DWD changed the model's grid: the model's folder goes (grid, registered cells, runs, all cut to
+    the old cells), and the next process builds it on the new grid. Otherwise one bad file changes nothing."""
+    if not stats.other_sizes:
+        return False
+    values = stats.other_sizes[0]
+    lat = _download(client, model, icon_native.url(model, "CLAT", run, 0), stats)
+    if lat is None:
+        return False
+    with _decode_lock:
+        cells_now = icon_native.values(lat).size
+    if cells_now != values:
+        return False
+    with _locked(model):
+        for p in _model_dir(model).iterdir():
+            if p.name != ".lock":
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
+    _grids.pop(model, None)
+    _sizes.pop(model, None)
+    stats.grid_changed = totals.grid_changed = True
+    return True
 
 
 def _tidy(model: str, vars: list[str], steps: list[int], stats: Stats, full: bool) -> None:
