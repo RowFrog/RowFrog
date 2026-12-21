@@ -572,14 +572,28 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
     Stops starting new downloads once budget_s seconds have passed; the rest is
     fetched by the next publish run. When the run is complete, older runs are deleted."""
     stats = Stats()
+    if not keeping():
+        return stats
+    with _client(client) as client:
+        _fill(files, client, budget_s, stats)
+    return stats
+
+
+@contextmanager
+def _client(client: httpx.Client | None):
+    """The caller's client, or one of our own that is closed afterwards."""
+    if client is not None:
+        yield client
+        return
+    with httpx.Client(follow_redirects=True) as own:
+        yield own
+
+
+def _fill(files: Files, client: httpx.Client, budget_s: float | None, stats: Stats) -> None:
     started = time.monotonic()
     full = threading.Event()  # set once a file did not fit: no more downloads this fill
     model, run = files.model, files.run
     vars, steps = list(files.vars), list(files.steps)
-    if not keeping():
-        return stats
-    own = client is None
-    client = client or httpx.Client(follow_redirects=True)
     try:
         _ensure_reserve()
         todo = missing(model, run, vars, steps)
@@ -591,7 +605,7 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
                 full.set()  # every one() below then returns at once
 
             def one(var: str, step: int) -> bool:
-                if full.is_set() or (budget_s is not None and time.monotonic() - started > budget_s):
+                if _stopped(full, started, budget_s):
                     return False
                 data = _download(client, model, icon_native.url(model, var, run, step), stats)
                 if data is None:
@@ -616,10 +630,12 @@ def fill(files: Files, client: httpx.Client | None = None, budget_s: float | Non
             stats.kept += done
         _tidy(model, vars, steps, stats, full.is_set())
     finally:
-        if own:
-            client.close()
         stats.seconds = time.monotonic() - started
-    return stats
+
+
+def _stopped(full: threading.Event, started: float, budget_s: float | None) -> bool:
+    """No more downloads in this fill: the disk is full or the time is up."""
+    return full.is_set() or (budget_s is not None and time.monotonic() - started > budget_s)
 
 
 def _tidy(model: str, vars: list[str], steps: list[int], stats: Stats, full: bool) -> None:
