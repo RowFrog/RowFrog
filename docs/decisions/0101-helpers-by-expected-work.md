@@ -1,7 +1,7 @@
 # 0101. Helpers by the work expected, as a switchable trial
 
 - Date: 2026-12-06
-- Status: accepted for a trial (owner, 6 Dec 2026, project thread "Speed up the Pi forecast run": a work-based rule on top of the fixed table, never below 40 clubs or 10 map steps; history by kind of run; switch `RW_HELPERS=fixed|dynamic`; simulate 2, 4 and 8 cores first; on the Pi dynamic on even days and fixed on odd days for two weeks; log the mode, the count and the other rule's count in the new log style)
+- Status: trial ended, `dynamic` is the default (decision 0132, 21 Dec 2026); accepted for a trial (owner, 6 Dec 2026, project thread "Speed up the Pi forecast run": a work-based rule on top of the fixed table, never below 40 clubs or 10 map steps; history by kind of run; switch `RW_HELPERS=fixed|dynamic`; simulate 2, 4 and 8 cores first; on the Pi dynamic on even days and fixed on odd days for two weeks; log the mode, the count and the other rule's count in the new log style)
 - Where: `backend/rowfrog/helper_plan.py` (new), `scripts/publish_static.py` (`club_forecasts`, `lake_views`, `State`), `backend/rowfrog/sources/icon_d2_maps.py` (`_cuts_of_steps`).
 
 ## Decision
@@ -46,4 +46,4 @@ The gain comes from the lake views of the first part (the used clubs' few lakes)
 
 ## Open
 
-The Pi trial (`RW_HELPERS=alternate` in `~/.config/rowfrog.env`, two weeks) decides between the rules; review planned 21 Dec 2026. Raw data: project files `pi-study6/`.
+The Pi trial (`RW_HELPERS=alternate` in `~/.config/rowfrog.env`, 6 to 21 Dec 2026) ended with `dynamic` as the default: see decision 0132. Raw data: project files `pi-study6/`.

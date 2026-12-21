@@ -1,7 +1,5 @@
 """Helper counts by the fixed table or by the work expected (decision 0101)."""
 
-from datetime import date
-
 import pytest
 
 from rowfrog import cores, helper_plan, timing
@@ -22,7 +20,8 @@ def history(per_item, start, pool="club builds"):
     helper_plan.HISTORY["start"][pool] = [start]
 
 
-def test_fixed_is_the_default_and_keeps_the_floor():
+def test_fixed_keeps_the_floor(monkeypatch):
+    monkeypatch.setenv("RW_HELPERS", "fixed")
     history(0.01, 100)  # would be "no helpers" by work; fixed ignores it
     assert helper_plan.count("club builds", 39, 40) == 1
     assert helper_plan.count("club builds", 40, 40) == 4
@@ -67,23 +66,24 @@ def test_history_is_kept_by_run_kind(monkeypatch):
     assert helper_plan.count("club builds", 45, 40) == 4  # no history for this kind yet
 
 
-def test_alternate_is_dynamic_on_even_days():
-    assert helper_plan.mode(date(2026, 12, 8)) == "fixed"  # RW_HELPERS not set
-    import os
-
-    os.environ["RW_HELPERS"] = "alternate"
-    try:
-        assert helper_plan.mode(date(2026, 12, 8)) == "dynamic"
-        assert helper_plan.mode(date(2026, 12, 9)) == "fixed"
-    finally:
-        del os.environ["RW_HELPERS"]
+@pytest.mark.parametrize("value, expected", [
+    (None, "dynamic"),         # the default since the Pi trial (decision 0132)
+    ("fixed", "fixed"),
+    (" Fixed ", "fixed"),
+    ("dynamic", "dynamic"),
+    ("alternate", "dynamic"),  # the trial's old setting, still in the Pi's env until removed
+])
+def test_dynamic_is_the_default(monkeypatch, value, expected):
+    if value is not None:
+        monkeypatch.setenv("RW_HELPERS", value)
+    assert helper_plan.mode() == expected
 
 
 def test_the_pool_setting_still_wins(monkeypatch, capsys):
     monkeypatch.setenv("CLUB_WORKERS", "2")
     assert helper_plan.count("club builds", 100, 40, "CLUB_WORKERS") == 2
     assert helper_plan.count("club builds", 10, 40, "CLUB_WORKERS") == 1  # the floor stays
-    assert "  helpers: club builds 2 fixed, dynamic 4 (CLUB_WORKERS set)" in capsys.readouterr().out
+    assert "  helpers: club builds 2 dynamic, fixed 4 (CLUB_WORKERS set)" in capsys.readouterr().out
 
 
 def test_measured_keeps_the_last_ten_medians():
@@ -116,6 +116,6 @@ def test_every_run_writes_the_same_columns(monkeypatch):
     helper_plan.count("map steps", 33, 10)
     helper_plan.to_timing()
     assert timing.TIMING.values == {
-        "helpers_dynamic": 0, "club_builds_helpers": 0, "club_builds_helpers_other": 0,
+        "helpers_dynamic": 1, "club_builds_helpers": 0, "club_builds_helpers_other": 0,
         "lake_views_helpers": 0, "lake_views_helpers_other": 0, "map_steps_helpers": 4, "map_steps_helpers_other": 4,
     }

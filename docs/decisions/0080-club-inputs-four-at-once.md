@@ -1,7 +1,7 @@
 # 0080. Four clubs' inputs load side by side
 
 - Date: 2026-11-29
-- Status: decided (owner, Pi forecast run thread, 29 Nov 2026 18:24 CET (17:24 UTC): "For the rest let's go with 4 at once for now", GKD stays as is; to be reviewed later)
+- Status: superseded by decision 0132 (8 at once by default, 21 Dec 2026); decided (owner, Pi forecast run thread, 29 Nov 2026 18:24 CET (17:24 UTC): "For the rest let's go with 4 at once for now", GKD stays as is; to be reviewed later)
 - Where: `scripts/publish_static.py` (`CLUB_INPUTS_AT_ONCE`, `_inputs_side_by_side`), `backend/rowfrog/api.py` (shared loaders one call per key at a time), `backend/rowfrog/sources/gkd.py` (one GKD request at a time), `backend/tests/test_publish.py`.
 
 ## Decision
