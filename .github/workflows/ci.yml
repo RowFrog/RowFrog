@@ -363,7 +363,7 @@ jobs:
           xcrun simctl spawn "$DEVICE" log show --last 60m --style compact \
             --predicate 'process == "runningboardd" OR process == "testmanagerd"' > "$RUNNER_TEMP/quit-log.txt" 2>&1 || true
           echo "Machine: $(sysctl -n machdep.cpu.brand_string) $(sysctl -n hw.ncpu) cores, load $(sysctl -n vm.loadavg)" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 ../scripts/probes/quit_times.py ui-tests.log "$RUNNER_TEMP/quit-log.txt" "$RUNNER_TEMP/load.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 ../scripts/probes/quit_times.py ui-tests.log "$RUNNER_TEMP/quit-log.txt" "$RUNNER_TEMP/load.txt" "$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Coverage in the run summary
         if: always() && matrix.decides
         run: |
