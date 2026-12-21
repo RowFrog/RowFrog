@@ -5,13 +5,13 @@ Three pools: "club builds", "lake views" and "map steps". Below a pool's floor (
 
 RW_HELPERS picks the rule:
 
-- fixed (default): one helper per core, none on 2 cores or fewer (cores.helpers(), decision 0099);
-- dynamic: helpers = expected work ÷ the start cost of one helper, at most cores.helpers(). The
+- dynamic (default since 21 Dec 2026, decision 0132): helpers = expected work ÷ the start cost of one helper, at most cores.helpers(). The
   expected work is the items × the median CPU seconds of one item in the last RUNS_KEPT runs of the
   same kind (pool, all or used clubs, DWD ladder on or off). The start cost is the median of the
   last RUNS_KEPT measured ones: the CPU seconds a helper used before its first item (start-up,
   imports), as each helper measures itself (in_helper). With no history yet, the fixed table;
-- alternate: dynamic on even days of the month, fixed on odd ones (the Pi's two-week trial).
+- fixed: one helper per core, none on 2 cores or fewer (cores.helpers(), decision 0099). Any other
+  value, also the trial's old "alternate", counts as dynamic.
 
 CLUB_WORKERS, LAKE_VIEW_WORKERS and MAP_WORKERS still win over both rules.
 
@@ -26,7 +26,6 @@ import os
 import statistics
 import time
 from dataclasses import dataclass
-from datetime import date
 
 from . import cores
 
@@ -53,11 +52,8 @@ class Choice:
     reason: str
 
 
-def mode(today: date | None = None) -> str:
-    value = os.environ.get("RW_HELPERS", "fixed").strip().lower()
-    if value == "alternate":
-        return "dynamic" if (today or date.today()).day % 2 == 0 else "fixed"
-    return value if value in ("fixed", "dynamic") else "fixed"
+def mode() -> str:
+    return "fixed" if os.environ.get("RW_HELPERS", "").strip().lower() == "fixed" else "dynamic"
 
 
 def kind(pool: str) -> str:

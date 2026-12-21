@@ -2670,13 +2670,14 @@ class LakeViewWrites:
 CLUB_POOL_FROM = 40
 # Clubs whose inputs load side by side. Most of their time is waiting for answers (PEGELONLINE,
 # GeoSphere, BAFU, DWD); on the simulated Pi with the 29 Nov 17:00 run's answer times, 4 cut that
-# wait from 47 to 26 s and 8 only to 21 s (decision 0080). GKD still gets one request at a time (GKD_AT_ONCE in sources/gkd.py).
-CLUB_INPUTS_AT_ONCE = 4
+# wait from 47 to 26 s and 8 only to 21 s (decision 0080). On the Pi 8 cut the all-clubs step's median from 72 to
+# 56 s (trial 10-20 Dec 2026), so 8 is the default (decision 0132). GKD is capped on its own (GKD_AT_ONCE in sources/gkd.py).
+CLUB_INPUTS_AT_ONCE = 8
 
 
 def club_forecasts(part: list[locations.Club], workers: int | None = None, used: set[str] | None = None):
     """(club, body, problem) for every club of the part, lake by lake. The inputs are loaded
-    here, CLUB_INPUTS_AT_ONCE clubs side by side (default 4; 1 = one after another, as before);
+    here, CLUB_INPUTS_AT_ONCE clubs side by side (default 8; 1 = one after another, as before);
     each lake's clubs are then built in one of `workers` processes while the next lake's inputs
     load. CLUB_WORKERS=1 builds them in this process, as before."""
     workers = workers or helper_plan.count("club builds", len(part), CLUB_POOL_FROM, "CLUB_WORKERS")

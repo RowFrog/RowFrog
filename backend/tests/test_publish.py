@@ -1392,9 +1392,9 @@ def test_club_inputs_side_by_side_give_the_same_forecasts(monkeypatch):
         assert one_by_one[-1][1:] == (None, "no forecast loaded")
         assert all(problem is None for _, _, problem in one_by_one[:-1])
         assert run("4") == one_by_one
-        monkeypatch.setattr(publish, "CLUB_INPUTS_AT_ONCE", 4)
+        assert run("8") == one_by_one
         monkeypatch.delenv("CLUB_INPUTS_AT_ONCE")
-        assert run("4") == one_by_one
+        assert publish.club_inputs_at_once() == 8  # the default since the Pi trial (decision 0132)
     finally:
         for club in clubs:
             api.prepared.weather.pop(club.id, None)
