@@ -22,10 +22,12 @@ def value_of(var: str, run: datetime, step: int) -> np.ndarray:
 
 
 class FakeDWD:
-    def __init__(self, newest: datetime, fail: set | None = None, broken: bool = False):
+    def __init__(self, newest: datetime, fail: set | None = None, broken: bool = False, n: int = N, odd: set | None = None):
         self.newest = newest
         self.fail = fail or set()
         self.broken = broken
+        self.n = n  # cells per side of the grid DWD serves (another n: DWD changed the grid)
+        self.odd = odd or set()  # (var, step) files with one value too many
         self.gets: list[tuple[str, int]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -40,11 +42,15 @@ class FakeDWD:
         if (var, step) in self.fail:
             return httpx.Response(503)
         self.gets.append((var, step))
+        lats, lons = (LATS, LONS) if self.n == N else np.meshgrid(47.0 + 0.02 * np.arange(self.n), 11.0 + 0.02 * np.arange(self.n), indexing="ij")
         if var == "CLAT":
-            return httpx.Response(200, content=LATS.ravel().astype(np.float32).tobytes())
+            return httpx.Response(200, content=lats.ravel().astype(np.float32).tobytes())
         if var == "CLON":
-            return httpx.Response(200, content=LONS.ravel().astype(np.float32).tobytes())
-        return httpx.Response(200, content=value_of(var, run, step).tobytes())
+            return httpx.Response(200, content=lons.ravel().astype(np.float32).tobytes())
+        values = value_of(var, run, step) if self.n == N else np.arange(self.n * self.n, dtype=np.float32)
+        if (var, step) in self.odd:
+            values = np.append(values, np.float32(0))
+        return httpx.Response(200, content=values.tobytes())
 
 
 class FrozenClock(datetime):
@@ -410,3 +416,43 @@ def test_other_write_errors_still_stop_the_run(store, monkeypatch):
         with pytest.raises(OSError):
             ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(1)), client=c)
     assert tmp_files(store) == []
+
+
+def test_a_changed_grid_drops_the_model_and_the_next_run_builds_it_again(store):
+    old, new = T0 - timedelta(hours=3), T0
+    with client(FakeDWD(old)) as c:
+        register(c)
+        ds.fill(ds.Files("icon-d2", old, ["T_2M", "PMSL"], range(3)), client=c)
+    assert ds.newest_complete("icon-d2", ["T_2M", "PMSL"], range(3)) == old
+    changed = FakeDWD(new, n=N + 1)  # DWD's new grid has more cells
+    with client(changed) as c:
+        stats = ds.fill(ds.Files("icon-d2", new, ["T_2M", "PMSL"], range(3)), client=c)
+    assert stats.grid_changed and ds.totals.grid_changed
+    assert stats.failed >= 1 and ds.totals.failed >= 1, "the files that did not fit count as failed in the job's line"
+    assert "dwd grid changed" in stats.line()
+    assert [p.name for p in (store / "icon-d2").iterdir()] == [".lock"], "grid, registered cells and runs are gone"
+    assert ("CLAT", 0) in changed.gets
+    with client(changed) as c:  # the next process registers its points on the new grid and fills again
+        ids = register(c)
+        stats = ds.fill(ds.Files("icon-d2", new, ["T_2M", "PMSL"], range(3)), client=c)
+        got = ds.get(ds.File("icon-d2", new, "T_2M", 1), ids, client=c)
+    assert (stats.failed, stats.missing, stats.grid_changed) == (0, 0, False)
+    assert ds.newest_complete("icon-d2", ["T_2M", "PMSL"], range(3)) == new
+    lats = np.meshgrid(47.0 + 0.02 * np.arange(N + 1), 11.0 + 0.02 * np.arange(N + 1), indexing="ij")[0].ravel()
+    assert lats[ids[0]] == pytest.approx(47.10), "cells found on the new grid"
+    assert got == pytest.approx(np.arange((N + 1) ** 2, dtype=np.float32)[ids])
+
+
+def test_one_odd_file_is_only_a_failed_file(store):
+    old = T0 - timedelta(hours=3)
+    with client(FakeDWD(old)) as c:
+        register(c)
+        ds.fill(ds.Files("icon-d2", old, ["T_2M"], range(3)), client=c)
+    with client(FakeDWD(T0, odd={("T_2M", 1)})) as c:  # CLAT still has the kept grid's size
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert stats.failed == 1 and not stats.grid_changed
+    assert (store / "icon-d2" / "grid.npz").exists()
+    assert ds.newest_complete("icon-d2", ["T_2M"], range(3)) == old, "the kept run is still served"
+    with client(FakeDWD(T0)) as c:
+        stats = ds.fill(ds.Files("icon-d2", T0, ["T_2M"], range(3)), client=c)
+    assert ds.newest_complete("icon-d2", ["T_2M"], range(3)) == T0
