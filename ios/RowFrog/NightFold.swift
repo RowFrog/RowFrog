@@ -10,6 +10,15 @@ enum NightFold {
         case night(Night)
     }
 
+    /// The hours the table shows, in time order, from the hour running at `date` on: an hour that
+    /// has ended has no row, so the first row is the running hour and says "Now" (decisions 0039,
+    /// 0134). A file whose hours have all ended keeps them, so the table is never empty.
+    static func fromRunningHour(_ hours: [ForecastHour], at date: Date = .now) -> [ForecastHour] {
+        let sorted = hours.sorted { $0.time < $1.time }
+        let left = sorted.filter { $0.time.addingTimeInterval(3600) > date }
+        return left.isEmpty ? sorted : left
+    }
+
     /// The parts of the table, in time order.
     static func parts(_ hours: [ForecastHour], days: [SunDay] = []) -> [Part] {
         var parts: [Part] = []
