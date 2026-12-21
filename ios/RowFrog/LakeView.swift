@@ -168,6 +168,12 @@ struct LakeHour: Decodable, Hashable, Identifiable {
     let wind: [LakeWind]
     /// Per part of the lake: the worst light and the highest waves in it.
     var zones: [LakeZone]
+    /// Test only (half B): never decoded.
+    var zoneWide: [LakeWide] = []
+
+    func warning(ofZone z: Int) -> LakeWide? {
+        z < zoneWide.count && zoneWide[z].light > .green ? zoneWide[z] : nil
+    }
 
     var id: Date { time }
 

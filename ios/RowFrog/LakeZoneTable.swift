@@ -20,6 +20,8 @@ struct LakeZoneTable: View {
         let name: String
         let light: Light
         let reading: LakeZoneReading
+        /// The part's shore towns have an official warning of their own (decision 0130).
+        let warned: Bool
         let note: String?
         /// A note may come once the notes are worked out (a part that is not green).
         let notePending: Bool
@@ -44,10 +46,12 @@ struct LakeZoneTable: View {
         return view.zones.indices.compactMap { i in
             guard i < hour.zones.count, let reading = view.zoneReading(i, hour: hour) else { return nil }
             let light = hour.zones[i].light
-            let note = notes.flatMap { i < $0.count && $0[i].light == light ? $0[i].text : nil }
+            let warning = hour.warning(ofZone: i)
+            let warningNote = warning.flatMap { $0.light == light ? $0.reasons.map(\.label).joined(separator: ", ") : nil }
+            let note = warningNote ?? notes.flatMap { i < $0.count && $0[i].light == light ? $0[i].text : nil }
             return Row(
-                id: i, name: LakeZoneName.title(view.zones[i], water: view.water), light: light, reading: reading, note: note,
-                notePending: slow && notes == nil && light > .green)
+                id: i, name: LakeZoneName.title(view.zones[i], water: view.water), light: light, reading: reading,
+                warned: warning != nil, note: note, notePending: slow && note == nil && notes == nil && light > .green)
         }
     }
 
@@ -103,6 +107,7 @@ struct LakeZoneTable: View {
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .fixedSize()
+                        warningMark(row)
                     }
                     // Takes the room left over, so the numbers end at the tile's edge.
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,6 +218,15 @@ struct LakeZoneTable: View {
 
     /// Each part's name over its values, which wrap as needed: for narrow
     /// columns and larger text, where the table would not fit.
+    /// A small warning sign after a part with an official warning of its own.
+    @ViewBuilder private func warningMark(_ row: Row) -> some View {
+        if row.warned {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .imageScale(.small)
+                .foregroundStyle(row.light.color)
+        }
+    }
+
     private func stacked(_ rows: [Row]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows) { row in
@@ -220,6 +234,7 @@ struct LakeZoneTable: View {
                     HStack(spacing: 6) {
                         TrafficLightDot(light: row.light, size: 10, stale: view.isStale)
                         Text(row.name).font(.subheadline.weight(.semibold))
+                        warningMark(row)
                     }
                     LakeProbeValues(items: items(row.reading))
                         .font(.caption)
