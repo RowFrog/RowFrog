@@ -422,6 +422,31 @@ def test_switched_on_the_clubs_take_the_ladder_and_ask_open_meteo_nothing(monkey
     assert state.club_runs["mrc"]["started"] == RUNS["icon-d2-ruc"].isoformat()
 
 
+def test_unchanged_ladder_hours_keep_their_time_so_the_weather_state_is_not_rewritten(monkeypatch):
+    # 21 Dec 2026: since the ladder went live the weather state file (~6 MB) was written in every run,
+    # because every run stamped each club with its own time even when nothing had changed.
+    from types import SimpleNamespace
+
+    publish = _publish()
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish, "_batched", lambda *a, **k: pytest.fail("asked Open-Meteo"))
+    state = publish.State(None)
+    publish.club_weather(state, [club], {"mrc"}, True, NOW)
+    first = (state.clubs["mrc"], dict(state.club_runs["mrc"]))
+    later = NOW + timedelta(minutes=30)  # the :30 run: same DWD run, same hours
+    publish.club_weather(state, [club], {"mrc"}, True, later)
+    assert (state.clubs["mrc"], state.club_runs["mrc"]) == first, "nothing changed, so nothing to write"
+    assert publish.this_run.counts.clubs["mrc"] == "fresh", "still served from the ladder"
+    ladder = _ladder_weather(publish, (47.9, 11.3))
+    ladder = ladder._replace(run=RUNS["icon-d2-ruc"] + timedelta(hours=1))  # the next RUC run, with other values
+    ladder.at[(47.9, 11.3)][0][0] = hour(NOW.replace(minute=0), 8.0, 0.2)
+    monkeypatch.setattr(publish.this_run, "ladder", ladder)
+    publish.club_weather(state, [club], {"mrc"}, True, later)
+    assert state.clubs["mrc"][0] == later and state.clubs["mrc"][1][0].temperature_c == 8.0
+    assert state.club_runs["mrc"] == {"started": ladder.run.isoformat(), "available": later.isoformat(), "model": "ICON-D2-RUC"}
+
+
 def test_a_gap_in_the_ladder_sends_the_club_to_open_meteo(monkeypatch):
     from types import SimpleNamespace
 
