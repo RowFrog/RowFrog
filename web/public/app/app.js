@@ -1402,29 +1402,48 @@ export function updateCyclesBody(forecast, loaded) {
   const run = forecast.weatherRun;
   const rows = UPDATE_CYCLES.map(([symbol, title, source, fetched]) => `<li><span class="tint">${icon(symbol)}</span><span>
     <strong>${h(t(title))}</strong><small>${h(t(source))}</small><small class="sub">${h(t(fetched))}</small></span></li>`).join("");
-  // With the day when not today: a run from two days ago must not read like today's.
-  const when = (value) => localDay(value) === localDay(new Date()) ? time(value) : dayTime(value);
-  return `<p>${h(run ? t("This forecast: model run %@ UTC (started %@), ready at %@.", runHour(run.started), when(run.started), when(run.available))
-      : t("This forecast was built at %@.", when(dataTime(forecast))))}</p>
+  return `<p>${h(run ? t("This forecast: %@.", updatedLine(run, forecast.generatedAt))
+      : t("This forecast was built at %@.", timeWithDay(dataTime(forecast))))}</p>
     ${isEarlierCheck(forecast.warnings, forecast)
       ? `<p>${h(t("Water and gauges checked at %@.", time(forecast.generatedAt)))}</p>
     <p>${h(t("Warnings checked at %@: the last check after that did not get through.", time(forecast.warnings.checkedAt)))}</p>`
       : `<p>${h(t("Warnings, water and gauges checked at %@.", time(forecast.generatedAt)))}</p>`}
     ${loaded ? `<p>${h(t("Loaded on this device at %@.", time(loaded)))}</p>` : ""}
     <p class="small sub">${h(t("The server renews the clubs you use every 30 minutes; your browser loads them when you open or come back to this page, or tap Refresh."))}</p>
+    ${run ? runsTable(run) : ""}
     <h3>${h(t("How often values are renewed"))}</h3>
     <ul class="legend cycles">${rows}</ul>`;
 }
 
-/** A run's start hour in UTC, two digits ("06"): the name runs go by (LocationPageView.runHour). */
-export const runHour = (started) => String(new Date(started).getUTCHours()).padStart(2, "0");
+/** A time, with the day when not today: a run from two days ago must not read like today's (UpdateCyclesSheet.timeWithDay). */
+export const timeWithDay = (value) => localDay(value) === localDay(new Date()) ? time(value) : dayTime(value);
+
+/** The runs for the update sheet: the DWD ladder's list, else the one run (WeatherRun.parts, decision 0135). */
+export const runParts = (run) => run.runs ?? [{ model: run.model, started: run.started, available: run.available, fromHour: 0, toHour: 0 }];
+
+/** "0–27 h" within two days, "2–5 days" after; "" when not known (RunsSection.hoursLabel). */
+export function hoursLabel(part) {
+  if (!(part.toHour > part.fromHour)) return "";
+  if (part.toHour <= 48) return t("%@–%@ h", String(part.fromHour), String(part.toHour));
+  return t("%@–%@ days", String(Math.floor(part.fromHour / 24)), String(Math.ceil(part.toHour / 24)));
+}
+
+/** Each model run with when it started and when its source published it (RunsSection, decision 0135). */
+function runsTable(run) {
+  const rows = runParts(run).map((part) => `<tr><td>${h(part.model)}${hoursLabel(part) ? `<small class="sub">${h(hoursLabel(part))}</small>` : ""}</td>
+    <td class="num">${h(timeWithDay(part.started))}</td><td class="num">${h(part.available ? timeWithDay(part.available) : "–")}</td></tr>`).join("");
+  return `<table class="runs"><thead><tr><th>${h(t("Model run"))}</th><th class="num">${h(t("Start"))}</th><th class="num">${h(t("Ready"))}</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <p class="small sub">${h(t("Ready: when the run was published by its source (DWD or Open-Meteo)."))}</p>`;
+}
 
 /**
- * "Model run 06 UTC · updated 10:01", or only "Updated 10:01" without a run (LocationPageView.updatedLine,
- * decision 0039). When this browser loaded the file is in the update cycles sheet.
+ * "Data from 14:00 · Updated 15:00", or only "Updated 15:00" without a run (LocationPageView.updatedLine,
+ * decision 0135): when the run behind the first hours started and when the server built the file, both in
+ * local time. When this browser loaded the file is in the update cycles sheet.
  */
 export function updatedLine(run, updated) {
-  return run ? t("Model run %@ UTC · updated %@", runHour(run.started), time(updated)) : t("Updated %@", time(updated));
+  return run ? t("Data from %@ · Updated %@", timeWithDay(run.started), time(updated)) : t("Updated %@", time(updated));
 }
 
 /** Clubs loaded longer ago than this are loaded again on coming back (ForecastStore.reloadAfter). */

@@ -1,7 +1,7 @@
 # 0039. One update time, the model run by its name, "Now" for the running hour
 
 - Date: 2026-11-15
-- Status: decided (owner, thread "Make the app's times consistent", 15 Nov 2026 11:23 and 11:27 CET: header wording "Modelllauf 06 UTC · aktualisiert 10:01", lake view 2A, table 3A, widget and website follow)
+- Status: decided (owner, thread "Make the app's times consistent", 15 Nov 2026 11:23 and 11:27 CET: header wording "Modelllauf 06 UTC · aktualisiert 10:01", lake view 2A, table 3A, widget and website follow); the header wording is replaced by 0135 (21 Dec 2026: "Daten von 14:00 · Aktualisiert 15:00", both local), the rest stands
 - Where: `ios/RowFrog/LocationPageView.swift` (`updatedLine`, `runHour`, `isRunning`, warnings line), `ClubPageHeader.swift`, `LocationListView.swift`, `LakeViewCard.swift`, `HourRows.swift` (`isNow`), `UpdateCycles.swift`; website `web/public/app/app.js` (`updatedLine`, `runHour`, `isRunning`, `hourlyCard`, `updateCyclesBody`), `lakeview.js`
 - Mock-ups: artifact "Times on the club page" (https://claude.ai/artifact/DvZ6muJUGoq8eAPbVoy3CL)
 

@@ -16,7 +16,8 @@ Data: Deutscher Wetterdienst, CC BY 4.0 (credit "Deutscher Wetterdienst").
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 import numpy as np
@@ -118,15 +119,30 @@ class Grid:
 
 
 def fetch(client: httpx.Client, address: str, tries: int = 3) -> bytes:
+    return fetch_dated(client, address, tries)[0]
+
+
+def fetch_dated(client: httpx.Client, address: str, tries: int = 3) -> tuple[bytes, datetime | None]:
+    """The file and when DWD published it (its Last-Modified header; None without one)."""
     for attempt in range(tries):
         try:
             resp = client.get(address, timeout=120)
             resp.raise_for_status()
-            return resp.content
+            return resp.content, last_modified(resp.headers.get("last-modified"))
         except httpx.HTTPError:
             if attempt == tries - 1:
                 raise
     raise RuntimeError("unreachable")
+
+
+def last_modified(header: str | None) -> datetime | None:
+    """A Last-Modified header ("Mon, 21 Dec 2026 12:32:35 GMT") as a UTC time; None when missing or unreadable."""
+    if not header:
+        return None
+    try:
+        return parsedate_to_datetime(header).astimezone(UTC)
+    except (TypeError, ValueError):
+        return None
 
 
 def head_ok(client: httpx.Client, address: str) -> bool:

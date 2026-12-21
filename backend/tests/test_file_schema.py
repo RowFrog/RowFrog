@@ -161,3 +161,17 @@ def test_past_the_time_budget_files_are_skipped_not_checked(tmp_path, monkeypatc
 def test_no_checker_no_info(monkeypatch):
     monkeypatch.setattr(publish.this_run, "schema_check", None)
     assert publish.schema_info() == {}
+
+
+def test_the_ladder_run_list_fits():
+    """Decision 0135: the ladder's runs per model, with DWD's time where known."""
+    import copy
+    body = copy.deepcopy(SAMPLE)
+    body["weatherRun"] = {"model": "ICON-D2-RUC", "started": "2026-12-21T13:00:00+00:00", "available": "2026-12-21T13:47:00+00:00",
+                          "runs": [{"model": "ICON-D2-RUC", "started": "2026-12-21T13:00:00+00:00", "available": "2026-12-21T13:47:00+00:00",
+                                    "fromHour": 0, "toHour": 27},
+                                   {"model": "ICON-D2", "started": "2026-12-21T09:00:00+00:00", "fromHour": 27, "toHour": 48}]}
+    checker = file_schema.Checker(file_schema.load())
+    assert checker.check("clubs/mrc-1880/forecast", body) == []
+    body["weatherRun"]["runs"][1]["fromHour"] = "27"
+    assert checker.check("clubs/mrc-1880/forecast", body) != []
