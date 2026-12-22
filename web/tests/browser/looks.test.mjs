@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { deflateRawSync } from "node:zlib";
 import { launchBrowser } from "./launch.mjs";
 import { CSP } from "../../functions/_middleware.js";
 
@@ -24,6 +25,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const lakes = JSON.parse(await readFile(join(API, "lakes/index"), "utf8"));
 const forecast = JSON.parse(await readFile(join(API, "clubs/mrc-1880/forecast"), "utf8"));
 const club = lakes.flatMap((l) => l.clubs.map((c) => ({ ...c, lakeId: l.id }))).find((c) => c.id === "mrc-1880");
+const lakeView = JSON.parse(await readFile(join(API, `lakes/${club.lakeId}/view`), "utf8"));
 
 let server, base, browser;
 
@@ -238,3 +240,105 @@ for (const layout of [LAYOUTS[0], LAYOUTS[3]]) for (const background of ["sample
     await context.close();
   });
 }
+
+// Owner's shot, 22 Dec 2026: with a picture and frosted tiles the All values bubble under the top tile lay behind the
+// lake view tile; only its edge and point showed between the two. Each frosted tile is a layer of its own, painted in
+// page order. The tips that would show first on the club page are closed, so the bubble is the page's one tip.
+const BEFORE_ALL_VALUES = ["topTile", "nearbyWater", "waterLevel", "riverCurrent", "coldWater", "boatsElsewhere"];
+for (const scheme of ["light", "dark"]) {
+  test(`looks: phone portrait, frosted tiles, ${scheme}: the All values bubble lies over the next tile`, async () => {
+    const { page, errors, context } = await openIn(LAYOUTS[0], visitor({ "rf.tileStyle": "frosted", "rf.tipsClosed": BEFORE_ALL_VALUES }), scheme);
+    await page.goto(`${base}/app/#/club/mrc-1880`);
+    const bubble = page.locator('.card.now > .tip.pop[data-tip="allValues"]');
+    await bubble.waitFor({ timeout: 20000 });
+    await page.waitForTimeout(500);
+    const hit = await bubble.evaluate((tip) => {
+      const box = tip.getBoundingClientRect();
+      const below = tip.closest(".card").getBoundingClientRect().bottom;
+      // The bubble's middle and its part below the top tile, where the next tile lies.
+      const points = [[box.left + box.width / 2, box.top + box.height / 2], [box.left + 24, Math.max(below + 8, box.top + 8)]];
+      return points.map(([x, y]) => tip.contains(document.elementFromPoint(x, y)));
+    });
+    assert.deepEqual(hit, [true, true], "the bubble is on top where it hangs over the next tile");
+    const blur = await bubble.evaluate((tip) => getComputedStyle(tip).backdropFilter);
+    assert.equal(blur, "none", "out of its tile the bubble has nothing of the tile behind it to blur, so it is solid");
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+}
+
+/** A weather map index and wind files for one tile around the lake, at the lake view's hours, for the arrows on land. */
+function landWindFiles() {
+  const columns = 8;
+  const rows = 8;
+  const hours = lakeView.hours.map((x) => x.time);
+  const index = { run: hours[0], folder: "test-run", hours, columns, rows, arrowStep: 2,
+    values: { wind: { offset: 0, scale: 0.1 }, windDirection: { offset: 0, scale: 2 } },
+    tiles: [{ id: "e9n46", west: 10, east: 12.5, south: 47, north: 48.8 }] };
+  return {
+    index: JSON.stringify(index),
+    // 3 m/s from the east everywhere.
+    wind: deflateRawSync(Buffer.alloc(hours.length * columns * rows, 30)),
+    windDirection: deflateRawSync(Buffer.alloc(hours.length * (columns / 2) * (rows / 2), 45)),
+  };
+}
+
+// Owner, 22 Dec 2026: in dark mode the lake view tile's arrows were sometimes dark everywhere, on land too, over the
+// dark street map. The arrows' colours follow the street map, and when the land's wind came in while the map's tiles
+// were still loading, the tile was not drawn again once they had come. Here the tiles wait until the wind is in.
+test("looks: dark mode: the lake view tile's arrows on land are light once the dark street map is in", async () => {
+  const { page, errors, context } = await openIn(LAYOUTS[0], visitor({ "rf.background": "none" }), "dark");
+  const files = landWindFiles();
+  let tilesAsked;
+  const asked = new Promise((done) => { tilesAsked = done; });
+  let windIn;
+  const wind = new Promise((done) => { windIn = done; });
+  let served = 0;
+  await context.route((url) => url.pathname.endsWith("/app/config.json"), (route) => route.fulfill({ contentType: "application/json", body: '{"maptilerKey":"k"}' }));
+  await context.route((url) => url.pathname.endsWith("/v1/maps/index"), async (route) => {
+    await asked;
+    await route.fulfill({ contentType: "application/json", body: files.index });
+  });
+  await context.route((url) => url.pathname.includes("/v1/maps/test-run/"), async (route) => {
+    await route.fulfill({ body: route.request().url().endsWith("windDirection") ? files.windDirection : files.wind });
+    if (++served === 2) windIn();
+  });
+  await context.route((url) => url.hostname === "api.maptiler.com", async (route) => {
+    tilesAsked();
+    await wind;
+    // Time for the page to draw the tile again with the land's wind before the map comes.
+    await new Promise((done) => setTimeout(done, 500));
+    await route.fulfill({ contentType: "image/png", body: DARK_PNG, headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  await page.goto(`${base}/app/#/club/mrc-1880`);
+  const canvas = page.locator(".lake-card canvas.mini");
+  await canvas.waitFor({ timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector(".lake-card canvas.mini")?.style.backgroundImage, null, { timeout: 20000 });
+  await page.waitForTimeout(500);
+  const lightArrows = await canvas.evaluate((c) => {
+    // The arrows lie on a grid 40 px apart, every other row shifted by half (windArrows, MINI_ARROW_SPACING). A light
+    // arrow's middle is solid white; a dark one's is dark, with a see-through white edge.
+    const ratio = c.width / c.clientWidth;
+    const data = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    const solidWhite = (px, py) => {
+      const i = (py * c.width + px) * 4;
+      return data[i] > 230 && data[i + 1] > 230 && data[i + 2] > 230 && data[i + 3] > 240;
+    };
+    let light = 0;
+    for (let y = 20, row = 0; y < c.clientHeight; y += 40, row++) {
+      for (let x = row % 2 ? 0 : 20; x < c.clientWidth; x += 40) {
+        const [px, py] = [Math.round(x * ratio), Math.round(y * ratio)];
+        const near = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [px + dx, py + dy]));
+        if (near.some(([nx, ny]) => nx >= 0 && ny >= 0 && nx < c.width && ny < c.height && solidWhite(nx, ny))) light++;
+      }
+    }
+    return light;
+  });
+  assert.ok(served >= 2, "the land's wind was loaded");
+  assert.ok(lightArrows >= 3, `the arrows on land are light over the dark street map (${lightArrows} light)`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+/** A dark grey street map tile (1 px, stretched). */
+const DARK_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQ0TP+DwACpAGNbrFQoAAAAABJRU5ErkJggg==", "base64");
