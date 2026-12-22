@@ -787,13 +787,9 @@ def _keep_ladder_club(state: State, club_id: str, hours: list, now: datetime) ->
         return
     # When DWD finished the run, not when we built the file (decision 0135).
     published = this_run.ladder.runs.get(LADDER_MODEL, (run, None))[1]
-    if seen.get("started") == run.isoformat() and seen.get("model") == LADDER_MODEL and published is None:
-        return
-    # Transition: a run kept before the store noted DWD's times has none; the build time stands in, as
-    # before, because installed apps need "available". Ends with the first RUC run kept by the new store
-    # (an hour after the release); remove this fallback in the next release.
-    available = (published or now).isoformat()
-    want = {"started": run.isoformat(), "available": available, "model": LADDER_MODEL}
+    want = {"started": run.isoformat(), "model": LADDER_MODEL}
+    if published is not None:  # unknown when DWD sent no Last-Modified: the app shows "–"
+        want["available"] = published.isoformat()
     if seen != want:
         state.club_runs[club_id] = want
 

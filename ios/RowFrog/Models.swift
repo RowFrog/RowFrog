@@ -828,8 +828,8 @@ struct WeatherRun: Codable, Hashable {
 
     let model: String
     let started: Date
-    /// When the run was ready: on DWD for the ladder, on Open-Meteo otherwise.
-    let available: Date
+    /// When the run was ready: on DWD for the ladder, on Open-Meteo otherwise; nil when unknown.
+    var available: Date? = nil
     /// Ladder clubs only: every model run with the hours it gives (decision 0135).
     var runs: [Part]? = nil
 
