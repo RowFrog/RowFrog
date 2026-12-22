@@ -49,5 +49,9 @@ final class UpdateCyclesTests: XCTestCase {
         XCTAssertEqual(single.parts.count, 1)
         XCTAssertEqual(single.parts[0].available, run.available)
         XCTAssertNil(RunsSection.hoursLabel(single.parts[0]))
+        // Without DWD's ready time the server leaves "available" out: the sheet shows "–".
+        let bare = Data(#"{"model": "ICON-D2-RUC", "started": "2026-12-21T13:00:00+00:00"}"#.utf8)
+        let unknown = try APIClient.decoder.decode(WeatherRun.self, from: bare)
+        XCTAssertNil(unknown.parts[0].available)
     }
 }

@@ -1186,7 +1186,6 @@
         }
       },
       "required": [
-        "available",
         "model",
         "started"
       ]

@@ -448,8 +448,8 @@ def test_unchanged_ladder_hours_keep_their_time_so_the_weather_state_is_not_rewr
     monkeypatch.setattr(publish.this_run, "ladder", ladder)
     publish.club_weather(state, [club], {"mrc"}, True, later)
     assert state.clubs["mrc"][0] == later and state.clubs["mrc"][1][0].temperature_c == 8.0
-    assert state.club_runs["mrc"] == {"started": ladder.run.isoformat(), "available": later.isoformat(), "model": "ICON-D2-RUC"}, (
-        "a run kept without DWD's time: the build time stands in (transition)")
+    assert state.club_runs["mrc"] == {"started": ladder.run.isoformat(), "model": "ICON-D2-RUC"}, (
+        "without DWD's time the run has no ready time, never the build time")
 
 
 def test_the_club_run_is_ready_when_dwd_published_it_and_lists_every_model(monkeypatch):
