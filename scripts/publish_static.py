@@ -168,10 +168,10 @@ LADDER_MODEL = "ICON-D2-RUC"
 
 # With the DWD ladder, an outlook may end this many hours short of 168 (decision 0096).
 OUTLOOK_SHORT_OK = 3
-# Lakes nobody uses are loaded twice a day, at a different hour from the clubs
-# (04:00 and 16:00 UTC), so no single run takes too many calls.
-LAKE_OTHER_HOURS = 12
-LAKE_OTHER_OFFSET = timedelta(hours=1, minutes=30)
+# Lakes nobody uses are loaded twice a day, in the first run from these UTC hours: not an all-clubs run
+# (04, 10, 16, 22 UTC) and not a weather maps run (every 3 h at :30), so no single run takes too many calls
+# (decision 0126 step 5, 23 Dec 2026; until then about 04:30 and 16:30 UTC, with the D2 maps).
+LAKE_OTHER_LOOKS = (5, 17)
 
 # The satellite ice map comes once a day from an afternoon pass; it is looked
 # for in the morning and the evening (UTC).
@@ -463,8 +463,13 @@ def due(loaded: datetime | None, now: datetime, every_hours: int, offset: timede
 
 
 def ice_map_due(checked: datetime | None, now: datetime) -> bool:
+    return due_at(checked, now, ICE_MAP_LOOKS)
+
+
+def due_at(checked: datetime | None, now: datetime, hours: tuple[int, ...]) -> bool:
+    """Whether a look last made at `checked` is older than the latest of the fixed UTC `hours` before `now`."""
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    looks = [midnight + timedelta(days=d, hours=h) for d in (-1, 0) for h in ICE_MAP_LOOKS]
+    looks = [midnight + timedelta(days=d, hours=h) for d in (-1, 0) for h in hours]
     return checked is None or checked < max(t for t in looks if t <= now)
 
 
@@ -1333,8 +1338,8 @@ def _due_lakes(state: State, lake_ids: list[str], used: set[str], now: datetime)
         except Exception as e:  # one broken outline must not stop every other lake
             print(f"  lake grid {lake_id}: {e!r}")
             continue
-        hours, offset = (WEATHER_HOURS["used"], timedelta()) if lake_id in used else (LAKE_OTHER_HOURS, LAKE_OTHER_OFFSET)
-        if points != len(grid.samples) or due(loaded, now, hours, offset):
+        lake_due = due(loaded, now, WEATHER_HOURS["used"]) if lake_id in used else due_at(loaded, now, LAKE_OTHER_LOOKS)
+        if points != len(grid.samples) or lake_due:
             stale.append((lake_id, grid))
     # Used lakes first, in batches of their own (see club_weather).
     stale.sort(key=lambda s: s[0] not in used)
@@ -2829,7 +2834,7 @@ def parts(clubs, all_lakes, used: Used, state, now):
     lakes nobody uses whose forecast is due go with the last part.
     """
     used_clubs, used_lakes = used
-    due_lakes = {i for i in all_lakes if due(state.lakes.get(i, (None,))[0], now, LAKE_OTHER_HOURS, LAKE_OTHER_OFFSET)}
+    due_lakes = {i for i in all_lakes if due_at(state.lakes.get(i, (None,))[0], now, LAKE_OTHER_LOOKS)}
 
     def lakes_of(part, extra):
         ids = {c.lake_id for c in part} | extra

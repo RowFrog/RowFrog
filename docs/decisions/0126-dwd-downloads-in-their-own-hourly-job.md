@@ -14,7 +14,7 @@ Rollout, one step at a time (plan agreed with the Pi project, 6 Dec 2026):
 2. The unit and timer in the Pi's script folder; the Pi project adds the timer on the Pi.
 3. A few :50 runs are checked on the Pi.
 4. The publish runs stop starting downloads of their own. They only fetch again the files of a run the job has already started that are still missing (a download that failed in the job, a few minutes earlier), within a short time budget. They never start a newer run (owner, 20 Dec 2026 17:34 CET (16:34 UTC)). Built 20 Dec 2026 after clean first runs at 20:25 and 20:50 CET (19:25 and 19:50 UTC; Pi project): `dwd_ladder.top_up`, budget `RW_DWD_TOP_UP_BUDGET_S` (default 60 s, shared with the fog inputs); `RW_DWD_PUBLISH_DOWNLOADS=full` goes back to full downloads in the publish runs without a code change.
-5. The lake reload moves to the 05:00 and 17:00 UTC runs.
+5. The lake reload moves to the 05:00 and 17:00 UTC runs. Built 23 Dec 2026 after 120 clean job runs since step 4 (0 failed files, every publish run took all clubs from the ladder, Pi journal 20-23 Dec): the lakes nobody uses load in the first run from 05:00 and 17:00 UTC (`LAKE_OTHER_LOOKS`, fixed hours instead of 1 h 30 min after the 00/12 UTC model run became ready, which had put them in the 04:30 and 16:30 UTC D2 weather maps runs).
 
 Until step 4 both download in full: the store writes every file through a temporary file and a rename, so a run never reads half a file, and a file the other job already has is not fetched again. Only if both work on the same new run at the same moment can a file be fetched twice (rare: the job normally ends within a few minutes).
 
