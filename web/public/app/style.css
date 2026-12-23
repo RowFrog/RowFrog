@@ -1768,6 +1768,13 @@ nav.bottom { view-transition-name: page-bar; }
 .page-end p.source:has(> .tip.pop:not([hidden])) { z-index: 7; }
 .card.now { position: relative; }
 .card.now > .tip.pop { top: calc(100% + 10px); left: 50%; transform: translateX(-50%); --arrow-x: calc(50% - 7px); }
+/* The All values bubble hangs below the top tile, over the next tile. Frosted tiles are layers of their own, painted in
+   page order, so the top tile is lifted while its bubble shows, or the next tile covers the bubble (owner's shot, 22 Dec
+   2026). Out there the glass has nothing of its tile behind it to blur and the next tile's text shows through, so the
+   bubble is solid, as with reduced transparency. */
+.card.now:has(> .tip.pop:not([hidden])) { z-index: 7; }
+body.has-picture[data-tiles="frosted"] .card.now > .tip.pop { background: linear-gradient(var(--tip-tint), var(--tip-tint)), var(--card);
+  backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* The club page's spacing and end, as the app (LocationPageView: body and pageEnd, VStack(spacing: 16)): one 16 px
    gap between the cards and between each item at the page's end; the forecast line and the credits as wide as the

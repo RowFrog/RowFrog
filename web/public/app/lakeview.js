@@ -436,12 +436,15 @@ function drawMiniMap(canvas, view, hour, clubId, layer = "light") {
   const strip = 8 + creditLines(ctx, expectedCredit(canvas), w).length * CREDIT_LINE;
   const f = miniFrame(e, w, hgt, 8, strip);
   const pt = f.pt;
+  const onBase = !!canvas.style.backgroundImage;
+  // Drawn again when the credit changed or the street map came in after this drawing: the arrows' colours
+  // depend on it, and a drawing while the tiles load gets miniBase's early answer, so only the first drawing's
+  // miniBase sees them come in (owner's dark arrows on land, 22 Dec 2026).
   miniBase(canvas, f).then((credit) => {
-    if (canvas.dataset.credit === credit) return;
+    if (canvas.dataset.credit === credit && onBase === !!canvas.style.backgroundImage) return;
     canvas.dataset.credit = credit;
     if (canvas.isConnected) drawMiniMap(canvas, ...canvas.mini);
   }).catch(() => {});
-  const onBase = !!canvas.style.backgroundImage;
   const rings = view.outline.filter((r) => r.length > 2).map((r) => r.map(([lon, lat]) => pt(lon, lat)));
   const shore = new Path2D();
   for (const ring of rings) {
