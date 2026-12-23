@@ -463,8 +463,13 @@ def due(loaded: datetime | None, now: datetime, every_hours: int, offset: timede
 
 
 def ice_map_due(checked: datetime | None, now: datetime) -> bool:
+    return due_at(checked, now, ICE_MAP_LOOKS)
+
+
+def due_at(checked: datetime | None, now: datetime, hours: tuple[int, ...]) -> bool:
+    """Whether a look last made at `checked` is older than the latest of the fixed UTC `hours` before `now`."""
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    looks = [midnight + timedelta(days=d, hours=h) for d in (-1, 0) for h in ICE_MAP_LOOKS]
+    looks = [midnight + timedelta(days=d, hours=h) for d in (-1, 0) for h in hours]
     return checked is None or checked < max(t for t in looks if t <= now)
 
 
