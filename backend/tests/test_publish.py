@@ -272,11 +272,13 @@ def test_only_a_busy_server_is_asked_again():
     assert not publish.busy(httpx.ConnectError("refused", request=request))
 
 
-def test_lakes_nobody_uses_load_at_four_and_sixteen():
-    offset = publish.LAKE_OTHER_OFFSET
-    assert publish.last_ready(utc(23, 15, 0), 12, offset) == utc(23, 4, 0)
-    assert publish.last_ready(utc(23, 16, 0), 12, offset) == utc(23, 16, 0)
-    assert publish.last_ready(utc(23, 2, 0), 12, offset) == utc(22, 16, 0)
+def test_lakes_nobody_uses_load_at_five_and_seventeen():
+    looks = publish.LAKE_OTHER_LOOKS
+    assert publish.due_at(utc(23, 4, 30), utc(23, 5, 0), looks)  # the 04:30 maps run no longer reloads them
+    assert not publish.due_at(utc(23, 5, 0), utc(23, 16, 30), looks)
+    assert publish.due_at(utc(23, 5, 0), utc(23, 17, 0), looks)
+    assert not publish.due_at(utc(22, 17, 0), utc(23, 4, 30), looks)
+    assert publish.due_at(None, utc(23, 4, 30), looks)
 
 
 def test_ice_map_is_looked_at_twice_a_day():
