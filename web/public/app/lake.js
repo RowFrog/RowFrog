@@ -70,7 +70,7 @@ export function windAt(view, hour, at, i) {
 }
 
 /** Official warnings: a DWD lake (storm or strong-wind) or weather warning (LakeWide.warningNames). */
-const WARNING_REASONS = ["lake_warning", "lake_strong_wind", "weather_warning"];
+export const WARNING_REASONS = ["lake_warning", "lake_strong_wind", "weather_warning"];
 
 /** The strictest official warning among the reasons; green without one (LakeWide.warningLight). */
 function warningLight(lakeWide) {
@@ -330,7 +330,14 @@ export function headline(view, hour, limits = null) {
     amber: lake ? key("Row with care on the whole lake") : key("Row with care on the whole stretch"),
     red: lake ? key("Stay ashore on the whole lake") : key("Stay ashore on the whole stretch"),
   };
-  if (hour.lakeWide.light === "red") return [all.red];
+  if (hour.lakeWide.light === "red") {
+    // Every part red from its own wind or waves too: named first, the official warning follows as an
+    // addition (LakeView.redHeadline, decision 0136).
+    const own = limits ? ownRedCause(view, hour, limits) : null;
+    if (own === "wind") return [lake ? key("Too much wind on the whole lake: stay ashore") : key("Too much wind on the whole stretch: stay ashore")];
+    if (own === "waves") return [lake ? key("Waves too high on the whole lake: stay ashore") : key("Waves too high on the whole stretch: stay ashore")];
+    return [all.red];
+  }
   const ranked = view.zones.map((z, i) => [z, hour.zones[i]]).filter(([, z]) => z)
     .sort((a, b) => RANK[a[1].light] - RANK[b[1].light] || a[1].maxWaveM - b[1].maxWaveM);
   if (!ranked.length) return [""];
@@ -367,6 +374,16 @@ function calmCause(view, hour, zone, lit, limits) {
   if (warning?.light === lit && warning.reasons[0]) return { reason: warning.reasons[0] };
   if (r.visibility?.light === lit) return key("Fog");
   if (r.extra?.light === lit) return EXTRA_NAMES[r.extra.kind];
+  return null;
+}
+
+/** Under a red whole lake: "wind" (else "waves") when it alone makes every part red; null otherwise (LakeView.ownRedCause). */
+export function ownRedCause(view, hour, limits) {
+  if (hour.lakeWide.light !== "red" || !view.zones.length) return null;
+  const readings = view.zones.map((_, i) => zoneValues(view, hour, i, limits));
+  if (readings.some((r) => !r)) return null;
+  if (readings.every((r) => r.wind.light === "red")) return "wind";
+  if (readings.every((r) => r.waves.light === "red")) return "waves";
   return null;
 }
 

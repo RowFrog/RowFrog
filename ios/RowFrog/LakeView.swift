@@ -516,7 +516,7 @@ extension LakeView {
     /// One line for the hour, such as "Calmest in the south, roughest in the north".
     func headline(for hour: LakeHour) -> String {
         let lake = water == .lake
-        if hour.lakeWide.light == .red { return lake ? tr("Stay ashore on the whole lake") : tr("Stay ashore on the whole stretch") }
+        if hour.lakeWide.light == .red { return redHeadline(for: hour) }
         let ranked = zip(zones.indices, hour.zones).sorted { ($0.1.light, $0.1.maxWaveM) < ($1.1.light, $1.1.maxWaveM) }
         guard let best = ranked.first, let worst = ranked.last else { return "" }
         if best.1.light == worst.1.light || zones.count < 2 {
@@ -548,6 +548,28 @@ extension LakeView {
         return tr("Calmest %@, roughest %@", LakeZoneName.phrase(zones[best.0]), LakeZoneName.phrase(zones[worst.0]))
     }
 
+    /// The line for a red whole lake. When every part is red from its own wind or
+    /// waves as well, it names that first and the official warning follows as an
+    /// addition (owner's MRC 1880 shots, 24 Dec 2026; decision 0136).
+    private func redHeadline(for hour: LakeHour) -> String {
+        let lake = water == .lake
+        switch ownRedCause(for: hour) {
+        case .wind: return lake ? tr("Too much wind on the whole lake: stay ashore") : tr("Too much wind on the whole stretch: stay ashore")
+        case .waves: return lake ? tr("Waves too high on the whole lake: stay ashore") : tr("Waves too high on the whole stretch: stay ashore")
+        case nil: return lake ? tr("Stay ashore on the whole lake") : tr("Stay ashore on the whole stretch")
+        }
+    }
+
+    /// Under a red whole lake: wind (else waves) when it alone makes every part red; nil otherwise.
+    func ownRedCause(for hour: LakeHour) -> LakeOwnCause? {
+        guard hour.lakeWide.light == .red, !zones.isEmpty else { return nil }
+        let readings = zones.indices.map { zoneReading($0, hour: hour) }
+        guard readings.allSatisfy({ $0 != nil }) else { return nil }
+        if readings.allSatisfy({ $0?.windLight == .red }) { return .wind }
+        if readings.allSatisfy({ $0?.waveLight == .red }) { return .waves }
+        return nil
+    }
+
     /// What makes a part `light` when its wind and waves don't: "Fog", or the
     /// strongest other reason; nil when wind or waves do.
     private func calmCause(ofZone z: Int, light: Light, hour: LakeHour) -> String? {
@@ -573,6 +595,11 @@ extension LakeView {
         guard let mm = hour.wavesMm.max() else { return nil }
         return tr("Waves up to %@", Format.waves(Double(mm) / 1000))
     }
+}
+
+/// What makes every part of the lake red on its own (LakeView.ownRedCause).
+enum LakeOwnCause {
+    case wind, waves
 }
 
 /// Caches lake views; they change with the forecast, every half hour.

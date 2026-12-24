@@ -112,7 +112,7 @@ struct LakeViewCard: View {
                     .background(.green.opacity(0.15), in: Capsule())
                     .transition(.opacity)
             }
-            LakeWarningBanners(hour: hour, zones: view.zones, water: water)
+            LakeWarningBanners(hour: hour, zones: view.zones, water: water, alsoOfficial: view.ownRedCause(for: hour) != nil)
             MapBoatNote(clubID: clubID)
             // A small table like the 48-hour one, wind with its direction, also for a
             // lake or stretch in one part; the old wind line under it went (owner's H1, 12 Nov 2026).
@@ -137,10 +137,13 @@ struct LakeWarningBanners: View {
     let hour: LakeHour
     let zones: [String]
     var water: WaterKind = .lake
+    /// The headline already names the lake's own wind or waves, so the official
+    /// warning reads as an addition (decision 0136).
+    var alsoOfficial = false
 
     var body: some View {
         if hour.lakeWide.light > .green {
-            LakeWideBanner(lakeWide: hour.lakeWide, water: water)
+            LakeWideBanner(lakeWide: hour.lakeWide, water: water, alsoOfficial: alsoOfficial)
         }
         ForEach(zones.indices, id: \.self) { z in
             if let warning = hour.warning(ofZone: z) {
@@ -156,11 +159,15 @@ struct LakeWideBanner: View {
     let lakeWide: LakeWide
     var water: WaterKind = .lake
     var zone: String?
+    var alsoOfficial = false
 
     private var reasons: String { lakeWide.reasons.map(\.label).joined(separator: ", ") }
 
     private var text: String {
         if let zone { return LakeZoneName.title(zone) + ": " + reasons }
+        if alsoOfficial, lakeWide.reasons.allSatisfy({ LakeWide.warningNames.contains($0.condition) }) {
+            return water == .lake ? tr("Also official: %@ for the whole lake", reasons) : tr("Also official: %@ for the whole stretch", reasons)
+        }
         return water == .lake ? tr("Whole lake: %@", reasons) : tr("Whole stretch: %@", reasons)
     }
 

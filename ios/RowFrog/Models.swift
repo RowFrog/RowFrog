@@ -288,6 +288,7 @@ struct Reason: Codable, Hashable {
             }
         case "wind": tr("Wind")
         case "gusts": tr("Gusts")
+        case Reason.windAndGusts: tr("Wind and gusts")
         case "waves": tr("Waves")
         case "fog": tr("Fog")
         case "heavy_rain": tr("Heavy rain")
@@ -356,6 +357,7 @@ struct Reason: Codable, Hashable {
             }
         case "wind": tr("Mean wind is above the limit.")
         case "gusts": tr("Gusts are above the limit.")
+        case Reason.windAndGusts: tr("Mean wind and gusts are above the limits.")
         case "waves": tr("Waves at the launch point are too high.")
         case "fog": tr("Fog: visibility is poor.")
         case "heavy_rain": tr("Heavy rain of %@ or more in the hour.", Format.rain(4))
@@ -376,6 +378,21 @@ struct Reason: Codable, Hashable {
         case "lake_lowered": tr("The lake is let down for the winter: shallows, and a long way to the water.")
         case "lake_drained": tr("The lake is let down for the winter: too little water at the club to row.")
         default: tr("A condition this version of the app does not know yet. Updating the app shows what it is.")
+        }
+    }
+
+    /// The app's own line for mean wind and gusts both over the limits; never sent by the backend.
+    static let windAndGusts = "wind_and_gusts"
+
+    /// `reasons` with "wind" and "gusts" as one line where both are there and neither is the
+    /// user's own limit (that line says so); it takes the place of the first of them.
+    static func joiningWind(_ reasons: [Reason]) -> [Reason] {
+        let pair = reasons.filter { ["wind", "gusts"].contains($0.condition) }
+        guard pair.count == 2, !pair.contains(where: { $0.mine == true }) else { return reasons }
+        let joined = Reason(condition: windAndGusts, light: max(pair[0].light, pair[1].light))
+        return reasons.compactMap { reason in
+            guard pair.contains(reason) else { return reason }
+            return reason == pair[0] ? joined : nil
         }
     }
 
@@ -502,9 +519,11 @@ extension ForecastHour {
     /// thing as the launch point itself (fog at the Steg amber, within 1 km red), the
     /// Steg's own reason goes into the nearby one, so each thing has one line in the
     /// worse colour (owner's pick A, 22 Nov 2026). The light itself is unchanged.
+    /// Mean wind and gusts both over the app's limits read as one line, in the stricter
+    /// colour (decision 0136).
     var shownReasons: [Reason] {
-        guard let topic = reasons.first(where: { $0.condition == "nearby_water" })?.topic else { return reasons }
-        return reasons.filter { $0.condition != topic }
+        let topic = reasons.first(where: { $0.condition == "nearby_water" })?.topic
+        return Reason.joiningWind(reasons.filter { $0.condition != topic })
     }
 
     /// For a "nearby_water" reason whose thing the launch point also has as a reason:

@@ -49,6 +49,21 @@ final class NearbyAndIceLinesTests: XCTestCase {
         XCTAssertNotNil(hour(visibility: nil, reasons: [storm, Reason(condition: "thunderstorm", light: .amber)]).nearbyWithLaunchPoint(storm))
     }
 
+    /// MRC 1880, 24 Dec 2026 09:32 (owner's shot): mean wind and gusts both over the
+    /// limits read as one line in the stricter colour (decision 0136).
+    func testWindAndGustsOverTheLimitsAreOneLine() {
+        let rain = Reason(condition: "weather_warning", light: .red, topic: "rain")
+        let h = hour(visibility: 20_000, reasons: [Reason(condition: "gusts", light: .red), Reason(condition: "wind", light: .amber), rain])
+        XCTAssertEqual(h.shownReasons, [Reason(condition: Reason.windAndGusts, light: .red), rain])
+        XCTAssertEqual(h.shownReasons.first?.explanation, "Mean wind and gusts are above the limits.")
+        XCTAssertEqual(h.reasons.count, 3, "the hour's own reasons stay as they are")
+        // One of them alone, or one the user's own limit decided, keeps its own line.
+        let gusts = Reason(condition: "gusts", light: .red)
+        XCTAssertEqual(hour(visibility: nil, reasons: [gusts]).shownReasons, [gusts])
+        let mine = Reason(condition: "wind", light: .red, mine: true)
+        XCTAssertEqual(hour(visibility: nil, reasons: [gusts, mine]).shownReasons, [gusts, mine])
+    }
+
     private func forecast(water: Double?, ice: IceEstimate?) -> ClubForecast {
         var f = ClubForecast(
             clubId: "mrc-1880", lakeId: "starnberger-see", generatedAt: start,

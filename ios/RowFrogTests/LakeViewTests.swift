@@ -163,6 +163,37 @@ final class LakeViewTests: XCTestCase {
         XCTAssertEqual(hourCells.lights, [.green, .green, .amber])
     }
 
+    /// MRC 1880, 24 Dec 2026 09:33 (owner's shot): a red DWD rain warning for the whole
+    /// lake and red wind in every part. The headline names the wind first and the
+    /// warning follows as an addition (decision 0136); with calm water it stays plain.
+    func testARedLakeNamesItsOwnWindFirst() throws {
+        func view(speed: Double, gust: Double, wavesMm: Int) throws -> LakeView {
+            let source = """
+                {"lakeId": "warn-see", "name": "Warn See", "generatedAt": "2026-12-24T08:00:00+00:00", "sample": false,
+                 "attribution": [],
+                 "grid": {"south": 47.80, "west": 11.30, "dLat": 0.01, "dLon": 0.01, "cols": 1, "rows": 3, "cellM": 1000,
+                          "cells": [0, 1, 2], "cellPoint": [1, 1, 0], "cellZone": [0, 0, 1]},
+                 "zones": ["south", "north"],
+                 "outline": [[[11.295, 47.795], [11.305, 47.795], [11.305, 47.825], [11.295, 47.825]]],
+                 "points": [],
+                 "clubs": [],
+                 "hours": [{"time": "2026-12-24T08:00:00+00:00",
+                            "lakeWide": {"light": "red", "reasons": [{"condition": "weather_warning", "topic": "rain", "light": "red"}]},
+                            "lights": "222", "wavesMm": [\(wavesMm), \(wavesMm), \(wavesMm)],
+                            "wind": [{"speedMs": \(speed), "gustMs": \(gust), "fromDeg": 270, "other": 0, "visM": 30000, "storm": 0},
+                                     {"speedMs": \(speed), "gustMs": \(gust), "fromDeg": 270, "other": 0, "visM": 30000, "storm": 0}],
+                            "zones": [{"light": "red", "maxWaveM": 0.01}, {"light": "red", "maxWaveM": 0.01}]}]}
+                """
+            return try APIClient.decoder.decode(LakeView.self, from: Data(source.utf8))
+        }
+        let windy = try view(speed: 9, gust: 15, wavesMm: 20)
+        XCTAssertEqual(windy.ownRedCause(for: windy.hours[0]), .wind)
+        XCTAssertEqual(windy.headline(for: windy.hours[0]), "Too much wind on the whole lake: stay ashore")
+        let calm = try view(speed: 1, gust: 2, wavesMm: 10)
+        XCTAssertNil(calm.ownRedCause(for: calm.hours[0]))
+        XCTAssertEqual(calm.headline(for: calm.hours[0]), "Stay ashore on the whole lake")
+    }
+
     func testRasterHasOnePixelPerCell() throws {
         let view = try decode()
         let image = try XCTUnwrap(LakeRaster.image(view, hour: view.hours[0], layer: .light))

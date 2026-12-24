@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { GROUPS, limitsFor } from "../public/app/logic.js";
 import {
   decodeView, applyLakeLimits, shares, headline, stripes, stripesFall, RouteEdit, routePlanner, planRoute, bestStart, plansBetter, windRelation, pace,
-  lakeWideAt, withDaylightNow, warningFloor, zoneWarning, fineLight, shoreDistance, zoneNotes, zoneNoteText, zoneValues, meanFrom, arrowGlyph,
+  lakeWideAt, withDaylightNow, warningFloor, zoneWarning, fineLight, shoreDistance, zoneNotes, zoneNoteText, zoneValues, meanFrom, arrowGlyph, ownRedCause,
 } from "../public/app/lake.js";
 
 // A 3×1 strip of water running east, one forecast point, two zones.
@@ -361,4 +361,17 @@ test("a part's own warning colours only that part, also with a boat's own limits
   const own = applyLakeLimits(view, limitsFor(GROUPS[0], { windAmber: 9 }), false);
   assert.deepEqual(own.hours[0].lights, ["green", "green", "amber"]);
   assert.deepEqual(own.hours[0].zones.map((z) => z.light), ["green", "amber"]);
+});
+
+test("a red lake names its own wind first, the official warning follows (LakeView.redHeadline, decision 0136)", () => {
+  const rain = { light: "red", reasons: [{ condition: "weather_warning", topic: "rain", light: "red" }] };
+  const limits = { boat: GROUPS[0], custom: {} };
+  const windy = sampleView({ speeds: [12], lakeWide: rain });
+  assert.equal(ownRedCause(windy, windy.hours[0], limits), "wind");
+  assert.deepEqual(headline(windy, windy.hours[0], limits), ["Too much wind on the whole lake: stay ashore"]);
+  const calm = sampleView({ speeds: [1], lakeWide: rain });
+  assert.equal(ownRedCause(calm, calm.hours[0], limits), null);
+  assert.deepEqual(headline(calm, calm.hours[0], limits), ["Stay ashore on the whole lake"]);
+  // Without the limits (older callers) the headline stays the plain one.
+  assert.deepEqual(headline(windy, windy.hours[0]), ["Stay ashore on the whole lake"]);
 });
