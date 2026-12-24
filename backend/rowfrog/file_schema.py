@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
+from itertools import repeat
 from pathlib import Path
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "testdata" / "schema" / "v1"
@@ -105,6 +107,152 @@ def _all_fit(items: dict, values) -> bool:
     return all(any(test(v) for test in tests) for v in values)
 
 
+# ---- the quick check --------------------------------------------------------------------------
+# An all-club run writes about 1,000 files, and checking them value by value took about 40 s on the
+# Pi (decision 0094, 19 Dec 2026: runs ran out of the 30 s budget). Almost every file fits, so each
+# schema is turned once into small yes/no functions, and long arrays of plain values are checked in
+# C loops (map, isinstance, list.count) instead of one Python call per value. Only a file that doesn't
+# fit goes through problems() above, which writes its problem lines, so the results stay the same.
+
+# fits(value, null_counts, path): True when the value fits; path is the null-count path, only built
+# where a field marked "x-count-null" lies below (else None).
+Fits = Callable[[object, dict, "str | None"], bool]
+
+
+class _NeedsProblems(Exception):
+    """A schema keyword the quick check doesn't take: problems() runs and reports it."""
+
+
+def _counts_null_below(schema: dict) -> bool:
+    """Whether this schema or one below it has a field marked "x-count-null"."""
+    if schema.get("x-count-null"):
+        return True
+    below = list(schema.get("properties", {}).values())
+    for key in ("additionalProperties", "items"):
+        if isinstance(schema.get(key), dict):
+            below.append(schema[key])
+    return any(_counts_null_below(sub) for sub in below)
+
+
+def _types(schema: dict) -> list[str]:
+    return schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+
+
+# The same tests as TYPES, a little quicker: bool can't be subclassed, so "not a bool" is a type compare.
+_QUICK_TYPES = {
+    **TYPES,
+    "integer": lambda v: isinstance(v, int) and type(v) is not bool,
+    "number": lambda v: isinstance(v, (int, float)) and type(v) is not bool,
+}
+
+
+def _one_of(types: list[str]) -> Callable[[object], bool]:
+    tests = [_QUICK_TYPES[t] for t in types if t != "null"]
+    if len(tests) == 1 and len(types) == 2:  # the usual pair: a type or null
+        test = tests[0]
+        return lambda v: v is None or test(v)
+    tests = [_QUICK_TYPES[t] for t in types]
+    return tests[0] if len(tests) == 1 else (lambda v: any(test(v) for test in tests))
+
+
+# The Python classes behind the plain types, for the C-loop check of a long array. integer and number
+# also need "not a bool", as in TYPES (bool is a subclass of int).
+_PLAIN = {"string": str, "boolean": bool, "integer": int, "number": (int, float)}
+
+
+def _all_plain(types: list[str]) -> Callable[[list], bool] | None:
+    """A test that every value of an array has one of `types` (one plain type, maybe also null),
+    run in C loops; None when the types need the value-by-value way."""
+    rest = [t for t in types if t != "null"]
+    if len(rest) != 1 or rest[0] not in _PLAIN:
+        return None
+    cls, nullable, no_bool = _PLAIN[rest[0]], "null" in types, rest[0] in ("integer", "number")
+
+    def test(values: list) -> bool:
+        nones = values.count(None) if nullable else 0
+        if sum(map(isinstance, values, repeat(cls))) + nones != len(values):
+            return False
+        return not (no_bool and any(map(isinstance, values, repeat(bool))))
+    return test
+
+
+def _all_items(items: dict) -> Callable[[list], bool] | None:
+    """The quick yes for an array whose items schema says no more than a plain type (as _all_fit)."""
+    if not items.keys() <= SIMPLE or "type" not in items or items.get("x-count-null"):
+        return None
+    types = _types(items)
+    if any(t in ("object", "array") for t in types):
+        return None
+    one = _one_of(types)
+    return _all_plain(types) or (lambda values: all(map(one, values)))
+
+
+def _object_fits(schema: dict) -> Fits | None:
+    """For a dict: required keys there, each named property fits, and for a map every other key's value fits."""
+    required = tuple(schema.get("required", []))
+    named = tuple((k, _quick(sub), _counts_null_below(sub)) for k, sub in schema.get("properties", {}).items())
+    extra = schema.get("additionalProperties")
+    rest = (_quick(extra), _counts_null_below(extra)) if isinstance(extra, dict) else None
+    if not (required or named or rest):
+        return None
+    names = frozenset(k for k, _, _ in named)
+
+    def fits(value, counts, path):
+        if not all(k in value for k in required):
+            return False
+        for k, f, counted in named:
+            if k in value and not f(value[k], counts, f"{path}.{k}" if counted else None):
+                return False
+        return rest is None or _map_fits(rest, names, value, counts, path)
+    return fits
+
+
+def _map_fits(rest: tuple[Fits, bool], names: frozenset, value: dict, counts: dict, path: str | None) -> bool:
+    """Every key of a map that is not a named property fits additionalProperties."""
+    fits, counted = rest
+    return all(fits(v, counts, f"{path}.{k}" if counted else None) for k, v in value.items() if k not in names)
+
+
+def _array_fits(schema: dict) -> Fits | None:
+    """For a list or tuple: every item fits `items`, by the C-loop yes for plain items, else item by item."""
+    if "items" not in schema:
+        return None
+    item, plain, counted = _quick(schema["items"]), _all_items(schema["items"]), _counts_null_below(schema["items"])
+
+    def fits(value, counts, path):
+        if plain is not None and plain(value):
+            return True
+        return all(map(item, value, repeat(counts), repeat(f"{path}[]" if counted else None)))
+    return fits
+
+
+def _quick(schema: dict) -> Fits:
+    """The yes/no check of one schema, the same answer as `not problems(schema, value)`."""
+    if {k for k in schema if not k.startswith("x-")} - KNOWN:
+        def unknown(value, counts, path):
+            raise _NeedsProblems
+        return unknown
+    counted = bool(schema.get("x-count-null"))
+    type_ok = _one_of(_types(schema)) if "type" in schema else None
+    enum = schema.get("enum")
+    in_dict, in_list = _object_fits(schema), _array_fits(schema)
+
+    def fits(value, counts, path):
+        if counted:
+            _count_null(counts, path, value)
+        if type_ok is not None and not type_ok(value):
+            return False
+        if enum is not None and value not in enum:
+            return False
+        # As problems(): object rules apply to a dict, items rules to a list or tuple, whatever the type said.
+        if isinstance(value, dict):
+            return in_dict is None or in_dict(value, counts, path)
+        if isinstance(value, (list, tuple)):
+            return in_list is None or in_list(value, counts, path)
+        return True
+    return fits
+
+
 def _pattern(title: str) -> re.Pattern:
     parts = title.removeprefix("/v1/").split("/")
     return re.compile("/".join("[^/]+" if p.startswith("{") else re.escape(p) for p in parts) + r"\Z")
@@ -128,12 +276,15 @@ class Checker:
         self.bad = 0
         self.first: str | None = None
         self.nulls: dict[str, list[int]] = {}  # fields marked x-count-null: path -> [null, all]
+        self.quick = {name: _quick(schema) for _, name, schema in schemas}
 
     def check(self, relative: str, body) -> list[str]:
         """The problems of one file at `relative` (a path inside /v1, such as clubs/x/forecast)."""
         for pattern, name, schema in self.schemas:
             if pattern.match(relative):
                 self.checked += 1
+                if self._fits_quickly(name, body):
+                    return []
                 try:
                     found = problems(schema, body, nulls=self.nulls)
                 except UnknownKeyword as e:
@@ -144,6 +295,21 @@ class Checker:
                         self.first = f"{relative} {found[0]}"
                 return found
         return []
+
+    def _fits_quickly(self, name: str, body) -> bool:
+        """The quick check; its null counts are kept only when the file fits, since a file that
+        doesn't fit is counted again by problems()."""
+        counts: dict[str, list[int]] = {}
+        try:
+            if not self.quick[name](body, counts, "$"):
+                return False
+        except _NeedsProblems:
+            return False
+        for path, (null, total) in counts.items():
+            seen = self.nulls.setdefault(path, [0, 0])
+            seen[0] += null
+            seen[1] += total
+        return True
 
     def result(self) -> str:
         """"ok", "no-schemas", or "DIFF <file> <first problem>" (the run info's `schema`)."""

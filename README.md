@@ -97,7 +97,8 @@ the ice line shows only when ice is reported or the water is 3 °C or colder
    failed).
 3. Lake view (River or Canal view for river and canal clubs).
 4. Next 48 hours, with a feels-like column and a day header that stays in
-   place while scrolling; tapping an hour opens that hour's view. The first row, "Now", shows the light of
+   place while scrolling; tapping an hour opens that hour's view. The first row, "Now", is the hour running
+   now (hours that have ended are left out, `docs/decisions/0134`) and shows the light of
    this minute, as the top tile does. Each night's
    dark hours fold into one tinted line (lowest temperature, strongest wind,
    highest waves, all its rain), which opens on a tap. When the 48 hours end
@@ -360,11 +361,13 @@ nothing in the background; only the widgets load forecasts on their own.
 
 **Refresh on return.** Coming back to the app after more than 10 minutes
 loads the club page in front first, then every other saved club; a pull on a
-club page does the same. The header names the weather model's run and when
-the club's forecast was last updated ("Model run 06 UTC · updated 10:01",
-`docs/decisions/0039`); the club list and the widgets show the same update
-time, and when the run was ready and when the phone loaded it are in "How
-often data is updated". The website shows the same header and sheet, and loads the club page again when you come back to
+club page does the same. The header says, in local time, when the
+model run behind the first hours started and when the club's forecast was
+last updated ("Data from 14:00 · Updated 15:00", `docs/decisions/0135`,
+which replaced "Model run 06 UTC" on 21 Dec 2026); the club list and the
+widgets show the same update time, and "How often data is updated" lists
+each model run with its start, when its source published it and the hours
+it gives, and when the phone loaded the forecast. The website shows the same header and sheet, and loads the club page again when you come back to
 its tab after more than 10 minutes (it has no Refresh button); an open lake map draws the newer lake view in place, keeping its time, layer, route and position, as the app does.
 
 **Data use.** Forecasts that have not changed are not downloaded again, and

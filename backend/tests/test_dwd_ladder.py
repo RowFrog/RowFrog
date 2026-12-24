@@ -64,6 +64,9 @@ class FakeStore:
     def newest_complete(self, model, vars, steps):
         return self.runs.get(model)
 
+    def published(self, model, run):
+        return None
+
     def get(self, file, cells):
         return flat(dl.BY_NAME[file.model], len(cells), **self.over.get(file.model, {}))[file.var][file.step]
 
@@ -421,6 +424,61 @@ def test_switched_on_the_clubs_take_the_ladder_and_ask_open_meteo_nothing(monkey
     assert state.club_runs["mrc"]["model"] == "ICON-D2-RUC"
     assert state.club_runs["mrc"]["started"] == RUNS["icon-d2-ruc"].isoformat()
     assert publish.api.prepared.weather_from_dwd == {"mrc"}, "the credits name DWD itself"
+
+
+def test_unchanged_ladder_hours_keep_their_time_so_the_weather_state_is_not_rewritten(monkeypatch):
+    # 21 Dec 2026: since the ladder went live the weather state file (~6 MB) was written in every run,
+    # because every run stamped each club with its own time even when nothing had changed.
+    from types import SimpleNamespace
+
+    publish = _publish()
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    monkeypatch.setattr(publish.this_run, "ladder", _ladder_weather(publish, (47.9, 11.3)))
+    monkeypatch.setattr(publish, "_batched", lambda *a, **k: pytest.fail("asked Open-Meteo"))
+    state = publish.State(None)
+    publish.club_weather(state, [club], {"mrc"}, True, NOW)
+    first = (state.clubs["mrc"], dict(state.club_runs["mrc"]))
+    later = NOW + timedelta(minutes=30)  # the :30 run: same DWD run, same hours
+    publish.club_weather(state, [club], {"mrc"}, True, later)
+    assert (state.clubs["mrc"], state.club_runs["mrc"]) == first, "nothing changed, so nothing to write"
+    assert publish.this_run.counts.clubs["mrc"] == "fresh", "still served from the ladder"
+    ladder = _ladder_weather(publish, (47.9, 11.3))
+    ladder = ladder._replace(run=RUNS["icon-d2-ruc"] + timedelta(hours=1))  # the next RUC run, with other values
+    ladder.at[(47.9, 11.3)][0][0] = hour(NOW.replace(minute=0), 8.0, 0.2)
+    monkeypatch.setattr(publish.this_run, "ladder", ladder)
+    publish.club_weather(state, [club], {"mrc"}, True, later)
+    assert state.clubs["mrc"][0] == later and state.clubs["mrc"][1][0].temperature_c == 8.0
+    assert state.club_runs["mrc"] == {"started": ladder.run.isoformat(), "model": "ICON-D2-RUC"}, (
+        "without DWD's time the run has no ready time, never the build time")
+
+
+def test_the_club_run_is_ready_when_dwd_published_it_and_lists_every_model(monkeypatch):
+    # Decision 0135: "Data from" is the first model's run start, "ready" when DWD published the run,
+    # and the info sheet lists each model's run with the hours it gives.
+    from types import SimpleNamespace
+
+    publish = _publish()
+    point = (47.9, 11.3)
+    club = SimpleNamespace(id="mrc", launch_point=SimpleNamespace(lat=47.9, lon=11.3))
+    ladder = _ladder_weather(publish, point)
+    sources = ladder.at[point][1]
+    sources[27:48] = ["ICON-D2"] * 21
+    sources[48:] = ["ICON-EU"] * (len(sources) - 48)
+    published = RUNS["icon-d2-ruc"] + timedelta(minutes=47)
+    ladder = ladder._replace(runs={"ICON-D2-RUC": (RUNS["icon-d2-ruc"], published), "ICON-D2": (RUNS["icon-d2"], None),
+                                   "ICON-EU": (RUNS["icon-eu"], RUNS["icon-eu"] + timedelta(hours=3, minutes=10))})
+    monkeypatch.setattr(publish.this_run, "ladder", ladder)
+    monkeypatch.setattr(publish, "_batched", lambda *a, **k: pytest.fail("asked Open-Meteo"))
+    state = publish.State(None)
+    publish.club_weather(state, [club], {"mrc"}, True, NOW)
+    assert state.club_runs["mrc"] == {"started": RUNS["icon-d2-ruc"].isoformat(), "available": published.isoformat(), "model": "ICON-D2-RUC"}
+    assert publish.ladder_runs(point) == [
+        {"model": "ICON-D2-RUC", "started": RUNS["icon-d2-ruc"].isoformat(), "fromHour": 0, "toHour": 27, "available": published.isoformat()},
+        {"model": "ICON-D2", "started": RUNS["icon-d2"].isoformat(), "fromHour": 27, "toHour": 48},
+        {"model": "ICON-EU", "started": RUNS["icon-eu"].isoformat(), "fromHour": 48, "toHour": 168,
+         "available": (RUNS["icon-eu"] + timedelta(hours=3, minutes=10)).isoformat()},
+    ], "D2 without a known time has none"
+    assert publish.ladder_runs((1.0, 2.0)) == [], "a point without the ladder"
 
 
 def test_a_gap_in_the_ladder_sends_the_club_to_open_meteo(monkeypatch):

@@ -1693,6 +1693,12 @@ body.has-picture .side { border-right: none; }
 #updates.pill { margin-top: 10px; min-height: 44px; }
 .legend.cycles small { font-size: 13px; margin-top: 2px; color: var(--text); }
 .legend.cycles small.sub { color: var(--sub); }
+/* The model runs in the update cycles sheet (decision 0135). */
+table.runs { width: 100%; border-collapse: collapse; margin: 8px 0 4px; font-variant-numeric: tabular-nums; }
+table.runs th { font-size: 12px; font-weight: 600; color: var(--sub); text-align: left; padding: 4px 0; }
+table.runs td { padding: 5px 0; vertical-align: top; }
+table.runs .num { text-align: right; padding-left: 12px; white-space: nowrap; }
+table.runs small { display: block; font-size: 12px; }
 
 /* Settings › Background pictures: a club page in small with the picture (BackgroundPreview). */
 .bg-preview { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; height: 230px; padding: 16px; border-radius: 12px; overflow: hidden; background: var(--bg); box-sizing: border-box; }

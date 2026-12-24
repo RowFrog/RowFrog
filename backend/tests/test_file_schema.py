@@ -161,3 +161,116 @@ def test_past_the_time_budget_files_are_skipped_not_checked(tmp_path, monkeypatc
 def test_no_checker_no_info(monkeypatch):
     monkeypatch.setattr(publish.this_run, "schema_check", None)
     assert publish.schema_info() == {}
+
+
+def test_the_ladder_run_list_fits():
+    """Decision 0135: the ladder's runs per model, with DWD's time where known."""
+    import copy
+    body = copy.deepcopy(SAMPLE)
+    body["weatherRun"] = {"model": "ICON-D2-RUC", "started": "2026-12-21T13:00:00+00:00", "available": "2026-12-21T13:47:00+00:00",
+                          "runs": [{"model": "ICON-D2-RUC", "started": "2026-12-21T13:00:00+00:00", "available": "2026-12-21T13:47:00+00:00",
+                                    "fromHour": 0, "toHour": 27},
+                                   {"model": "ICON-D2", "started": "2026-12-21T09:00:00+00:00", "fromHour": 27, "toHour": 48}]}
+    checker = file_schema.Checker(file_schema.load())
+    assert checker.check("clubs/mrc-1880/forecast", body) == []
+    body["weatherRun"]["runs"][1]["fromHour"] = "27"
+    assert checker.check("clubs/mrc-1880/forecast", body) != []
+
+
+# ---- the quick check (fits files without problem lines; problems() runs only for a file that doesn't fit)
+
+LAKE = json.loads((ROOT / "testdata" / "api" / "v1" / "lakes" / "starnberger-see" / "view").read_text())
+WRONG = [None, "x", 1.5, 7, True, [1], {}]
+
+
+def _leaves(value, path=()):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _leaves(v, path + (k,))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            yield from _leaves(v, path + (i,))
+    if path:
+        yield path
+
+
+def _broken_copies(body, count, seed):
+    """`count` copies of `body`, each with one value somewhere replaced by a wrong one or dropped."""
+    import copy
+    import random
+    rng = random.Random(seed)
+    places = list(_leaves(body))
+    for _ in range(count):
+        broken = copy.deepcopy(body)
+        *parents, last = rng.choice(places)
+        holder = broken
+        for k in parents:
+            holder = holder[k]
+        if isinstance(holder, dict) and rng.random() < 0.2:
+            del holder[last]
+        else:
+            holder[last] = rng.choice(WRONG)
+        yield broken
+
+
+def _slow(checker, monkeypatch):
+    monkeypatch.setattr(checker, "_fits_quickly", lambda name, body: False)
+    return checker
+
+
+def _summary(checker):
+    return checker.checked, checker.bad, checker.result(), checker.nulls
+
+
+@pytest.mark.parametrize(("relative", "body"), [("clubs/mrc-1880/forecast", SAMPLE), ("lakes/starnberger-see/view", LAKE)])
+def test_the_quick_check_gives_the_same_results_as_problems(relative, body, monkeypatch):
+    files = [body, *_broken_copies(body, 300, seed=len(relative))]
+    quick = file_schema.Checker(file_schema.load())
+    slow = _slow(file_schema.Checker(file_schema.load()), monkeypatch)
+    assert [quick.check(relative, f) for f in files] == [slow.check(relative, f) for f in files]
+    assert _summary(quick) == _summary(slow)
+    assert 0 < quick.bad < len(files)
+
+
+def test_a_file_that_does_not_fit_counts_its_nulls_once():
+    """The quick check counts nulls as it goes; when the file doesn't fit, problems() counts them
+    again, so the quick counts of that file are dropped."""
+    import copy
+    body = copy.deepcopy(SAMPLE)
+    body["hours"][0]["visibilityM"] = None
+    del body["clubId"]
+    checker = file_schema.Checker(file_schema.load())
+    assert checker.check("clubs/mrc-1880/forecast", body) == ["$.clubId: missing"]
+    assert checker.nulls["$.hours[].visibilityM"][1] == len(body["hours"])
+
+
+@pytest.mark.parametrize("types", [["number"], ["integer"], ["string"], ["boolean"], ["number", "null"], ["integer", "null"],
+                                   ["string", "null"], ["number", "string"]])
+def test_plain_arrays_are_judged_as_value_by_value(types):
+    import numpy as np
+    values = [1, 2.5, -0.0, True, False, None, "x", "", np.float64(1.5), np.int64(3), [1], {}]
+    schema = {"type": "array", "items": {"type": types}}
+    for v in values:
+        array = [1, 2] if "number" in types or "integer" in types else ["a", None] if "null" in types else ["a"]
+        array = [*array, v]
+        assert file_schema._quick(schema)(array, {}, None) == (file_schema.problems(schema, array) == []), (types, v)
+        assert file_schema._quick(schema)(tuple(array), {}, None) == (file_schema.problems(schema, tuple(array)) == [])
+
+
+def test_a_map_counts_nulls_by_key_and_checks_every_other_key():
+    schema = {"type": "object", "properties": {"n": {"type": "integer"}},
+              "additionalProperties": {"type": ["number", "null"], "x-count-null": True}}
+    checker = file_schema.Checker([(file_schema._pattern("/v1/m/{id}"), "m.schema.json", schema)])
+    assert checker.check("m/1", {"n": 1, "a": None, "b[2]": 2.0}) == []
+    assert checker.nulls == {"$.a": [1, 1], "$.b[]": [0, 1]}
+    assert checker.check("m/2", {"n": 1, "a": "x"}) == ["$.a: str where the schema says number/null"]
+    assert checker.check("m/3", {"n": "1"}) == ["$.n: str where the schema says integer"]
+
+
+def test_an_enum_and_a_type_list_in_the_quick_check():
+    schema = {"type": "object", "required": ["k"], "properties": {"k": {"type": ["string", "integer", "boolean"], "enum": ["a", 1]}}}
+    quick = file_schema._quick(schema)
+    assert quick({"k": "a"}, {}, None) and quick({"k": 1}, {}, None)
+    assert not quick({"k": "b"}, {}, None) and not quick({"k": 1.5}, {}, None) and not quick({}, {}, None)
+    assert quick("a string where an object belongs", {}, None) is False
+    assert file_schema._quick({"properties": {}})("anything", {}, None)

@@ -815,9 +815,28 @@ struct SatelliteWaterReading: Codable, Hashable {
 /// A run of the weather model: when it started computing and when its
 /// forecast was ready on Open-Meteo, which the server then loads.
 struct WeatherRun: Codable, Hashable {
+    /// One model run behind part of the forecast (the DWD ladder: ICON-D2-RUC, ICON-D2, ICON-EU, ICON global).
+    struct Part: Codable, Hashable {
+        let model: String
+        let started: Date
+        /// When DWD published the run; nil when the server did not know it.
+        var available: Date? = nil
+        /// The hours it gives, counted from the hour the file was built in.
+        let fromHour: Int
+        let toHour: Int
+    }
+
     let model: String
     let started: Date
-    let available: Date
+    /// When the run was ready: on DWD for the ladder, on Open-Meteo otherwise; nil when unknown.
+    var available: Date? = nil
+    /// Ladder clubs only: every model run with the hours it gives (decision 0135).
+    var runs: [Part]? = nil
+
+    /// The runs for the update sheet: the ladder's list, else this run alone.
+    var parts: [Part] {
+        runs ?? [Part(model: model, started: started, available: available, fromHour: 0, toHour: 0)]
+    }
 }
 
 struct ClubForecast: Codable, Hashable {

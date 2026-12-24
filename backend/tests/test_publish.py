@@ -272,11 +272,13 @@ def test_only_a_busy_server_is_asked_again():
     assert not publish.busy(httpx.ConnectError("refused", request=request))
 
 
-def test_lakes_nobody_uses_load_at_four_and_sixteen():
-    offset = publish.LAKE_OTHER_OFFSET
-    assert publish.last_ready(utc(23, 15, 0), 12, offset) == utc(23, 4, 0)
-    assert publish.last_ready(utc(23, 16, 0), 12, offset) == utc(23, 16, 0)
-    assert publish.last_ready(utc(23, 2, 0), 12, offset) == utc(22, 16, 0)
+def test_lakes_nobody_uses_load_at_five_and_seventeen():
+    looks = publish.LAKE_OTHER_LOOKS
+    assert publish.due_at(utc(23, 4, 30), utc(23, 5, 0), looks)  # the 04:30 maps run no longer reloads them
+    assert not publish.due_at(utc(23, 5, 0), utc(23, 16, 30), looks)
+    assert publish.due_at(utc(23, 5, 0), utc(23, 17, 0), looks)
+    assert not publish.due_at(utc(22, 17, 0), utc(23, 4, 30), looks)
+    assert publish.due_at(None, utc(23, 4, 30), looks)
 
 
 def test_ice_map_is_looked_at_twice_a_day():
@@ -425,7 +427,16 @@ def test_other_models_load_only_for_confirmed_clubs_once_per_run(monkeypatch):
         asked.append((models, len(points)))
         return [[] for _ in points]
 
+    runs_asked = []
+
+    async def fake_run(client, model="dwd_icon_d2", timeout=None, busy_is_not_down=False):
+        runs_asked.append((model, busy_is_not_down))
+        if model == "ecmwf_ifs025":
+            raise httpx.ConnectError("no meta.json")
+        return open_meteo.ModelRun(utc(23, 12, 0), utc(23, 13, 40))
+
     monkeypatch.setattr(open_meteo, "fetch_many", fake_many)
+    monkeypatch.setattr(open_meteo, "newest_run", fake_run)
     every = list(locations.load().clubs.values())
     confirmed = [c for c in every if c.source is None]
     others = [c for c in every if c.source is not None][:5]
@@ -434,9 +445,16 @@ def test_other_models_load_only_for_confirmed_clubs_once_per_run(monkeypatch):
     assert len(asked) == 3, "one request per model"
     assert all(n == len(confirmed) for _, n in asked)
     assert {club.id for club, _ in pairs} == {c.id for c in confirmed}
+    # Each picked model's run, asked once with its weather, for the "Data from" line (decision 0135).
+    assert sorted(runs_asked) == [("ecmwf_ifs025", True), ("geosphere_arome_austria", True), ("meteoswiss_icon_ch1", True)]
+    club = confirmed[0].id
+    assert state.picked_runs[f"{club}@meteoswiss_icon_ch1"] == {
+        "started": utc(23, 12, 0).isoformat(), "available": utc(23, 13, 40).isoformat(), "model": "ICON-CH1"}
+    assert f"{club}@ecmwf_ifs025" not in state.picked_runs, "an unreadable run stays unknown"
     asked.clear()
+    runs_asked.clear()
     publish.model_weather(state, confirmed, utc(23, 15, 0))
-    assert asked == [], "nothing new until the next model run"
+    assert asked == [] and runs_asked == [], "nothing new until the next model run"
     for key in list(api.prepared.weather):
         if "@" in key:
             del api.prepared.weather[key]

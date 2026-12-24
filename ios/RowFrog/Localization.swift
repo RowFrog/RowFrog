@@ -88,7 +88,12 @@ enum German {
         "The server renews the clubs you use every 30 minutes; your phone loads them when you open or come back to the app, or pull down.":
             "Der Server erneuert deine Vereine alle 30 Minuten; dein iPhone lädt sie, wenn du die App öffnest, zu ihr zurückkehrst oder nach unten ziehst.",
         "This forecast was built at %@.": "Diese Vorhersage wurde um %@ erstellt.",
-        "This forecast: model run %@ UTC (started %@), ready at %@.": "Diese Vorhersage: Modelllauf %@ UTC (Start %@), fertig um %@.",
+        "This forecast: %@.": "Diese Vorhersage: %@.",
+        "Model run": "Modelllauf",
+        "Ready": "Fertig",
+        "%@–%@ h": "%@–%@ h",
+        "%@–%@ days": "%@–%@ Tage",
+        "Ready: when the run was published by its source (DWD or Open-Meteo).": "Fertig: wann die Quelle (DWD oder Open-Meteo) den Lauf veröffentlicht hat.",
         "Loaded on this device at %@.": "Auf dieses Gerät geladen um %@.",
         "Twice a day.": "Zweimal am Tag.",
         "Warnings, water and gauges checked at %@.": "Warnungen, Wasser und Pegel geprüft um %@.",
@@ -645,7 +650,7 @@ enum German {
         "Rising": "Steigend",
         "Steady": "Gleichbleibend",
         "Steady next 3 h": "Gleichbleibend in den nächsten 3 h",
-        "Model run %@ UTC · updated %@": "Modelllauf %@ UTC · aktualisiert %@",
+        "Data from %@ · Updated %@": "Daten von %@ · Aktualisiert %@",
         "Updated %@": "Aktualisiert %@",
         "Updating…": "Wird aktualisiert …",
         "Nobody opened this club lately, so it updates less often. From the next server update, within about 30 minutes, it updates every half hour.":

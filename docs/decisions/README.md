@@ -153,3 +153,5 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 130 | 2026-12-20 | [Lake warnings per part of the lake](0130-lake-warnings-per-part.md) |
 | 132 | 2026-12-21 | [Dynamic helpers and eight club inputs at once by default](0132-dynamic-helpers-and-eight-club-inputs-by-default.md) |
 | 133 | 2026-12-21 | [Credits name only the place's own sources](0133-credits-name-only-the-place-s-own-sources.md) |
+| 134 | 2026-12-21 | [The 48-hour table starts with the running hour](0134-the-48-hour-table-starts-with-the-running-hour.md) |
+| 135 | 2026-12-21 | ["Data from" and "Updated" in local time, each model's run in the update sheet](0135-data-from-and-updated-in-local-time.md) |

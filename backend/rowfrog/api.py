@@ -32,6 +32,7 @@ from . import (
     plain_json,
     river,
     timing,
+    tls,
     warning_links,
     water_estimate,
     water_stations,
@@ -858,7 +859,7 @@ async def _club_inputs(club: locations.Club, picked: weather_models.Choice | Non
     """Loads a club's inputs: from api.prepared or the short cache where there, else from the sources."""
     lake = _locations.lakes[club.lake_id]
     station = water_stations.for_club(club, lake)
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(verify=tls.context()) as client:
         weather, water, water_history, outlook = await _club_weather_and_water(client, club, station, now)
         if picked is not None:
             weather = await _picked_weather(client, club, picked, weather)
@@ -1080,7 +1081,7 @@ async def lake_view_inputs(lake_id: str) -> LakeViewInputs:
     clubs = _locations.clubs_on(lake_id)
     station = water_stations.for_lake(lake, clubs)
     now = _now()
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(verify=tls.context()) as client:
         cached = run.lake_views.get(lake_id)
         if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
             weather, water = cached[1]

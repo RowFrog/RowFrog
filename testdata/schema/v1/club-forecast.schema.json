@@ -1152,12 +1152,40 @@
         "model": {
           "type": "string"
         },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "available": {
+                "type": "string"
+              },
+              "fromHour": {
+                "type": "integer"
+              },
+              "model": {
+                "type": "string"
+              },
+              "started": {
+                "type": "string"
+              },
+              "toHour": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "fromHour",
+              "model",
+              "started",
+              "toHour"
+            ]
+          }
+        },
         "started": {
           "type": "string"
         }
       },
       "required": [
-        "available",
         "model",
         "started"
       ]

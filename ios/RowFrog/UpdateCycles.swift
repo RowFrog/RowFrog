@@ -123,10 +123,7 @@ struct UpdateCyclesSheet: View {
             List {
                 Section {
                     if let run {
-                        Text(
-                            tr(
-                                "This forecast: model run %@ UTC (started %@), ready at %@.", LocationPageView.runHour(run.started),
-                                Self.timeWithDay(run.started), Self.timeWithDay(run.available)))
+                        Text(tr("This forecast: %@.", LocationPageView.updatedLine(run: run, updated: checked)))
                     } else {
                         Text(tr("This forecast was built at %@.", Self.timeWithDay(min(checked, weatherAt ?? checked))))
                     }
@@ -141,6 +138,9 @@ struct UpdateCyclesSheet: View {
                     }
                 } footer: {
                     Text(tr("The server renews the clubs you use every 30 minutes; your phone loads them when you open or come back to the app, or pull down."))
+                }
+                if let run {
+                    RunsSection(parts: run.parts)
                 }
                 Section {
                     ForEach(Self.cycles) { cycle in
@@ -166,5 +166,49 @@ struct UpdateCyclesSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The model runs behind the forecast in the update cycles sheet: each with when it started and when
+/// it was ready, on DWD for the ladder's models, on Open-Meteo otherwise (decision 0135).
+struct RunsSection: View {
+    let parts: [WeatherRun.Part]
+
+    /// The hours a model gives: "0–27 h" within two days, "2–5 days" after; nil when not known.
+    static func hoursLabel(_ part: WeatherRun.Part) -> String? {
+        guard part.toHour > part.fromHour else { return nil }
+        if part.toHour <= 48 { return tr("%@–%@ h", String(part.fromHour), String(part.toHour)) }
+        let to = Int((Double(part.toHour) / 24).rounded(.up))
+        return tr("%@–%@ days", String(part.fromHour / 24), String(to))
+    }
+
+    var body: some View {
+        Section {
+            ForEach(parts, id: \.self) { part in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(part.model)
+                        if let hours = Self.hoursLabel(part) {
+                            Text(hours).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Text(UpdateCyclesSheet.timeWithDay(part.started)).monospacedDigit()
+                    Text(part.available.map { UpdateCyclesSheet.timeWithDay($0) } ?? "–")
+                        .monospacedDigit()
+                        .frame(minWidth: 52, alignment: .trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            HStack {
+                Text(tr("Model run"))
+                Spacer()
+                Text(tr("Start"))
+                Text(tr("Ready")).frame(minWidth: 52, alignment: .trailing)
+            }
+        } footer: {
+            Text(tr("Ready: when the run was published by its source (DWD or Open-Meteo)."))
+        }
     }
 }
