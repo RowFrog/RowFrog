@@ -42,9 +42,10 @@ export function fmt(n, d) {
   return Number(n || 0).toLocaleString("en", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
-// The app side's kind; the Pi's monitor page (its own service, decision 0098) by its address.
+// The app side's kind; a Pi page (service "monitor", decision 0098) by its address: the category
+// is the address's first label (monitors, monitors-rowfrog, ...), all under rowfrog.com.
 export function appKind(line) {
-  return line.service === "monitor" ? "monitor.rowfrog.com" : line.category;
+  return line.service === "monitor" ? line.category + ".rowfrog.com" : line.category;
 }
 
 // Bytes as MB (1,000,000 bytes), one decimal; "–" when nothing was counted (lines from before decision 0098).
@@ -615,7 +616,7 @@ function main() {
           ? [r.before ? fmt(r.before.calls, 1) : "–", change(r.calls, r.before ? r.before.calls : 0)]
           : ["–", change(r.requests, r.before ? r.before.requests : 0) + " (requests)"]) : [])
         .concat([fmt(r.requests), mb(r.bytes_in), mb(r.bytes_out), fmt(r.failed), fmt(r.points), r.variables.split(",").join(", ")]))), "");
-    out.push("## App side (requests to api.rowfrog.com by kind, and the Pi's monitor page)", "");
+    out.push("## App side (requests to api.rowfrog.com by kind, and the Pi pages)", "");
     out.push(v.app.length ? mdTable(["Kind", "Requests"], v.app.map((r) => [appKind(r), fmt(r.requests)])) : "None.", "");
     out.push("## Job runs", "");
     if (!v.runs.rows.length) out.push("None.", "");
@@ -788,7 +789,7 @@ const BODY = `
 <div id="place-one"></div>
 <div class="wrap"><table id="places"></table></div>
 </details>
-<h2>App side (requests to api.rowfrog.com by kind, and the Pi's monitor page)</h2>
+<h2>App side (requests to api.rowfrog.com by kind, and the Pi pages)</h2>
 <div class="wrap"><table id="app"></table></div>
 <h2>Job runs</h2>
 <p id="runs-note" class="muted"></p>

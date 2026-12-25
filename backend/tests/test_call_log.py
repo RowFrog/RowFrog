@@ -266,15 +266,22 @@ def test_app_side_from_cloudflare_analytics():
     answer = {"data": {"viewer": {"zones": [{
         "all": [{"count": 1100}], "v1": [{"count": 1000}], "club_forecast": [{"count": 150}],
         "club_models": [{"count": 30}], "lake_view": [{"count": 40}], "maps": [{"count": 600}],
-        "pictures": [{"count": 20}], "status": [{"count": 10}], "monitor": [{"count": 7}]}]}}}
+        "pictures": [{"count": 20}], "status": [{"count": 10}], "monitors": [{"count": 7}],
+        "monitors_raspiminga": [{"count": 3}]}]}}}
     assert cloudflare_usage.app_kinds(answer) == {
         "club-forecast": 120, "club-models": 30, "lake-view": 40, "maps": 600, "pictures": 20,
-        "status": 10, "other-files": 180, "backend": 100, "monitor": 7}
+        "status": 10, "other-files": 180, "backend": 100,
+        "monitors": 7, "monitors-rowfrog": 0, "monitors-raspiminga": 3, "monitors-raspiwoid": 0}
     query = cloudflare_usage.app_query()
-    assert 'monitor: httpRequestsAdaptiveGroups' in query and 'clientRequestHTTPHost: "monitor.rowfrog.com"' in query
-    # The monitor page is its own service in the call lines, never part of rowfrog-api.
-    post = call_costs.app_post({"maps": 600, "monitor": 7}, date(2026, 11, 27))
-    assert {(l["service"], l["category"], l["requests"]) for l in post["lines"]} == {("rowfrog-api", "maps", 600), ("monitor", "page", 7)}
+    # One count per Pi page address (owner 25 Dec 2026: all four).
+    for alias, host in (("monitors", "monitors.rowfrog.com"), ("monitors_rowfrog", "monitors-rowfrog.rowfrog.com"),
+                        ("monitors_raspiminga", "monitors-raspiminga.rowfrog.com"), ("monitors_raspiwoid", "monitors-raspiwoid.rowfrog.com")):
+        assert f'{alias}: httpRequestsAdaptiveGroups' in query and f'clientRequestHTTPHost: "{host}"' in query
+    assert "monitor.rowfrog.com" not in query
+    # The Pi pages are their own service in the call lines, one category per address, never part of rowfrog-api.
+    post = call_costs.app_post({"maps": 600, "monitors": 7, "monitors-raspiminga": 3, "monitors-raspiwoid": 0}, date(2026, 11, 27))
+    assert {(l["service"], l["category"], l["requests"]) for l in post["lines"]} == {
+        ("rowfrog-api", "maps", 600), ("monitor", "monitors", 7), ("monitor", "monitors-raspiminga", 3)}
     assert 'clientRequestPath_like: "/v1/lakes/%/view"' in query and "zoneTag: $z" in query
     with pytest.raises(ValueError):
         cloudflare_usage.app_kinds({"errors": [{"message": "no access"}]})

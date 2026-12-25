@@ -162,9 +162,12 @@ APP_PATHS = {
     "pictures": "/v1/%.jpg",
     "status": "/v1/status/%",
 }
-# The Pi's monitor page (Cloudflare Tunnel + Access, owner OK 6 Dec 2026): all its requests, as
-# one kind "monitor". It runs through no Worker, so this is the only place its visits are counted.
-MONITOR_HOST = "monitor.rowfrog.com"
+# The Pi pages (Cloudflare Tunnel + Access, owner OK 6 Dec 2026; addresses owner 25 Dec 2026): all
+# requests to each address, one kind per address, named by its first label. They run through no
+# Worker, so this is the only place their visits are counted.
+MONITOR_HOSTS = ("monitors.rowfrog.com", "monitors-rowfrog.rowfrog.com",
+                 "monitors-raspiminga.rowfrog.com", "monitors-raspiwoid.rowfrog.com")
+MONITOR_KINDS = {host.split(".")[0]: host for host in MONITOR_HOSTS}
 
 
 def app_query() -> str:
@@ -175,15 +178,16 @@ def app_query() -> str:
             f'{alias}: httpRequestsAdaptiveGroups(limit: 1, filter: {{datetime_geq: $s, datetime_lt: $e, '
             f'clientRequestHTTPHost: "{APP_HOST}", clientRequestPath_like: "{pattern}"}}) {{ count }}'
         )
-    parts.append(f'monitor: httpRequestsAdaptiveGroups(limit: 1, filter: {{datetime_geq: $s, datetime_lt: $e, '
-                 f'clientRequestHTTPHost: "{MONITOR_HOST}"}}) {{ count }}')
+    for kind, host in MONITOR_KINDS.items():
+        parts.append(f'{kind.replace("-", "_")}: httpRequestsAdaptiveGroups(limit: 1, filter: {{datetime_geq: $s, datetime_lt: $e, '
+                     f'clientRequestHTTPHost: "{host}"}}) {{ count }}')
     return "query($z: String!, $s: Time!, $e: Time!) { viewer { zones(filter: {zoneTag: $z}) {\n  " + "\n  ".join(parts) + "\n} } }"
 
 
 def app_kinds(answer: dict) -> dict[str, int]:
     """Requests by kind for one day: club-forecast, club-models, lake-view, maps, pictures,
-    status, other-files (the rest of /v1), backend (the jobs' /usage, /budget, /calls) and
-    monitor (every request to the Pi's monitor page, monitor.rowfrog.com)."""
+    status, other-files (the rest of /v1), backend (the jobs' /usage, /budget, /calls) and one
+    kind per Pi page address (MONITOR_KINDS: every request to it, e.g. monitors for monitors.rowfrog.com)."""
     if answer.get("errors"):
         raise ValueError(answer["errors"][0].get("message", "GraphQL error"))
     zones = answer["data"]["viewer"]["zones"]
@@ -200,7 +204,8 @@ def app_kinds(answer: dict) -> dict[str, int]:
     got["club-forecast"] = max(got["club-forecast"] - got["club-models"], 0)
     got["other-files"] = max(v1 - sum(got.values()), 0)
     got["backend"] = max(total - v1, 0)
-    got["monitor"] = n("monitor")  # another host: not part of "all", which is api.rowfrog.com
+    for kind in MONITOR_KINDS:  # other hosts: not part of "all", which is api.rowfrog.com
+        got[kind] = n(kind.replace("-", "_"))
     return got
 
 
