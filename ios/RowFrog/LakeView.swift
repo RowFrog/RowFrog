@@ -168,11 +168,14 @@ struct LakeHour: Decodable, Hashable, Identifiable {
     let wind: [LakeWind]
     /// Per part of the lake: the worst light and the highest waves in it.
     var zones: [LakeZone]
+    /// Per part of the lake, the official warnings of its shore towns that the
+    /// whole lake does not have; empty in an hour without any (decision 0130).
+    var zoneWide: [LakeWide] = []
 
     var id: Date { time }
 
     private enum CodingKeys: String, CodingKey {
-        case time, lakeWide, lights, wavesMm, wind, zones
+        case time, lakeWide, lights, wavesMm, wind, zones, zoneWide
     }
 
     init(from decoder: Decoder) throws {
@@ -184,6 +187,32 @@ struct LakeHour: Decodable, Hashable, Identifiable {
         wavesMm = try c.decode([Int].self, forKey: .wavesMm)
         wind = try c.decode([LakeWind].self, forKey: .wind)
         zones = try c.decode([LakeZone].self, forKey: .zones)
+        zoneWide = try c.decodeIfPresent([LakeWide].self, forKey: .zoneWide) ?? []
+        // The backend sends the squares raised already; the parts and any square it
+        // did not raise get the floors here too.
+        applyWarningFloor(cellZone: [])
+    }
+
+    /// The least light of part `z`: the whole lake's floor or the part's own warning.
+    func floor(ofZone z: Int) -> Light {
+        max(lakeWide.floor, z < zoneWide.count ? zoneWide[z].warningLight : .green)
+    }
+
+    /// The part's own warning, when it has one this hour.
+    func warning(ofZone z: Int) -> LakeWide? {
+        z < zoneWide.count && zoneWide[z].light > .green ? zoneWide[z] : nil
+    }
+
+    /// Raises every square and part to the official warnings that hold for it
+    /// (LakeWide.floor, and each part's own), as the backend does.
+    mutating func applyWarningFloor(cellZone: [Int]) {
+        let least = zones.indices.map(floor(ofZone:))
+        guard least.contains(where: { $0 > .green }) else { return }
+        lights = lights.indices.map { i in
+            let z = i < cellZone.count ? cellZone[i] : -1
+            return max(lights[i], z >= 0 && z < least.count ? least[z] : lakeWide.floor)
+        }
+        zones = zip(zones, least).map { LakeZone(light: max($0.light, $1), maxWaveM: $0.maxWaveM) }
     }
 
     func wave(ofCell i: Int) -> Double { Double(wavesMm[i]) / 1000 }
@@ -243,6 +272,23 @@ struct LakeWide: Decodable, Hashable {
         if light == .red { return .red }
         let cold = Condition.waterTemperature.reasonNames
         return reasons.contains { $0.light == .amber && !cold.contains($0.condition) } ? .amber : nil
+    }
+
+    /// Official warnings: a DWD lake (storm or strong-wind) or weather warning.
+    static let warningNames: Set<String> = ["lake_warning", "lake_strong_wind", "weather_warning"]
+
+    /// The least light every square and part of the lake gets this hour: amber
+    /// under an amber official warning, as the warning holds for the whole lake
+    /// (owner, 7 Dec 2026: "Ganzer See: Nebelwarnung" while only the north was
+    /// coloured). The last hour before sunset and cold water leave the squares
+    /// their own colours; a red whole lake greys them instead.
+    var floor: Light {
+        light == .red ? .green : warningLight
+    }
+
+    /// The strictest official warning among the reasons; green without one.
+    var warningLight: Light {
+        reasons.filter { Self.warningNames.contains($0.condition) }.map(\.light).max() ?? .green
     }
 
     /// The whole-lake light as it stands at `date`, inside its hour. The backend
@@ -391,6 +437,7 @@ extension LakeView {
                 return light
             }
             hour.zones = zip(hour.zones, zoneLights).map { LakeZone(light: $1, maxWaveM: $0.maxWaveM) }
+            hour.applyWarningFloor(cellZone: grid.cellZone)
             return hour
         }
         return copy
@@ -470,7 +517,7 @@ extension LakeView {
     func headline(for hour: LakeHour) -> String {
         let lake = water == .lake
         if hour.lakeWide.light == .red { return lake ? tr("Stay ashore on the whole lake") : tr("Stay ashore on the whole stretch") }
-        let ranked = zip(zones, hour.zones).sorted { ($0.1.light, $0.1.maxWaveM) < ($1.1.light, $1.1.maxWaveM) }
+        let ranked = zip(zones.indices, hour.zones).sorted { ($0.1.light, $0.1.maxWaveM) < ($1.1.light, $1.1.maxWaveM) }
         guard let best = ranked.first, let worst = ranked.last else { return "" }
         if best.1.light == worst.1.light || zones.count < 2 {
             // Every part as bad, but only near the shore or only out on open
@@ -490,7 +537,25 @@ extension LakeView {
             case .red: return lake ? tr("Stay ashore on the whole lake") : tr("Stay ashore on the whole stretch")
             }
         }
-        return tr("Calmest %@, roughest %@", LakeZoneName.phrase(best.0), LakeZoneName.phrase(worst.0))
+        // "Roughest" only when wind or waves make the worst part worse; fog or a
+        // thunderstorm is named instead (owner's MRC 1880 shot, 7 Dec 2026: "roughest
+        // in the north" with fog there and 1-2 cm waves everywhere).
+        if let cause = calmCause(ofZone: worst.0, light: worst.1.light, hour: hour) {
+            let place = LakeZoneName.phrase(zones[worst.0])
+            return best.1.light == .green
+                ? tr("%@ %@, good to row elsewhere", cause, place) : tr("%@ %@, row with care elsewhere", cause, place)
+        }
+        return tr("Calmest %@, roughest %@", LakeZoneName.phrase(zones[best.0]), LakeZoneName.phrase(zones[worst.0]))
+    }
+
+    /// What makes a part `light` when its wind and waves don't: "Fog", or the
+    /// strongest other reason; nil when wind or waves do.
+    private func calmCause(ofZone z: Int, light: Light, hour: LakeHour) -> String? {
+        guard light > .green, let r = zoneReading(z, hour: hour), max(r.waveLight, r.windLight) < light else { return nil }
+        if let warning = hour.warning(ofZone: z), warning.light == light, let first = warning.reasons.first { return first.label }
+        if r.visLight == light { return tr("Fog") }
+        if let extra = r.extra, extra.light == light { return extra.name }
+        return nil
     }
 
     /// "4–5 m/s from S, gusts up to 8 m/s".

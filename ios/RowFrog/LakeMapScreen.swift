@@ -632,8 +632,8 @@ struct LakeMapScreen: View {
             if let plan {
                 RouteBar(plan: plan).frame(height: 6)
             }
-            if let lakeWide = shown?.lakeWide, lakeWide.light > .green {
-                LakeWideBanner(lakeWide: lakeWide, water: view.water).lineLimit(panelExpanded ? nil : 1)
+            if let shown {
+                LakeWarningBanners(hour: shown, zones: view.zones, water: view.water).lineLimit(panelExpanded ? nil : 1)
             }
             coldWaterBadge
             planningControls
@@ -785,9 +785,7 @@ struct LakeMapScreen: View {
                     if !routeMode { panelRouteButton }
                 }
             }
-            if hour.lakeWide.light > .green {
-                LakeWideBanner(lakeWide: hour.lakeWide, water: view.water)
-            }
+            LakeWarningBanners(hour: hour, zones: view.zones, water: view.water)
             coldWaterBadge
             if routeMode {
                 routePanel(plan: plan, boat: boat)
@@ -845,9 +843,7 @@ struct LakeMapScreen: View {
             }
             if !routeMode { panelRouteButton }
         }
-        if hour.lakeWide.light > .green {
-            LakeWideBanner(lakeWide: hour.lakeWide, water: view.water).lineLimit(1)
-        }
+        LakeWarningBanners(hour: hour, zones: view.zones, water: view.water).lineLimit(1)
         coldWaterBadge
         Group {
             if routeMode, let plan {
@@ -1130,7 +1126,7 @@ private struct LakeViewInfo: View {
                     ))
                 Text(
                     tr(
-                        "Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares. Cold water draws the shore blue and adds the life-jacket badge to the panel."
+                        "Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares, and an amber official warning also turns every green square amber. Cold water draws the shore blue and adds the life-jacket badge to the panel."
                     ))
                 Text(
                     tr(

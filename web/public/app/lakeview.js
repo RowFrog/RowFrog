@@ -12,7 +12,7 @@ import {
 import { riverSpeed } from "./river.js";
 import { compass, matchesStandard, coldWaterKit, reasonCondition, key, sunDaysOf, dataTime } from "./logic.js";
 import {
-  decodeView, hourIndex, hourIndexKeeping, viewStale, applyLakeLimits, stripes, stripesFall, coldShore, shares, zoneTitle, headline, windSummary, maxWave,
+  decodeView, hourIndex, hourIndexKeeping, viewStale, applyLakeLimits, stripes, stripesFall, coldShore, zoneWarning, shares, zoneTitle, headline, windSummary, maxWave,
   waterKind, WATER_TEXTS, sectionEndTitle, openBounds,
   gridEdges, cellAt, cellColours, rasterPixels, fineLight, RGB, ramp, RouteEdit, routeLength, routePlanner, planRoute, bestStart, plansBetter,
   roughest, RELATION_WIND, RELATION_WAVES, pace as paceText, clubhouseOf, showsOars, shouldSplit, spotProbe, windAt, withDaylightNow,
@@ -537,7 +537,7 @@ function drawMiniMap(canvas, view, hour, clubId, layer = "light") {
 
 function headlineText(view, hour) {
   const [text, ...args] = headline(view, hour, mapLimits());
-  return t(text, ...args.map((a) => t(a)));
+  return t(text, ...args.map((a) => (typeof a === "object" ? reasonLabel(a.reason) : t(a))));
 }
 
 function windText(hour) {
@@ -548,11 +548,21 @@ function windText(hour) {
 }
 
 /** What holds for the whole lake (or river stretch) this hour, such as a DWD storm warning or darkness (LakeWideBanner). */
-function lakeWideBanner(lakeWide, view, oneLine = false) {
+/** The hour's banners: the whole lake's, then one line per part with its shore towns' own warning (decision 0130). */
+function lakeWideBanners(hour, view, oneLine = false) {
+  return lakeWideBanner(hour.lakeWide, view, oneLine)
+    + view.zones.map((z, i) => { const w = zoneWarning(hour, i); return w ? lakeWideBanner(w, view, oneLine, z) : ""; }).join("");
+}
+
+/** What holds for the whole lake (or stretch) this hour, or with `zone` for one part of it (app LakeWideBanner). */
+function lakeWideBanner(lakeWide, view, oneLine = false, zone = null) {
   if (lakeWide.light === "green") return "";
   const first = lakeWide.reasons[0];
+  const reasons = lakeWide.reasons.map(reasonLabel).join(", ");
+  const text = zone ? `${t(zoneTitle(zone, waterKind(view)))}: ${reasons}`
+    : t(waterKind(view) === "lake" ? key("Whole lake: %@") : key("Whole stretch: %@"), reasons);
   return `<p class="lake-wide ${lakeWide.light === "red" ? "red" : "orange"}${oneLine ? " one-line" : ""}">${icon(first ? CONDITION_ICONS[reasonCondition(first.condition, first.topic)] : "triangle-alert")}
-    <span>${h(t(waterKind(view) === "lake" ? key("Whole lake: %@") : key("Whole stretch: %@"), lakeWide.reasons.map(reasonLabel).join(", ")))}</span></p>`;
+    <span>${h(text)}</span></p>`;
 }
 
 /** Which boat the lake is coloured for: the ticked one (MapBoatNote). */
@@ -599,7 +609,7 @@ export async function fillLakeCard(box, lakeId, clubId, waterC) {
         <small class="sub">${h(t("Now"))}</small>
         <strong class="headline">${h(headlineText(view, hour))}</strong>
         ${stale ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(view))))}</p>` : ""}
-        ${lakeWideBanner(hour.lakeWide, view)}
+        ${lakeWideBanners(hour, view)}
         ${mapBoatNote()}
         ${zones}
         ${view.sample ? `<p class="small orange strong">${icon("triangle-alert")} ${h(t("Sample wind"))}</p>` : ""}
@@ -628,6 +638,9 @@ export async function fillLakeCard(box, lakeId, clubId, waterC) {
  * reason and the "near the shore" note follow a part on their own line. When the table is too wide each part
  * falls back to its name over its values (fitZoneTable).
  */
+/** A small warning sign after a part with an official warning of its own (app LakeZoneTable.warningMark). */
+const warnMark = (r) => (r.warned ? `<span class="zone-warn ${r.light === "red" ? "red" : "orange"}">${icon("triangle-alert")}</span>` : "");
+
 function zoneTable(view, hour, stale) {
   const limits = mapLimits();
   const notes = zoneNotes(view, hour, limits);
@@ -636,9 +649,10 @@ function zoneTable(view, hour, stale) {
     const values = zoneValues(view, hour, i, limits);
     if (!values) return null;
     const light = hour.zones[i].light;
+    const warning = zoneWarning(hour, i);
     const noteKey = notes[i]?.light === light ? zoneNoteText(notes[i]) : null;
-    const note = noteKey ? t(noteKey[0], t(noteKey[1])) : null;
-    return { name: t(zoneTitle(z, waterKind(view))), light, values, note };
+    const note = warning?.light === light ? warning.reasons.map(reasonLabel).join(", ") : noteKey ? t(noteKey[0], t(noteKey[1])) : null;
+    return { name: t(zoneTitle(z, waterKind(view))), light, values, note, warned: !!warning };
   }).filter(Boolean);
   if (!rows.length) return "";
   const raised = (light) => (light !== "green" ? ` strong ${light === "red" ? "red" : "orange"}` : "");
@@ -652,7 +666,7 @@ function zoneTable(view, hour, stale) {
   const table = `<table class="zone-table" aria-hidden="true">
     <thead><tr class="zt-icons"><th rowspan="2" class="zt-map">${icon("map")}</th><th colspan="2" class="zt-wind">${icon(CONDITION_ICONS.wind)}</th><th>${icon(CONDITION_ICONS.waves)}</th><th>${icon(CONDITION_ICONS.visibility)}</th></tr>
     <tr class="zt-units"><th class="zt-arrow">${icon("compass")}</th><th>${h(windUnit())}</th><th>${h(unitSymbol("waves"))}</th><th>${h(unitSymbol("distance"))}</th></tr></thead>
-    <tbody>${rows.map((r) => `<tr><td class="zt-name">${dot(r.light, 10, stale)}<strong>${h(r.name)}</strong></td>
+    <tbody>${rows.map((r) => `<tr><td class="zt-name">${dot(r.light, 10, stale)}<strong>${h(r.name)}</strong>${warnMark(r)}</td>
       ${arrowCell(r.values)}${numCell(r.values.wind.speedMs != null ? windPair(r.values.wind.speedMs, r.values.wind.gustMs) : "–", r.values.wind.light)}
       ${numCell(wavesNumber(r.values.waves.m), r.values.waves.light)}
       ${numCell(distanceNumber(r.values.visibility?.m), r.values.visibility?.light ?? "green")}</tr>${extras(r)}`).join("")}</tbody></table>`;
@@ -665,7 +679,7 @@ function zoneTable(view, hour, stale) {
       ...(v.visibility ? [probeItem(icon(CONDITION_ICONS.visibility), distance(v.visibility.m), v.visibility.light)] : []),
     ].join("") + extraItem(v.extra);
   };
-  const stacked = `<ul class="zones" aria-hidden="true">${rows.map((r) => `<li>${dot(r.light, 10, stale)}<span><strong>${h(r.name)}</strong>
+  const stacked = `<ul class="zones" aria-hidden="true">${rows.map((r) => `<li>${dot(r.light, 10, stale)}<span><strong>${h(r.name)}</strong>${warnMark(r)}
     <small class="zone-values">${lineValues(r.values)}</small>${r.note ? `<small class="sub zone-note">${h(r.note)}</small>` : ""}</span></li>`).join("")}</ul>`;
   const spoken = rows.map((r) => {
     const v = r.values;
@@ -1290,7 +1304,7 @@ function viewingPanel(hour) {
   }
   return `<p class="panel-head"><strong>${h(dayTime(hour.time))}</strong>${view.sample ? `<span class="small orange strong">${icon("triangle-alert")} ${h(t("Sample wind"))}</span>` : ""}${routeButton()}</p>
     ${stale ? `<p class="small orange strong">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(view))))}</p>` : ""}
-    ${lakeWideBanner(hour.lakeWide, view)}
+    ${lakeWideBanners(hour, view)}
     ${kitBadge(view)}
     ${details}
     ${legendLine()}
@@ -1312,7 +1326,7 @@ function collapsedViewing(hour, stale) {
   }
   return `<p class="panel-head"><strong>${h(dayTime(hour.time))}</strong>${view.sample ? `<span class="small orange strong">${icon("triangle-alert")} ${h(t("Sample wind"))}</span>` : ""}${routeButton()}</p>
     ${stale ? `<p class="small orange strong one-line">${icon("clock-alert")} ${h(t("Forecast out of date: from %@. Check the conditions yourself.", dayTime(dataTime(view))))}</p>` : ""}
-    ${lakeWideBanner(hour.lakeWide, view, true)}
+    ${lakeWideBanners(hour, view, true)}
     ${kitBadge(view)}
     ${line}
     ${hourStrip()}`;
@@ -1371,7 +1385,7 @@ function planningPanel(hour) {
       <button class="pill routes-button" id="routes" aria-haspopup="dialog">${icon(page.route.status === "saved" ? "bookmark-fill" : "bookmark")} ${h(t("Routes"))}</button>
     </div>`;
   return `${head}${plan ? routeBar(plan) : ""}
-    ${lakeWideBanner(hour.lakeWide, view)}
+    ${lakeWideBanners(hour, view)}
     ${kitBadge(view)}
     <div class="route-controls">
       <span class="start"><button class="tool" id="earlier" aria-label="${h(t("An hour earlier"))}" ${page.hour <= 0 ? "disabled" : ""}>${icon("chevron-left")}</button>
@@ -1935,7 +1949,7 @@ function legendSheet() {
   return `<h3>${h(layerTitle)}</h3><ul class="legend">
       ${colours}
       ${kind === "red" ? row(stripeSwatch("red", fall), t("Grey squares with red stripes: the whole lake is red (official warning or darkness), see the panel.")) : ""}
-      ${kind === "amber" ? row(stripeSwatch("amber", fall), t("Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. The squares keep their own colours.")) : ""}</ul>
+      ${kind === "amber" ? row(stripeSwatch("amber", fall), t("Amber stripes: the whole lake is amber (the last hour before sunset, official warning), see the panel. An official warning turns green squares amber; before sunset they keep their own colours.")) : ""}</ul>
     <h3>${h(t("On the map"))}</h3><ul class="legend">
       ${row(`<span class="club-mark own"></span>`, t("The club of this page"))}
       ${row(`<span class="club-mark"></span>`, t("Other clubs on the lake"))}
@@ -1956,7 +1970,7 @@ function aboutSheet() {
     ? `<p>${h(t("The view shows your club's stretch of the river: to the next weir or lock each way, or where a bigger river joins, else about 12 km upstream and 8 km downstream (10 km each way on canals). Markers show where it ends. It opens on the 10 km around your club."))}</p>`
     : "";
   return `${river}<p>${h(t("The lake is divided into small squares. For each square and hour, the app takes the wind from the nearest forecast point and works out the waves from how much open water the wind has crossed to get there."))}</p>
-    <p>${h(t("Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares. Cold water draws the shore blue and adds the life-jacket badge to the panel."))}</p>
+    <p>${h(t("Each square gets the same rowing light as a club page, from wind, gusts, waves, fog and thunderstorm risk at that square. Official warnings, darkness and cold water apply to the whole lake and are shown in the panel below the map. While they make the whole lake red, the squares turn grey with red stripes; in the last hour before sunset and under an amber official warning, fainter amber stripes are drawn over the squares, and an amber official warning also turns every green square amber. Cold water draws the shore blue and adds the life-jacket badge to the panel."))}</p>
     <p>${h(t("Waves are an estimate: there are no wave measurements on these lakes, and shelter from steep shores or currents is not taken into account."))}</p>
     <h3>${h(t("Data"))}</h3>
     ${(page.view.attribution ?? []).map((a) => `<p class="sub small">${h(creditText(a))}</p>`).join("")}`;

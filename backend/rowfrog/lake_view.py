@@ -120,6 +120,10 @@ class LakeHour:
     point_other: list[Light] = field(default_factory=list)
     # What the weather warning behind a lake-wide "weather_warning" reason is about.
     warning_topic: str | None = None
+    # Per part of the lake (Grid.zones): weather warnings of the shore towns it borders that do not
+    # already hold for the whole lake (decision 0130), and what each is about. Empty: none anywhere.
+    zone_wide: list[list[tuple[str, Light]]] = field(default_factory=list)
+    zone_warning_topic: list[str | None] = field(default_factory=list)
 
     @property
     def lake_wide_light(self) -> Light:
@@ -229,6 +233,62 @@ def _zones(points_m: list[tuple[float, float]]) -> tuple[list[str], list[int]]:
     if 90 < bearing <= 270:  # list the northern (or western) end first
         return [lo_name, "middle", hi_name], zone_of
     return [hi_name, "middle", lo_name], [2 - z for z in zone_of]
+
+
+def grid_key(grid: Grid) -> str:
+    """Changes when the lake's parts or forecast points change, so warn cells found for them are looked up again."""
+    parts = [sum(1 for z in grid.zone_of if z == i) for i in range(len(grid.zones))]
+    points = [(round(lon, 4), round(lat, 4)) for lon, lat in grid.samples]
+    return hashlib.sha256(json.dumps([grid.zones, parts, points, len(grid.outline)]).encode()).hexdigest()[:16]
+
+
+def _densified(ring: list[tuple[float, float]], step_m: float, lon0: float, lat0: float) -> list[tuple[float, float]]:
+    """The ring with points added along long edges, at most `step_m` apart: a straight shore of
+    the simplified outline can pass a whole part of the lake between two of its points."""
+    out = []
+    for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+        ax, ay = _local(*a, lon0, lat0)
+        bx, by = _local(*b, lon0, lat0)
+        n = max(1, math.ceil(math.hypot(bx - ax, by - ay) / step_m))
+        out.extend((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n))
+    return out
+
+
+def shore_runs(grid: Grid) -> list[list[list[tuple[float, float]]]]:
+    """Per part of the lake (grid.zones), the runs of the outline that border it, (lon, lat): each
+    outline point goes to the part of its nearest water cell, and consecutive points of one part
+    form a run (a run that ends where its ring starts is joined up). For the DWD warn cells of
+    the shore towns per part (dwd_warnings.fetch_lake_cells, decision 0130)."""
+    runs: list[list[list[tuple[float, float]]]] = [[] for _ in grid.zones]
+    if not grid.points:
+        return runs
+    lon0, lat0 = grid.points[0]
+    water = [_local(lon, lat, lon0, lat0) for lon, lat in grid.points]
+    for ring in grid.outline:
+        ring = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring
+        if len(ring) < 2:
+            continue
+        ring = _densified(ring, grid.cell_m, lon0, lat0)
+        parts = []
+        for lon, lat in ring:
+            x, y = _local(lon, lat, lon0, lat0)
+            nearest = min(range(len(water)), key=lambda i: (water[i][0] - x) ** 2 + (water[i][1] - y) ** 2)
+            parts.append(grid.zone_of[nearest])
+        pieces: list[tuple[int, list[tuple[float, float]]]] = []
+        for point, part in zip(ring, parts, strict=True):
+            if pieces and pieces[-1][0] == part:
+                pieces[-1][1].append(point)
+            else:
+                # The run starts at the last point of the one before, so the line has no gap.
+                pieces.append((part, ([pieces[-1][1][-1]] if pieces else []) + [point]))
+        if len(pieces) > 1 and pieces[0][0] == pieces[-1][0]:
+            part, last = pieces.pop()
+            pieces[0] = (part, last + pieces[0][1])
+        elif len(pieces) == 1:
+            pieces[0][1].append(ring[0])  # a whole ring in one part: close it
+        for part, points in pieces:
+            runs[part].append(points)
+    return runs
 
 
 def _row_crossings(rings: list[list[tuple[float, float]]], ys: list[float]) -> list[list[float]]:
@@ -604,34 +664,89 @@ class Water(NamedTuple):
 UNKNOWN_WATER = Water()  # temperature unknown, the default limits
 
 
+@dataclass(frozen=True)
+class LakeWarnings:
+    """The warnings of a lake (decision 0130): `whole` hold for all of it (DWD lake warnings, the
+    lake's own warn cell), `parts` per part of the lake those of the shore towns it borders."""
+
+    whole: Sequence[Warning] = ()
+    parts: Sequence[Sequence[Warning]] | None = None
+
+
+def _lake_warnings(warnings: Sequence[Warning] | LakeWarnings) -> LakeWarnings:
+    return warnings if isinstance(warnings, LakeWarnings) else LakeWarnings(warnings)
+
+
 def lake_hours(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    warnings: Sequence[Warning] = (),
+    warnings: Sequence[Warning] | LakeWarnings = (),
     water_temp_c: float | None = None,
     thresholds: Thresholds = Thresholds(),
 ) -> list[LakeHour]:
     """One LakeHour per forecast hour; `weather` holds one hourly list per forecast point.
 
+    `warnings` hold for the whole lake, or are LakeWarnings with those of each part too.
+
     The cells are worked out for all hours at once with numpy (_cells_numpy); without numpy,
     hour by hour and cell by cell (_lake_hours_loop). Both give the very same numbers:
     tests/test_lake_view.py compares them."""
-    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop if np is None else _cells_numpy)
+    return _lake_hours(grid, weather, _lake_warnings(warnings), Water(water_temp_c, thresholds),
+                       _cells_loop if np is None else _cells_numpy)
 
 
 def _lake_hours_loop(
     grid: Grid,
     weather: Sequence[Sequence[ForecastHour]],
-    warnings: Sequence[Warning] = (),
+    warnings: Sequence[Warning] | LakeWarnings = (),
     water_temp_c: float | None = None,
     thresholds: Thresholds = Thresholds(),
 ) -> list[LakeHour]:
     """lake_hours without numpy: hour by hour, cell by cell."""
-    return _lake_hours(grid, weather, warnings, Water(water_temp_c, thresholds), _cells_loop)
+    return _lake_hours(grid, weather, _lake_warnings(warnings), Water(water_temp_c, thresholds), _cells_loop)
 
 
-def _lake_hours(grid, weather, warnings, water: Water, cells) -> list[LakeHour]:
+def _zone_wide(lake_wide: list[tuple[str, Light]], lake_topic: str | None, zone_warnings, start, end):
+    """Per part, its towns' counting weather warning in the hour, and the lake-wide reasons and topic
+    after a warning that every part has moved to the whole lake. A part's warning no stricter
+    than one for the whole lake is left out (decision 0130)."""
+    if not zone_warnings:
+        return lake_wide, lake_topic, [], []
+    lights = [_weather_warning(list(ws), start, end) for ws in zone_warnings]
+    topics = [weather_warning_topic(list(ws), start, end) for ws in zone_warnings]
+    whole = dict(lake_wide).get("weather_warning", Light.GREEN)
+    if whole == Light.GREEN and all(light > Light.GREEN for light in lights) and len(set(topics)) == 1:
+        # Every part warned alike: that is a warning for the whole lake.
+        lake_wide = [*lake_wide, ("weather_warning", min(lights))]
+        lake_topic, whole = topics[0], min(lights)
+    zone_wide = [[("weather_warning", light)] if light > whole else [] for light in lights]
+    if not any(zone_wide):
+        return lake_wide, lake_topic, [], []
+    return lake_wide, lake_topic, zone_wide, [t if z else None for t, z in zip(topics, zone_wide, strict=True)]
+
+
+# Official warnings (decision 0130): the water they hold for is at least as bad as the warning.
+WARNING_REASONS = frozenset({"lake_warning", "lake_strong_wind", "weather_warning"})
+
+
+def _floored(grid: Grid, lights: list[Light], zone_lights: list[Light], lake_wide, zone_wide) -> tuple[list[Light], list[Light]]:
+    """The cells' and parts' lights raised to the official warnings that hold for them: the whole
+    lake's, and each part's own (owner, 7 and 20 Dec 2026: "Ganzer See: Nebelwarnung" with only the
+    north coloured). Sunset and cold water leave the cells their own colours, and so does a red
+    whole lake: the maps grey its cells and stripe them red, as before."""
+    whole = max((light for name, light in lake_wide if name in WARNING_REASONS), default=Light.GREEN)
+    if max((light for _, light in lake_wide), default=Light.GREEN) == Light.RED:
+        whole = Light.GREEN
+    least = [max([whole, *(light for name, light in z if name in WARNING_REASONS)]) for z in zone_wide] or [whole] * len(grid.zones)
+    if max(least, default=Light.GREEN) == Light.GREEN:
+        return lights, zone_lights
+    return ([max(light, least[grid.zone_of[i]]) for i, light in enumerate(lights)],
+            [max(light, floor) for light, floor in zip(zone_lights, least, strict=True)])
+
+
+def _lake_hours(grid, weather, lake_warnings: LakeWarnings, water: Water, cells) -> list[LakeHour]:
     water_temp_c, thresholds = water
+    warnings, zone_warnings = lake_warnings.whole, lake_warnings.parts
     if not weather or not weather[0]:
         return []
     centre_lon = sum(p[0] for p in grid.samples) / len(grid.samples)
@@ -672,10 +787,13 @@ def _lake_hours(grid, weather, warnings, water: Water, cells) -> list[LakeHour]:
             ).light
             for w in at_points
         ]
+        lake_wide, topic, zone_wide, zone_topic = _zone_wide(
+            wide.reasons, weather_warning_topic(list(warnings), when, end), zone_warnings, when, end)
+        cell_lights, part_lights = _floored(grid, lights[h], zone_lights[h], lake_wide, zone_wide)
         hours.append(
             LakeHour(
-                when, wide.reasons, lights[h], waves[h], at_points, zone_lights[h], zone_waves[h], point_other,
-                weather_warning_topic(list(warnings), when, end),
+                when, lake_wide, cell_lights, waves[h], at_points, part_lights, zone_waves[h], point_other,
+                topic, zone_wide, zone_topic,
             )
         )
     return hours

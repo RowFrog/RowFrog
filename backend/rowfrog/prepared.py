@@ -14,7 +14,7 @@ the publishing job without a test noticing (code review finding 4).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 
 @dataclass
@@ -30,6 +30,11 @@ class Prepared:
     outlook: dict[str, list | None] = field(default_factory=dict)
     # Local DWD warnings per club; a missing club asks DWD itself.
     local_warnings: dict[str, list] = field(default_factory=dict)
+    # Per lake, local DWD warnings from its own warn cells (decision 0130): (for the whole lake,
+    # per part of the lake). A missing lake takes each club's for its part (api.lake_warnings).
+    lake_cell_warnings: dict[str, tuple[list, list[list]]] = field(default_factory=dict)
+    # When each lake's were read: the club pages and the lake views of one run share one read.
+    lake_cells_read: dict[str, datetime] = field(default_factory=dict)
     # The last good warnings check per club: (checked at, block for the app, warnings in force),
     # kept between runs so one failed DWD answer does not blank the card (api._kept_warnings).
     last_warnings: dict[str, tuple] = field(default_factory=dict)
