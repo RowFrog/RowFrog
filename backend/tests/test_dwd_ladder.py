@@ -17,37 +17,37 @@ NOW = datetime(2026, 12, 5, 10, 20, tzinfo=UTC)
 
 def flat(model: dl.Model, n: int, **over):
     """Values for every kept step: 10 °C, wind from the west 3 m/s, rain 0.5 mm an hour."""
-    out = {}
-    for var in model.variables:
-        out[var] = {}
-        for s in dl.steps(model):
-            base = {
-                "T_2M": 283.15,
-                "U_10M": 3.0,
-                "V_10M": 0.0,
-                "VMAX_10M": 6.0,
-                "CLCT": 80.0,
-                "CLCL": 50.0,
-                "CLCM": 20.0,
-                "CLCH": 10.0,
-                "TOT_PREC": 0.5 * s,
-                "WW": 61.0,
-                "RELHUM_2M": 90.0,
-                "PMSL": 101300.0,
-                "CAPE_ML": 0.0,
-                "TD_2M": 281.65,
-                # Averages since the run began: 100 W/m² direct and 50 diffuse in every hour.
-                "ASWDIR_S": 100.0,
-                "ASWDIFD_S": 50.0,
-                "VIS": 800.0,
-                "RAIN_GSP": 0.5 * s,
-                "SNOW_GSP": 0.0,
-                "RAIN_CON": 0.0,
-                "SNOW_CON": 0.0,
-            }[var]
-            value = over.get(var, base)
-            out[var][s] = np.full(n, value(s) if callable(value) else value, dtype=np.float64)
-    return out
+    return {var: {s: one(var, s, n, **over) for s in dl.steps(model)} for var in model.variables}
+
+
+def one(var: str, step: int, n: int, **over) -> np.ndarray:
+    """flat's values of one variable at one step."""
+    base = {
+        "T_2M": 283.15,
+        "U_10M": 3.0,
+        "V_10M": 0.0,
+        "VMAX_10M": 6.0,
+        "CLCT": 80.0,
+        "CLCL": 50.0,
+        "CLCM": 20.0,
+        "CLCH": 10.0,
+        "TOT_PREC": 0.5 * step,
+        "WW": 61.0,
+        "RELHUM_2M": 90.0,
+        "PMSL": 101300.0,
+        "CAPE_ML": 0.0,
+        "TD_2M": 281.65,
+        # Averages since the run began: 100 W/m² direct and 50 diffuse in every hour.
+        "ASWDIR_S": 100.0,
+        "ASWDIFD_S": 50.0,
+        "VIS": 800.0,
+        "RAIN_GSP": 0.5 * step,
+        "SNOW_GSP": 0.0,
+        "RAIN_CON": 0.0,
+        "SNOW_CON": 0.0,
+    }[var]
+    value = over.get(var, base)
+    return np.full(n, value(step) if callable(value) else value, dtype=np.float64)
 
 
 class FakeStore:
@@ -68,7 +68,7 @@ class FakeStore:
         return None
 
     def get(self, file, cells):
-        return flat(dl.BY_NAME[file.model], len(cells), **self.over.get(file.model, {}))[file.var][file.step]
+        return one(file.var, file.step, len(cells), **self.over.get(file.model, {}))
 
     def fill(self, files, client, budget_s=None):
         self.filled.append((files.model, files.run))
