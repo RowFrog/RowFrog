@@ -156,3 +156,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 134 | 2026-12-21 | [The 48-hour table starts with the running hour](0134-the-48-hour-table-starts-with-the-running-hour.md) |
 | 135 | 2026-12-21 | ["Data from" and "Updated" in local time, each model's run in the update sheet](0135-data-from-and-updated-in-local-time.md) |
 | 136 | 2026-12-24 | [One wind line, and a red lake names its own wind or waves first](0136-one-wind-line-and-the-lake-s-own-cause-first.md) |
+| 137 | 2026-12-25 | [The Costs page counts all four Pi page addresses](0137-costs-count-all-four-pi-page-addresses.md) |
