@@ -16,7 +16,7 @@ import {
   waterKind, WATER_TEXTS, sectionEndTitle, openBounds,
   gridEdges, cellAt, cellColours, rasterPixels, fineLight, RGB, ramp, RouteEdit, routeLength, routePlanner, planRoute, bestStart, plansBetter,
   roughest, RELATION_WIND, RELATION_WAVES, pace as paceText, clubhouseOf, showsOars, shouldSplit, spotProbe, windAt, withDaylightNow,
-  zoneNotes, zoneNoteText, zoneValues, arrowGlyph, fogginess, visibilityColour, hasVisibility,
+  zoneNotes, zoneNoteText, zoneValues, arrowGlyph, fogginess, visibilityColour, hasVisibility, ownRedCause, WARNING_REASONS,
 } from "./lake.js";
 import { readTrack, shareOnWater, routeFromTrack, plannedPace } from "./rowimport.js";
 import { tip, wireTips, closeTip, bubbleTip } from "./tour.js";
@@ -550,17 +550,22 @@ function windText(hour) {
 /** What holds for the whole lake (or river stretch) this hour, such as a DWD storm warning or darkness (LakeWideBanner). */
 /** The hour's banners: the whole lake's, then one line per part with its shore towns' own warning (decision 0130). */
 function lakeWideBanners(hour, view, oneLine = false) {
-  return lakeWideBanner(hour.lakeWide, view, oneLine)
+  const alsoOfficial = ownRedCause(view, hour, mapLimits()) != null;
+  return lakeWideBanner(hour.lakeWide, view, oneLine, null, alsoOfficial)
     + view.zones.map((z, i) => { const w = zoneWarning(hour, i); return w ? lakeWideBanner(w, view, oneLine, z) : ""; }).join("");
 }
 
 /** What holds for the whole lake (or stretch) this hour, or with `zone` for one part of it (app LakeWideBanner). */
-function lakeWideBanner(lakeWide, view, oneLine = false, zone = null) {
+function lakeWideBanner(lakeWide, view, oneLine = false, zone = null, alsoOfficial = false) {
   if (lakeWide.light === "green") return "";
   const first = lakeWide.reasons[0];
   const reasons = lakeWide.reasons.map(reasonLabel).join(", ");
+  const lake = waterKind(view) === "lake";
+  // The headline names the lake's own wind or waves already: the official warning is an addition (decision 0136).
+  const addition = alsoOfficial && lakeWide.reasons.every((r) => WARNING_REASONS.includes(r.condition));
   const text = zone ? `${t(zoneTitle(zone, waterKind(view)))}: ${reasons}`
-    : t(waterKind(view) === "lake" ? key("Whole lake: %@") : key("Whole stretch: %@"), reasons);
+    : addition ? t(lake ? key("Also official: %@ for the whole lake") : key("Also official: %@ for the whole stretch"), reasons)
+    : t(lake ? key("Whole lake: %@") : key("Whole stretch: %@"), reasons);
   return `<p class="lake-wide ${lakeWide.light === "red" ? "red" : "orange"}${oneLine ? " one-line" : ""}">${icon(first ? CONDITION_ICONS[reasonCondition(first.condition, first.topic)] : "triangle-alert")}
     <span>${h(text)}</span></p>`;
 }

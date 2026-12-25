@@ -578,7 +578,18 @@ export function nearbyCondition(hour) {
 export function shownReasons(hour) {
   const reasons = hour?.reasons ?? [];
   const topic = reasons.find((r) => r.condition === "nearby_water")?.topic;
-  return topic ? reasons.filter((r) => r.condition !== topic) : reasons;
+  return joiningWind(topic ? reasons.filter((r) => r.condition !== topic) : reasons);
+}
+
+/**
+ * Mean wind and gusts both over the app's limits as one line, in the stricter colour, where neither
+ * is the user's own limit (Reason.joiningWind, decision 0136). It takes the place of the first of them.
+ */
+export function joiningWind(reasons) {
+  const pair = reasons.filter((r) => r.condition === "wind" || r.condition === "gusts");
+  if (pair.length !== 2 || pair.some((r) => r.mine)) return reasons;
+  const light = RANK[pair[0].light] >= RANK[pair[1].light] ? pair[0].light : pair[1].light;
+  return reasons.flatMap((r) => (r === pair[0] ? [{ condition: "wind_and_gusts", light }] : r === pair[1] ? [] : [r]));
 }
 
 /** Wind and gusts as the top tile shows them: the worst within 1 km while that sets the light (shownWind). */

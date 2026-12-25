@@ -308,3 +308,12 @@ test("fog at the launch point and within 1 km is one line (owner's pick A, 22 No
   assert.deepEqual(shownReasons({ reasons: [{ condition: "fog", light: "amber" }] }), [{ condition: "fog", light: "amber" }]);
   assert.deepEqual(shownReasons({}), []);
 });
+
+test("mean wind and gusts over the limits are one line in the stricter colour (decision 0136)", () => {
+  const rain = { condition: "weather_warning", light: "red", topic: "rain" };
+  const gusts = { condition: "gusts", light: "red" };
+  assert.deepEqual(shownReasons({ reasons: [gusts, { condition: "wind", light: "amber" }, rain] }), [{ condition: "wind_and_gusts", light: "red" }, rain]);
+  assert.deepEqual(shownReasons({ reasons: [gusts] }), [gusts]);
+  const mine = { condition: "wind", light: "red", mine: true };
+  assert.deepEqual(shownReasons({ reasons: [gusts, mine] }), [gusts, mine]);
+});

@@ -722,7 +722,7 @@ export function baseLabel(condition, topic = null, value = null) {
   if (condition === "nearby_water") return nearbyLabel(topic, value);
   return {
     lake_warning: t("DWD storm warning"), lake_strong_wind: t("DWD strong-wind warning"), single_cold: t("Single in cold water"),
-    freezing_water: t("Near-freezing water"), weather_warning: t("Weather warning"), wind: t("Wind"), gusts: t("Gusts"),
+    freezing_water: t("Near-freezing water"), weather_warning: t("Weather warning"), wind: t("Wind"), gusts: t("Gusts"), wind_and_gusts: t("Wind and gusts"),
     waves: t("Waves"), fog: t("Fog"), heavy_rain: t("Heavy rain"), hail: t("Hail"), thunderstorm: t("Thunderstorm risk"),
     ice: t("Ice"), daylight: t("Sun down"), twilight: t("Sunset soon"), sunset_soon: t("Sunset soon"), cold_water: t("Very cold water"),
     cool_water: t("Cold-water shock possible"), shipping_stopped: t("Shipping stopped"), high_water: t("High water"),
@@ -828,6 +828,7 @@ export function reasonExplanation(condition, light, topic = null, value = null) 
     case "weather_warning": return t("An official weather warning is out for this place.");
     case "wind": return t("Mean wind is above the limit.");
     case "gusts": return t("Gusts are above the limit.");
+    case "wind_and_gusts": return t("Mean wind and gusts are above the limits.");
     case "waves": return t("Waves at the launch point are too high.");
     case "fog": return t("Fog: visibility is poor.");
     case "heavy_rain": return t("Heavy rain of %@ or more in the hour.", rain(4));
