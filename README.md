@@ -87,7 +87,9 @@ GitHub issue, so no GitHub account is needed.
    row from then" only when that is green, otherwise "row with care" or "stay ashore after it too"
    (`docs/decisions/0121`). Reasons list red
    first, then by one fixed list of dangers, with daylight last
-   (`docs/decisions/0053`). Tapping "All values" under the sun line opens Current
+   (`docs/decisions/0053`); when mean wind and gusts are both over the app's
+   limits they share one line, "Mean wind and gusts are above the limits."
+   (`docs/decisions/0136`). Tapping "All values" under the sun line opens Current
    conditions inside the tile; tapping "Fewer values" closes it. Each club
    page starts closed and keeps its choice until the app restarts. Closed, a hidden value that counts for the light
    (thunderstorm, or ice when it matters) shows as one line under the sun line;
@@ -269,7 +271,10 @@ for the whole lake; a warning makes its water at least amber or red, and the
 banner, the parts table (⚠) and the headline name the part ("Nebelwarnung
 im Norden"). Frost, black ice and other info-only warnings colour nothing.
 The clubs on the shore list the lake's own warn area on their warnings card
-too (`docs/decisions/0130`, app and website). Stacked layer buttons at the right switch between the light,
+too (`docs/decisions/0130`, app and website). When a warning makes the whole
+lake red but every part is red from its own wind (or waves) too, the headline
+names that first ("Too much wind on the whole lake: stay ashore") and the
+warning follows as "Also official: …" (`docs/decisions/0136`). Stacked layer buttons at the right switch between the light,
 wind, waves and visibility (coloured by how foggy it is, shown when the
 forecast has visibility for each point; wind, waves, visibility is the order
 everywhere in the lake view), a slim colour strip above the panel opens the legend, a
