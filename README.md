@@ -262,7 +262,14 @@ just after sunrise (`docs/decisions/0103`). Wind, gusts, rain and visibility for
 for a tapped spot are blended from the forecast points around it (natural
 neighbour), so values change smoothly across the lake and never go beyond
 those points; hail and thunderstorms come from the nearest point. The website
-blends the same way. Stacked layer buttons at the right switch between the light,
+blends the same way. Official warnings count per part of the lake: a German lake's own DWD warn
+area (Starnberger See has one) holds for the whole lake, a shore town's
+warning for the part it borders, and a warning every part has becomes one
+for the whole lake; a warning makes its water at least amber or red, and the
+banner, the parts table (⚠) and the headline name the part ("Nebelwarnung
+im Norden"). Frost, black ice and other info-only warnings colour nothing.
+The clubs on the shore list the lake's own warn area on their warnings card
+too (`docs/decisions/0130`, app and website). Stacked layer buttons at the right switch between the light,
 wind, waves and visibility (coloured by how foggy it is, shown when the
 forecast has visibility for each point; wind, waves, visibility is the order
 everywhere in the lake view), a slim colour strip above the panel opens the legend, a
