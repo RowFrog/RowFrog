@@ -474,7 +474,7 @@ def _hook_httpx() -> None:
         return
     import httpx
 
-    from rowfrog import connection
+    from rowfrog import connection, tls
 
     _COUNTED_STREAM = _counted_stream_class(httpx)
     sync_send = httpx.HTTPTransport.handle_request
@@ -504,7 +504,7 @@ def _hook_httpx() -> None:
         for attempt in range(2):
             start = time.monotonic()
             try:
-                response = await connection.send_async(async_send, self, request)
+                response = await connection.send_async(async_send, tls.transport_for(self, request.url.host), request)
             except Exception as e:
                 _counted(request, error=e)
                 _timed(request, None, e, start)
@@ -518,7 +518,20 @@ def _hook_httpx() -> None:
 
     httpx.HTTPTransport.handle_request = handle_request
     httpx.AsyncHTTPTransport.handle_async_request = handle_async_request
+    _close_twins_too(httpx, tls)
     _HOOKED = True
+
+
+def _close_twins_too(httpx, tls) -> None:
+    """A closing transport also closes its key log twin (tls.py, decision 0139; transition code, goes
+    with that part)."""
+    async_close = httpx.AsyncHTTPTransport.aclose
+
+    async def aclose(self):
+        await tls.close_twin(self)
+        await async_close(self)
+
+    httpx.AsyncHTTPTransport.aclose = aclose
 
 
 # The stream class that counts a streamed answer's bytes as they are read (set when hooked).
