@@ -474,6 +474,8 @@ def _hook_httpx() -> None:
         return
     import httpx
 
+    from rowfrog import connection
+
     _COUNTED_STREAM = _counted_stream_class(httpx)
     sync_send = httpx.HTTPTransport.handle_request
     async_send = httpx.AsyncHTTPTransport.handle_async_request
@@ -502,7 +504,7 @@ def _hook_httpx() -> None:
         for attempt in range(2):
             start = time.monotonic()
             try:
-                response = await async_send(self, request)
+                response = await connection.send_async(async_send, self, request)
             except Exception as e:
                 _counted(request, error=e)
                 _timed(request, None, e, start)
