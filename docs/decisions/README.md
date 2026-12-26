@@ -158,3 +158,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 136 | 2026-12-24 | [One wind line, and a red lake names its own wind or waves first](0136-one-wind-line-and-the-lake-s-own-cause-first.md) |
 | 137 | 2026-12-25 | [The Costs page counts all four Pi page addresses](0137-costs-count-all-four-pi-page-addresses.md) |
 | 138 | 2026-12-26 | [DWD warn cell lookups use addresses of at most 5,000 characters](0138-dwd-lookup-addresses-at-most-5000-characters.md) |
+| 139 | 2026-12-26 | [TLS key log for the map server while the Pi records its traffic](0139-tls-key-log-for-the-map-server-during-the-capture.md) |
