@@ -194,3 +194,54 @@ def test_the_lakes_own_warn_area_shows_on_its_shore_clubs_pages(monkeypatch):
         api.prepared.lake_cell_warnings.pop(club.lake_id, None)
         api.run.warnings.pop(club.id, None)
         api.prepared.last_warnings.pop(club.id, None)
+
+
+def _lake_queries(lake_id):
+    from rowfrog import outlines
+
+    g = api.lake_grid(lake_id, outlines.load(lake_id))
+    return dwd_warnings.water_queries(g.samples), [dwd_warnings.shore_queries(runs) for runs in lake_view.shore_runs(g)]
+
+
+def test_long_shores_are_asked_in_addresses_dwd_accepts():
+    # 26 Dec 2026: DWD's front end answered 400 to every lake whose longest address had 7,129
+    # characters or more (Aussenalster 7,129 in 33 runs); river-rhein-ingelheim is the longest (12,936).
+    for lake_id in ("aussenalster", "river-rhein-ingelheim", "bodensee"):
+        water, parts = _lake_queries(lake_id)
+        queries = water + [q for part in parts for q in part]
+        assert max(dwd_warnings.address_chars(q) for q in queries) <= dwd_warnings.MAX_ADDRESS_CHARS == 5000
+    assert len(_lake_queries("river-rhein-ingelheim")[1][0]) > 1 or any(
+        len(p) > 1 for p in _lake_queries("river-rhein-ingelheim")[1]), "its long shore takes more than one query"
+
+
+def _long_shore():
+    """Three shore runs of 60 points with long decimals: about 7,000 characters in one query, as the Aussenalster."""
+    return [[(10.0 + r + i * 0.000123456789, 53.5 + i * 0.0000987654321) for i in range(60)] for r in range(3)]
+
+
+def test_a_shore_split_over_queries_keeps_every_point_and_joins_its_pieces():
+    runs = _long_shore()
+    queries = dwd_warnings.shore_queries(runs)
+    assert len(queries) > 1
+    assert all(dwd_warnings.address_chars(q) <= dwd_warnings.MAX_ADDRESS_CHARS for q in queries)
+    sent = " ".join(queries)
+    for run in runs:
+        thinned = dwd_warnings._thin(run, dwd_warnings.SHORE_POINTS_PER_QUERY)
+        assert all(f"{lat} {lon}" in sent for lon, lat in thinned), "no point of the shore is dropped"
+
+
+def test_cells_from_a_split_shore_are_joined():
+    asked = []
+
+    def dwd(request: httpx.Request) -> httpx.Response:
+        asked.append(len(str(request.url)))
+        cells = [LAKE_CELL] if len(asked) == 1 else [NORTH_TOWN] if len(asked) == 2 else [SOUTH_TOWN, NORTH_TOWN]
+        return httpx.Response(200, json={"features": [{"properties": {"WARNCELLID": c}} for c in cells]})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(dwd)) as client:
+            return await dwd_warnings.fetch_lake_cells(client, [(10.0, 53.5)], [_long_shore()])
+
+    found = asyncio.run(go())
+    assert found == dwd_warnings.LakeCells(LAKE_CELL, [[NORTH_TOWN, SOUTH_TOWN]])
+    assert len(asked) >= 3 and max(asked) <= dwd_warnings.MAX_ADDRESS_CHARS
