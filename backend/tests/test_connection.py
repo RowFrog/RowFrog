@@ -11,6 +11,7 @@ import asyncio
 import importlib.util
 import ssl
 import sys
+import types
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -153,6 +154,21 @@ def test_when_it_fails_again_the_lakes_fall_back_and_the_run_goes_on(network, fo
     state.lake_cells["starnberger-see"] = (now, "key", (809184000, [[809188000]]))
     assert asyncio.run(publish._load_lake_cells(state, {"starnberger-see": (None, "key")}, [], now)) is None
     assert "lake warnings failed, each club's count for its part: ReadError" in capsys.readouterr().out
+
+
+def test_when_a_lakes_warn_cell_lookup_fails_the_other_lakes_go_on(network, forecast_run, monkeypatch, capsys):
+    """The 11:00 CET run's path: _load_lake_cells -> fetch_lake_cells -> query -> _get, for each due lake."""
+    net = network(*[[record_layer_failure()] for _ in range(4)])  # each lake: the first try and the outage rule's second
+    monkeypatch.setattr(publish.lake_view, "shore_runs", lambda grid: [])
+    now = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
+    grid = types.SimpleNamespace(samples=[(11.33, 47.9)])
+    lakes = {"starnberger-see": (grid, "key"), "ammersee": (grid, "key")}
+    by_cell = asyncio.run(publish._load_lake_cells(publish.State(None), lakes, list(lakes), now))
+    assert by_cell == {}  # no cells known yet, so no warnings query; the run goes on
+    assert net.connects == 4
+    out = capsys.readouterr().out
+    assert "lake warn cells for starnberger-see failed: ReadError" in out
+    assert "lake warn cells for ammersee failed: ReadError" in out
 
 
 def test_other_errors_stay_as_they_are():
