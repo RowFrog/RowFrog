@@ -917,8 +917,10 @@ def lake_warnings(state: State, lake_ids: list[str], now: datetime) -> None:
 
 
 # Lakes whose warn cells (decision 0130) one run looks up at most: 1 + parts queries each, so the
-# first fill of about 314 German lakes spreads over a few runs; DWD answers them in well under a second.
+# first fill of about 314 German lakes spreads over a few runs.
 LAKE_CELL_LOOKUPS = 40
+# What a lake's lookup may fail with: a broken TLS record (ssl.SSLError) is an OSError.
+LOOKUP_ERRORS = (httpx.HTTPError, OSError, ValueError, KeyError)
 
 
 def _lake_cells_due(state: State, lake_id: str, key: str, now: datetime) -> bool:
@@ -973,20 +975,31 @@ def _lake_grids(state: State, lake_ids: list[str], now: datetime) -> tuple[dict,
 async def _load_lake_cells(state: State, grids: dict, due: list[str], now: datetime) -> dict[int, list] | None:
     """Looks up the due lakes' warn cells, then reads the warnings of every kept cell in bulk; None when that fails."""
     async with httpx.AsyncClient() as client:
-        for lake_id in due:
-            grid, key = grids[lake_id]
-            try:
-                found = await dwd_warnings.fetch_lake_cells(client, grid.samples, lake_view.shore_runs(grid))
-            except (httpx.HTTPError, ValueError, KeyError) as e:
-                print(f"  lake warn cells for {lake_id} failed: {e!r}")
-                continue
-            state.lake_cells[lake_id] = (now, key, (found.lake, found.parts))
+        await _look_up_lake_cells(client, state, grids, due, now)
         cells = {c for i in grids if i in state.lake_cells for c in _lake_cells(state, i).all()}
         try:
             return await dwd_warnings.fetch_local_warnings_for_cells(client, cells)
-        except (httpx.HTTPError, ValueError, KeyError) as e:
+        except LOOKUP_ERRORS as e:
             print(f"  lake warnings failed, each club's count for its part: {e!r}")
             return None
+
+
+async def _look_up_lake_cells(client: httpx.AsyncClient, state: State, grids: dict, due: list[str], now: datetime) -> None:
+    """Keeps each due lake's warn cells, WARN_CELL_LOOKUPS lakes at once like the clubs' (decision 0140: one after
+    another, a slow DWD made the 18:00 CET reload runs of 25 and 26 Dec 2026 wait about 10 min for 40 lakes)."""
+    gate = asyncio.Semaphore(WARN_CELL_LOOKUPS)
+
+    async def look_up(lake_id: str) -> None:
+        grid, key = grids[lake_id]
+        async with gate:
+            try:
+                found = await dwd_warnings.fetch_lake_cells(client, grid.samples, lake_view.shore_runs(grid))
+            except LOOKUP_ERRORS as e:
+                print(f"  lake warn cells for {lake_id} failed: {e!r}")
+                return
+        state.lake_cells[lake_id] = (now, key, (found.lake, found.parts))
+
+    await asyncio.gather(*(look_up(i) for i in due))
 
 
 def _lake_cells(state: State, lake_id: str) -> dwd_warnings.LakeCells:
