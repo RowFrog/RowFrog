@@ -9,6 +9,7 @@ unexpected end on raw, and httpcore maps only anyio's own errors)."""
 
 import asyncio
 import importlib.util
+import re
 import ssl
 import sys
 import types
@@ -19,7 +20,7 @@ import httpcore
 import httpx
 import pytest
 
-from rowfrog import connection, outage, source_status
+from rowfrog import connection, outage, source_status, tls
 from rowfrog.sources import dwd_warnings
 
 _spec = importlib.util.spec_from_file_location(
@@ -140,8 +141,36 @@ def test_a_raw_tls_error_while_reading_the_body_arrives_as_a_dropped_connection(
         get()
 
 
+def test_a_tls_error_while_reading_the_body_leaves_a_journal_line_even_when_a_retry_succeeds(network, monkeypatch, capsys):
+    """Without the guard dwd_warnings tries again by itself; the line is there all the same."""
+    monkeypatch.setattr(dwd_warnings, "RETRY_DELAYS_S", (0.0,))
+    head = answer(NO_WARNINGS)[: -len(NO_WARNINGS)]
+    network([head, record_layer_failure()], [answer(NO_WARNINGS)])
+    assert warnings_for([809184000]) == {809184000: []}
+    lines = [line for line in capsys.readouterr().err.splitlines() if re.search(r"\[SSL: [A-Z_]+\]", line)]
+    assert lines == [f"  tls: maps.dwd.de broke off while sending the answer: {ERROR_TEXT}"]
+
+
 def test_in_the_forecast_run_the_request_is_tried_once_more_and_the_warnings_arrive(network, forecast_run):
     net = network([record_layer_failure()], [answer(NO_WARNINGS)])
+    assert warnings_for([809184000]) == {809184000: []}
+    assert net.connects == 2
+
+
+@pytest.fixture
+def key_log_on(monkeypatch, tmp_path):
+    """The map server's TLS key log on, as while the Pi records its traffic (decision 0139)."""
+    (tmp_path / "keylog-on").touch()
+    (tmp_path / "keys").touch()
+    monkeypatch.setattr(tls, "CAPTURE_DIR", tmp_path)
+    tls.keylog_context.cache_clear()
+    yield
+    tls.keylog_context.cache_clear()
+
+
+def test_with_the_key_log_on_the_request_is_tried_once_more_too(network, forecast_run, key_log_on):
+    net = network([record_layer_failure()], [answer(NO_WARNINGS)])
+    assert tls.keylog_context() is not None
     assert warnings_for([809184000]) == {809184000: []}
     assert net.connects == 2
 

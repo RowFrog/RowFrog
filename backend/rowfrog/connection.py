@@ -15,6 +15,7 @@ maps only anyio's own errors, so the raw error got past every caller's
 from __future__ import annotations
 
 import ssl
+import sys
 
 import httpx
 
@@ -44,7 +45,11 @@ async def send_async(send, transport: httpx.AsyncBaseTransport, request: httpx.R
 
 
 class ReadErrorsAsHttpx(httpx.AsyncByteStream):
-    """An answer's body stream whose raw TLS errors arrive as httpx.ReadError (as_httpx_error)."""
+    """An answer's body stream whose raw TLS errors arrive as httpx.ReadError (as_httpx_error).
+
+    The request hook has already counted the try as answered when the headers arrived, so a TLS
+    error here would show nowhere unless the caller prints it: one journal line names the host and
+    the raw error text (the Pi project's capture script looks for "[SSL: ...]", 26 Dec 2026)."""
 
     def __init__(self, inner, request: httpx.Request) -> None:
         self.inner, self.request = inner, request
@@ -54,6 +59,7 @@ class ReadErrorsAsHttpx(httpx.AsyncByteStream):
             async for chunk in self.inner:
                 yield chunk
         except ssl.SSLError as e:
+            print(f"  tls: {self.request.url.host} broke off while sending the answer: {e}", file=sys.stderr)
             raise as_httpx_error(e, self.request) from e
 
     async def aclose(self) -> None:
