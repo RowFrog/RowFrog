@@ -1,4 +1,4 @@
-"""Lake warn cell lookups (decision 0140): several lakes at once, a time limit per run, every lookup error caught."""
+"""Lake warn cell lookups (decision 0140): several lakes at once, every lookup error caught."""
 
 import asyncio
 import importlib.util
@@ -62,18 +62,3 @@ def test_a_raw_tls_error_skips_that_lake_and_the_run_goes_on(monkeypatch, lakes,
     state = look_up(monkeypatch, lakes, answer)
     assert state.lake_cells == {}
     assert "lake warn cells for lake-0 failed: SSLError" in capsys.readouterr().out
-
-
-def test_lakes_not_done_within_the_time_limit_wait_for_the_next_run(monkeypatch, lakes, capsys):
-    monkeypatch.setattr(publish, "LAKE_CELL_BUDGET_S", 0.05)
-
-    async def answer(client, samples, shores):
-        if samples is GRID.samples and answer.calls >= publish.WARN_CELL_LOOKUPS:
-            await asyncio.sleep(1)
-        answer.calls += 1
-        return publish.dwd_warnings.LakeCells(809184000, [])
-
-    answer.calls = 0
-    state = look_up(monkeypatch, lakes, answer)
-    assert len(state.lake_cells) == publish.WARN_CELL_LOOKUPS
-    assert "lake warn cells: 2 of 10 lakes not looked up within 0.05 s, next run" in capsys.readouterr().out

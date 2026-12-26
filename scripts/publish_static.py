@@ -919,10 +919,6 @@ def lake_warnings(state: State, lake_ids: list[str], now: datetime) -> None:
 # Lakes whose warn cells (decision 0130) one run looks up at most: 1 + parts queries each, so the
 # first fill of about 314 German lakes spreads over a few runs.
 LAKE_CELL_LOOKUPS = 40
-# Lake cell lookups run WARN_CELL_LOOKUPS at once, like the clubs'; one run waits for them at most this
-# long, and lakes not done by then stay due for the next run (decision 0140: one after another, a slow
-# DWD made the 18:00 CET reload runs of 25 and 26 Dec 2026 wait about 10 min for 40 lakes).
-LAKE_CELL_BUDGET_S = 120
 # What a lake's lookup may fail with: a broken TLS record (ssl.SSLError) is an OSError.
 LOOKUP_ERRORS = (httpx.HTTPError, OSError, ValueError, KeyError)
 
@@ -989,7 +985,8 @@ async def _load_lake_cells(state: State, grids: dict, due: list[str], now: datet
 
 
 async def _look_up_lake_cells(client: httpx.AsyncClient, state: State, grids: dict, due: list[str], now: datetime) -> None:
-    """Keeps each due lake's warn cells, WARN_CELL_LOOKUPS lakes at once, for at most LAKE_CELL_BUDGET_S."""
+    """Keeps each due lake's warn cells, WARN_CELL_LOOKUPS lakes at once like the clubs' (decision 0140: one after
+    another, a slow DWD made the 18:00 CET reload runs of 25 and 26 Dec 2026 wait about 10 min for 40 lakes)."""
     gate = asyncio.Semaphore(WARN_CELL_LOOKUPS)
 
     async def look_up(lake_id: str) -> None:
@@ -1002,12 +999,7 @@ async def _look_up_lake_cells(client: httpx.AsyncClient, state: State, grids: di
                 return
         state.lake_cells[lake_id] = (now, key, (found.lake, found.parts))
 
-    try:
-        async with asyncio.timeout(LAKE_CELL_BUDGET_S):
-            await asyncio.gather(*(look_up(i) for i in due))
-    except TimeoutError:
-        left = [i for i in due if i not in state.lake_cells or state.lake_cells[i][0] != now]
-        print(f"  lake warn cells: {len(left)} of {len(due)} lakes not looked up within {LAKE_CELL_BUDGET_S} s, next run")
+    await asyncio.gather(*(look_up(i) for i in due))
 
 
 def _lake_cells(state: State, lake_id: str) -> dwd_warnings.LakeCells:
