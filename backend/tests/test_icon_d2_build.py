@@ -48,9 +48,18 @@ VALUES = {"T_2M": 289.15, "U_10M": -3.0, "V_10M": -4.0, "VMAX_10M": 8.0, "RELHUM
           "PMSL": 101_300.0, "VIS": 30_000.0}
 
 
+# The steps the tests build: hourly steps, the switch to 3-hourly steps and a 3-hourly one. All of
+# STEPS (41) made each build take about a second; test_the_newest_complete_run_is_read_and_written_per_tile
+# still builds them all.
+ALL_STEPS = maps.STEPS
+FEW_STEPS = [0, 1, 2, 24, 27, 30]
+
+
 @pytest.fixture
 def dwd(monkeypatch):
-    """A fake opendata.dwd.de: the 12 UTC run is not complete yet, the 09 UTC run is."""
+    """A fake opendata.dwd.de: the 12 UTC run is not complete yet, the 09 UTC run is. Maps are built for
+    FEW_STEPS only."""
+    monkeypatch.setattr(maps, "STEPS", FEW_STEPS)
     cache: dict[tuple[str, int], bytes] = {}
     asked = []
 
@@ -83,7 +92,8 @@ def layers(path, name):
     return np.frombuffer(raw, dtype=np.uint8).reshape(len(maps.STEPS), maps.ROWS, maps.COLS) if name != "windDirection" else raw
 
 
-def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd):
+def test_the_newest_complete_run_is_read_and_written_per_tile(tmp_path, dwd, monkeypatch):
+    monkeypatch.setattr(maps, "STEPS", ALL_STEPS)
     now = datetime(2026, 11, 3, 13, 5, tzinfo=UTC)
     run = maps.build(tmp_path, [CLUB], now)
     assert run == datetime(2026, 11, 3, 9, tzinfo=UTC)
