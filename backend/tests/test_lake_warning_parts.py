@@ -206,12 +206,12 @@ def _lake_queries(lake_id):
 def test_long_shores_are_asked_in_addresses_dwd_accepts():
     # 26 Dec 2026: DWD's front end answered 400 to every lake whose longest address had 7,129
     # characters or more (Aussenalster 7,129 in 33 runs); river-rhein-ingelheim is the longest (12,936).
-    for lake_id in ("aussenalster", "river-rhein-ingelheim", "bodensee"):
-        water, parts = _lake_queries(lake_id)
+    asked = {lake_id: _lake_queries(lake_id) for lake_id in ("aussenalster", "river-rhein-ingelheim", "bodensee")}
+    for water, parts in asked.values():
         queries = water + [q for part in parts for q in part]
         assert max(dwd_warnings.address_chars(q) for q in queries) <= dwd_warnings.MAX_ADDRESS_CHARS == 5000
-    assert len(_lake_queries("river-rhein-ingelheim")[1][0]) > 1 or any(
-        len(p) > 1 for p in _lake_queries("river-rhein-ingelheim")[1]), "its long shore takes more than one query"
+    rhine_parts = asked["river-rhein-ingelheim"][1]
+    assert any(len(p) > 1 for p in rhine_parts), "its long shore takes more than one query"
 
 
 def _long_shore():
