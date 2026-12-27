@@ -21,12 +21,15 @@ of old code (#974 touched 41 lines, 78 % covered).
 import json
 import os
 import re
-import subprocess
 import sys
+from pathlib import Path
 
 LEAST = 80.0
 # Fewer counted lines than this: a share of a handful of lines says little, so it only reports.
 MIN_LINES = 10
+# The repository root, from this file's place (scripts/), not from git: the Pi's push gate runs the
+# tests in a git-archive export, which has no .git (failed there 14-16 Dec 2026).
+ROOT = str(Path(__file__).resolve().parents[1])
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -109,8 +112,7 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError):
         print("### Changed lines covered\n\nNo coverage numbers: the tests did not run.")
         return 0
-    root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
-    text, passed = report(changed_lines(sys.stdin.read()), measured(coverage, root, os.getcwd()), only_report)
+    text, passed = report(changed_lines(sys.stdin.read()), measured(coverage, ROOT, os.getcwd()), only_report)
     print(text, end="")
     return 0 if passed else 1
 

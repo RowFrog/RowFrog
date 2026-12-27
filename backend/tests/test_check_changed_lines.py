@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -120,3 +121,17 @@ def test_main_reads_stdin(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO(DIFF))
     assert check.main(["x", str(coverage)]) == 0
     assert "No changed line" in capsys.readouterr().out
+
+
+def test_runs_without_git(tmp_path):
+    # The Pi's push gate tests each commit in a git-archive export: no .git, so the root comes from the script's place.
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "backend").mkdir()
+    script = tmp_path / "scripts" / "check_changed_lines.py"
+    script.write_text((ROOT / "scripts" / "check_changed_lines.py").read_text(encoding="utf-8"), encoding="utf-8")
+    coverage = tmp_path / "backend" / "coverage.json"
+    coverage.write_text(json.dumps({"files": {"rowfrog/a.py": {"executed_lines": [1, 2], "missing_lines": [3]}}}))
+    done = subprocess.run([sys.executable, str(script), str(coverage)], input="+++ b/backend/rowfrog/a.py\n@@ -0,0 +1,3 @@\n",
+                          capture_output=True, text=True, cwd=tmp_path / "backend", env={**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp_path.parent)})
+    assert done.returncode == 0, done.stderr
+    assert "2 of 3 changed lines" in done.stdout and "`backend/rowfrog/a.py` | 2 of 3 | 3 |" in done.stdout
