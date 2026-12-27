@@ -143,7 +143,11 @@ def test_forecast_reports_sun_times_and_sun_up(monkeypatch):
     async def no_water_history(*args, **kwargs):
         return None, []
 
+    async def no_air_days(*args, **kwargs):
+        return []
+
     monkeypatch.setattr(api.gkd, "fetch_recent", no_water_history)
+    monkeypatch.setattr(api.open_meteo, "fetch_daily_mean", no_air_days)  # no live Open-Meteo call
     monkeypatch.setattr(api, "_warnings", no_warnings)
     api.run.forecasts.clear()
     body = TestClient(api.app).get("/clubs/mrc-1880/forecast").json()
