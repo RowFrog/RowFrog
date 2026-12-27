@@ -1,7 +1,7 @@
 # 0139. TLS key log for the map server while the Pi records its traffic
 
 - Date: 2026-12-26
-- Status: accepted (owner, 26 Dec 2026, in the thread on DWD connection errors: "Yes, do so", after asking whether the key log helps in the first round)
+- Status: ended 27 Dec 2026 (accepted by the owner 26 Dec 2026, in the thread on DWD connection errors: "Yes, do so", after asking whether the key log helps in the first round). The capture ended by itself on 26 Dec 2026 at 23:10 CET after its third kept error; its kept folders were copied on 27 Dec 2026, and the key log code was removed in the next release.
 - Where: `backend/rowfrog/tls.py` (`keylog_context`, `transport_for`, `close_twin`), `backend/rowfrog/source_status.py` (the async transport hook).
 - Ends: transition code. It goes in the next release once the capture of the map server's traffic has ended (14 days, or 3 kept errors) and its kept folders are copied; every connection then uses the shared TLS setup again, as before this decision.
 
