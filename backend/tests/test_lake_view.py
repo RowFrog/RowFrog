@@ -91,8 +91,12 @@ def test_lake_view_endpoint(monkeypatch):
     async def no_warnings(client, club, now):
         return {"status": "ok", "lakeArea": None, "items": []}, []
 
+    async def no_water_history(*args, **kwargs):
+        return None, []
+
     monkeypatch.setattr(open_meteo, "fetch_many", fake_fetch_many)
     monkeypatch.setattr(api.gkd, "fetch_latest", no_water)
+    monkeypatch.setattr(api.gkd, "fetch_recent", no_water_history)  # no live GKD call
     monkeypatch.setattr(api, "_warnings", no_warnings)
     api.run.lake_views.clear()
     body = TestClient(api.app).get("/lakes/starnberger-see/view").json()
