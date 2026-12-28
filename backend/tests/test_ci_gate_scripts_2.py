@@ -133,6 +133,16 @@ def test_versions_xcodegen_reads_the_last_word(tmp_path, monkeypatch):
     assert check_versions.check_xcodegen() == [(False, "XcodeGen 2.44.0, pinned 2.45.1 (.xcodegen-version)")]
 
 
+def test_versions_uv_reads_the_second_word(tmp_path, monkeypatch):
+    bin_dir = pins(tmp_path, monkeypatch, {".uv-version": "0.14.0\n"})
+    monkeypatch.delenv("UV", raising=False)
+    assert check_versions.check_uv() == [(False, "uv: not installed, pinned 0.14.0 (.uv-version)")]
+    tool(bin_dir, "uv", "uv 0.14.0 (MacPorts 2026-12-24 aarch64-apple-darwin)")
+    assert check_versions.check_uv() == [(True, "uv 0.14.0 (.uv-version)")]
+    tool(bin_dir, "uv", "uv 0.13.10")
+    assert check_versions.check_uv() == [(False, "uv 0.13.10, pinned 0.14.0 (.uv-version)")]
+
+
 def test_versions_npm_ignores_other_platforms_builds_but_not_a_wrong_version(tmp_path, monkeypatch):
     lock = {"packages": {"": {}, "node_modules/wrangler": {"version": "4.1.0"},
                          "node_modules/@esbuild/darwin-arm64": {"version": "0.25.0", "optional": True}}}

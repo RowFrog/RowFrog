@@ -6,7 +6,7 @@ everywhere", decision 0055) and prints one line per item:
     DIFF   Node v22.23.4, pinned 22.23.5 (.nvmrc)
 
     python3 scripts/check_versions.py [--env DIR] [--extras dev,satellite]
-                                      [--node] [--npm] [--xcodegen]
+                                      [--node] [--npm] [--xcodegen] [--uv]
                                       [--summary FILE]
 
 --env      the Python environment to check against backend/uv.lock (its Python
@@ -16,6 +16,7 @@ everywhere", decision 0055) and prints one line per item:
 --node     check `node --version` against .nvmrc.
 --npm      check node_modules against package-lock.json.
 --xcodegen check `xcodegen --version` against .xcodegen-version (the Mac).
+--uv       check `uv --version` against .uv-version (the Mac's MacPorts uv).
 --summary  also append the lines as a Markdown table to FILE (GitHub's
            $GITHUB_STEP_SUMMARY).
 Exits 1 if anything differs, 0 if all is the same. Runs on Python 3.9+ with
@@ -86,6 +87,16 @@ def check_xcodegen() -> list[tuple[bool, str]]:
     return [(have == want, f"XcodeGen {have}" + ("" if have == want else f", pinned {want}") + " (.xcodegen-version)")]
 
 
+def check_uv() -> list[tuple[bool, str]]:
+    want = pinned(".uv-version")
+    uv = os.environ.get("UV") or shutil.which("uv")
+    if not uv:
+        return [(False, f"uv: not installed, pinned {want} (.uv-version)")]
+    out = subprocess.run([uv, "--version"], capture_output=True, text=True).stdout.split()
+    have = out[1] if len(out) > 1 else "unknown"  # "uv 0.14.0 (MacPorts 2026-12-24 aarch64-apple-darwin)"
+    return [(have == want, f"uv {have}" + ("" if have == want else f", pinned {want}") + " (.uv-version)")]
+
+
 def check_npm() -> list[tuple[bool, str]]:
     lock = json.loads((TOP / "package-lock.json").read_text())["packages"]
     installed_file = TOP / "node_modules" / ".package-lock.json"
@@ -113,6 +124,7 @@ def main() -> int:
     ap.add_argument("--node", action="store_true")
     ap.add_argument("--npm", action="store_true")
     ap.add_argument("--xcodegen", action="store_true")
+    ap.add_argument("--uv", action="store_true")
     ap.add_argument("--summary", type=Path)
     a = ap.parse_args()
     rows: list[tuple[bool, str]] = []
@@ -124,6 +136,8 @@ def main() -> int:
         rows += check_npm()
     if a.xcodegen:
         rows += check_xcodegen()
+    if a.uv:
+        rows += check_uv()
     for ok, text in rows:
         print(("same   " if ok else "DIFF   ") + text)
     if a.summary:
