@@ -94,14 +94,7 @@ struct LakeViewCard: View {
             Text(view.headline(for: hour))
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
-            if view.isStale {
-                Label(
-                    tr("Forecast out of date: from %@. Check the conditions yourself.", Format.dayTime(view.dataTime)),
-                    systemImage: "clock.badge.exclamationmark"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.orange)
-            }
+            LakeStaleLine(view: view)
             // While the colours are drawn off the main thread (owner, 4 Dec 2026, as in the mock-ups).
             if coloursPending {
                 Text(tr("Colours coming…"))
@@ -128,6 +121,20 @@ struct LakeViewCard: View {
             // title row says so, as on the value tiles (owner, 13 Nov 2026).
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "Forecast out of date: from …" while the lake view is more than 3 hours old, on the
+/// tile, the map's panel and the route summary alike (as the website does).
+struct LakeStaleLine: View {
+    let view: LakeView
+
+    var body: some View {
+        if let note = view.staleNote() {
+            Label(note, systemImage: "clock.badge.exclamationmark")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.orange)
+        }
     }
 }
 

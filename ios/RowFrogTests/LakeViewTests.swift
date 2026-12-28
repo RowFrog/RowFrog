@@ -26,6 +26,16 @@ final class LakeViewTests: XCTestCase {
         try APIClient.decoder.decode(LakeView.self, from: Data(json.utf8))
     }
 
+    /// Screenshot comparison of 27 Dec 2026: the lake map's panel had no "Forecast out of date"
+    /// line while the website's had. Tile, map panel and route summary share this line.
+    func testAnOldLakeViewSaysItIsOutOfDate() throws {
+        let view = try decode()
+        XCTAssertNil(view.staleNote(at: view.generatedAt.addingTimeInterval(2 * 3600)))
+        let note = try XCTUnwrap(view.staleNote(at: view.generatedAt.addingTimeInterval(4.5 * 3600)))
+        XCTAssertTrue(note.hasPrefix("Forecast out of date: from "), note)
+        XCTAssertTrue(note.contains(Format.dayTime(view.dataTime)), note)
+    }
+
     /// Stale copies audit #12 (12 Dec 2026): a lake view loaded again while the map is open
     /// keeps the picked time, not its place in the list.
     func testAReloadedLakeViewKeepsThePickedTime() {
