@@ -449,6 +449,19 @@ How on the Mac: app shots with XCUITest or `simctl` (never the Claude app's Simu
 
 Sideways shots (iPhone and iPad, app and Mobile Safari) come from `ShotPlanTests` in `ios/RowFrogUITests` (owner, 21 Dec 2026): the test turns the device with `XCUIDevice.shared.orientation`, so no Simulator window opens. It reads a plan file (`{"orientation": "landscape", "out": "<folder>", "items": [{"name": "club-2-warnings-light", "args": ["-RWScrollTo", "warnings", ...]}, {"name": "...", "safari": true, "url": "http://localhost:8780/seed?..."}]}`; `wait` is the settle time in seconds, default 8), launches the app with each item's launch arguments (or Mobile Safari with its URL) and writes `<out>/<name>.png`; the folder must be writable by the Simulator (`chmod 777`). Run it on a build from `xcodebuild build-for-testing`: `TEST_RUNNER_RW_SHOT_PLAN=<plan.json> xcodebuild test-without-building -xctestrun <file> -destination id=<udid> -only-testing:RowFrogUITests/ShotPlanTests/testShotsFromPlan`. Without `RW_SHOT_PLAN` (CI, a normal test run) it is skipped. The weekly set (21 Dec 2026: 368 pictures, 16 parts, headless) uses it for the four sideways parts that `simctl` cannot turn: iPad app with and without the list, and Mobile Safari on iPhone and iPad, one Safari shot per run with Safari's tabs cleared before each; portrait and the iPhone app sideways (`-RWLandscape YES`) still go through `simctl`. Card by card: the app scrolls with `-RWScrollTo <card>`, the website with the seed's `card=` selector, so each row shows the same card on every platform.
 
+Setup for the next weekly runs (owner, 28 Dec 2026, to be adjusted from run to run):
+
+- Data: each block (one device in one theme) takes a fresh read-only copy of the Pi's `/v1` right before it starts, never while the Pi is publishing. The app, Mobile Safari and Chromium in that block share that copy.
+- Age: no block runs past the copy's `generatedAt` + 3 h. After that, app and website show "Forecast out of date", and the app cannot freeze its clock. `measurement.json` records `generatedAt` per block.
+- Plan: built from decision 0033 and this matrix, not copied from last week's scripts, and sent as a matrix with counts before shooting.
+- The full weekly set includes:
+  - desktop Chromium at 1280×800, 1920×1080, 1400×1000, 1000×800 and 820×1000;
+  - the Home Screen web app as Chromium standalone emulation on phone and tablet;
+  - iPad web with the list shown and hidden;
+  - Chromium at Chrome's visible height on iPhone and iPad;
+  - the background picture with frosted and with solid tiles.
+- Running: the Chromium parts may run alongside the Simulator parts. The run holds `caffeinate -i -s -w <run pid>` so the Mac stays awake. Big desktop windows get a 90 s timeout.
+
 ## Same versions everywhere (owner, 20 Nov 2026)
 
 One version of each tool and package on GitHub, the Mac and the Pi, each kept in exactly one file; a bump is a PR that changes that file, and every system takes it from main.
