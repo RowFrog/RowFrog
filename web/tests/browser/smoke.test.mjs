@@ -178,6 +178,9 @@ test("the club page shows the sample forecast and every tile opens its value pag
     return tiles.length >= 8 && tiles;
   }, sel, { timeout: 20000 });
   const tiles = await found.jsonValue();
+  // The rowing hours carry no UV index: the tile takes it from the outlook's hour, as the app (28 Dec 2026: "–").
+  const uv = await page.locator(`${sel}[data-tile="uvIndex"] .tile-body`).first().innerText();
+  assert.match(uv, /^2\s+Max 2 · /, `UV tile: ${uv}`);
   for (const tile of new Set(tiles)) {
     await page.locator(`${sel}[data-tile="${tile}"]`).first().click();
     await page.waitForFunction((t) => location.hash.includes(`/value/${t}`), tile);
@@ -552,10 +555,12 @@ test("a refused forecast shows No forecast, and a failed update keeps the foreca
   const shows = (sel, text) => page.waitForFunction(([selector, want]) => document.querySelector(selector)?.innerText.includes(want), [sel, text], { timeout: 20000 });
   // The page draws twice on opening (both tries are refused); wait until it has settled.
   await page.waitForLoadState("networkidle");
-  await shows(".loading", "No forecast: server refused the download (error 403)");
+  // As the app (ContentUnavailableView): "No forecast", the reason, and a plain Try again.
+  await shows(".unavailable", "No forecast");
+  await shows(".unavailable", "refused to hand out the forecast (error 403)");
   // Try again works once the server answers, then a failed update keeps what is shown (loadable in logic.js).
   refused.delete(path);
-  await page.locator(".loading #retry").click();
+  await page.locator(".unavailable #retry").click();
   await page.locator(".card.now").first().waitFor({ timeout: 20000 });
   await page.locator("#updated-line").waitFor({ state: "attached", timeout: 20000 });
   refused.add(path);

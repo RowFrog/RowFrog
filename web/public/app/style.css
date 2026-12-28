@@ -75,6 +75,12 @@ h1.large { font-size: 34px; font-weight: 700; margin: 4px 0 12px; }
 .card-title.opens .i:last-child { width: 12px; height: 12px; stroke-width: 3; }
 .info { color: var(--accent); font-size: 18px; line-height: 1; }
 .card.loading { text-align: center; padding: 40px 14px; font-size: 20px; font-weight: 600; }
+/* No forecast for a club (ContentUnavailableView in the app): on the page's background, not in a card. */
+.unavailable { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 20px; text-align: center; }
+.unavailable .unavailable-icon { width: 56px; height: 56px; color: var(--sub); stroke-width: 1.6; margin-bottom: 8px; }
+.unavailable h2 { margin: 0; font-size: 22px; font-weight: 700; }
+.unavailable p { margin: 0; max-width: 34em; font-size: 17px; }
+.unavailable button.link { margin-top: 8px; font-size: 17px; background: none; border: 0; padding: 8px; cursor: pointer; }
 /* Stand-in cards while the first forecast loads with nothing kept (LoadingCards and LoadingSweep
    in the app, decision 0046): shapes in place of values, with a soft band of light running over them. */
 .shimmer .sh { display: block; background: color-mix(in srgb, var(--sub) 22%, transparent); border-radius: 6px; position: relative; overflow: hidden; }
