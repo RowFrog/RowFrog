@@ -789,8 +789,9 @@ function drawClubPage(id, club, saved, name, isHome, alive) {
   const failure = state?.failure ? refreshFailure(state.failure, isOwn(id)) : null;
   if (!raw) {
     root.querySelector(".club-head .loading-line")?.remove();
-    root.querySelector(".loading").outerHTML = `<section class="card loading"><p><strong>${icon("cloud-off")} ${h(t("No forecast"))}</strong>: ${h(failure[0])}</p>
-      <p class="small sub">${h(failure[1])}</p><button class="primary" id="retry">${h(t("Try again"))}</button></section>`;
+    // As the app's ContentUnavailableView: a large symbol, "No forecast", the reason, and a plain "Try again"; no card.
+    root.querySelector(".loading").outerHTML = `<section class="unavailable" role="status">${icon("cloud-off", "unavailable-icon")}
+      <h2>${h(t("No forecast"))}</h2><p class="sub">${h(failure[1])}</p><button class="link" id="retry">${h(t("Try again"))}</button></section>`;
     root.querySelector("#retry").addEventListener("click", () => renderClub(id, true));
     return;
   }
@@ -2312,9 +2313,12 @@ function conditionTile(condition, forecast, hour, radar = null, radarState = nul
       return tile(pressureNumber(hour.pressureHpa), trend ? `${unitSymbol("pressure")} · ${t(trend).toLowerCase()}` : unitSymbol("pressure"), graphic);
     }
     case "uvIndex": {
-      const withUv = next24.filter((x) => x.uvIndex != null);
+      // The rowing hours have no UV index: the outlook's hour and next 24 hours give it, as in the app
+      // (ConditionData; screenshot run of 28 Dec 2026: the app said 0, the website "–").
+      const d = conditionData(forecast, hour);
+      const withUv = d.next24.filter((x) => x.uvIndex != null);
       const top = withUv.length ? withUv.reduce((a, b) => (b.uvIndex > a.uvIndex ? b : a)) : null;
-      return tile(num(hour.uvIndex), top ? t("Max %@ · %@", num(top.uvIndex), dayLabel(top.time)) : "", graphic);
+      return tile(num(d.now.uvIndex), top ? t("Max %@ · %@", num(top.uvIndex), dayLabel(top.time)) : "", conditionGraphic(condition, forecast, d.now));
     }
     case "daylight": {
       const at = new Date(hour.time) > new Date() ? new Date(hour.time) : new Date();
