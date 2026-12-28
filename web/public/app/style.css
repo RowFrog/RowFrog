@@ -1255,6 +1255,8 @@ body.has-picture[data-tiles="frosted"] #arrange.pill, body.has-picture[data-tile
 .arrange #arrange-reset, .arrange #arrange-follow { display: block; margin: 0 auto; }
 .arrange #arrange-reset { color: var(--red); }
 .hourly.ampm .hrow { grid-template-columns: 64px 16px 26px var(--hnums, repeat(6, minmax(0, 1fr))); }
+/* A narrow card: smaller gaps between the columns, so the values fit at 80 % at most (fitHourColumns). */
+.hourly.tight .hrow { gap: 2px; }
 /* fitHourColumns reads each value's own width for a moment: the columns share the row by what they hold (--hnums). */
 .hourly.measuring .hrow > .num { justify-self: start; width: max-content; overflow: visible; font-size: 15px; }
 /* Settings: unit and format menus shrink to fit beside their name on a phone. */

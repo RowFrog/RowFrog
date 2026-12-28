@@ -1605,6 +1605,7 @@ function wireClubPage(id, club, raw, forecast) {
   root.querySelector(".hourly-card .fold")?.addEventListener("click", (e) => foldHourly(e.currentTarget));
   root.querySelectorAll(".hourly-card .nightline").forEach((b) => b.addEventListener("click", () => toggleNight(b)));
   fitHourTimes(root.querySelector(".hourly-card"));
+  watchHourWidth(root.querySelector(".hourly-card .hourly"));
   root.querySelector("#add")?.addEventListener("click", () => {
     store.clubs = [...store.clubs, club];
     renderClub(id);
@@ -2448,6 +2449,7 @@ function coarserText(from, part) {
  */
 function fitHourColumns(table) {
   table.style.removeProperty("--hnums");
+  table.classList.remove("tight");
   const rows = [...table.querySelectorAll(".hrow:not(.hhead)")].filter((r) => r.clientWidth);
   if (!rows.length) return;
   const nums = (r) => [...r.children].filter((c) => c.classList.contains("num"));
@@ -2455,10 +2457,27 @@ function fitHourColumns(table) {
   const need = Array(6).fill(0);
   for (const r of rows) nums(r).forEach((c, i) => i < 6 && (need[i] = Math.max(need[i], c.getBoundingClientRect().width)));
   table.classList.remove("measuring");
-  const room = nums(rows.find((r) => !r.classList.contains("nightline")) ?? rows[0]).slice(0, 6).reduce((sum, c) => sum + c.getBoundingClientRect().width, 0);
-  const fit = [1, 0.8].find((scale) => need.reduce((a, b) => a + b, 0) * scale <= room);
-  if (!fit) return;
-  table.style.setProperty("--hnums", need.map((w) => `minmax(${Math.ceil(w * fit)}px, 1fr)`).join(" "));
+  const total = need.reduce((a, b) => a + b, 0);
+  // The row's width less its fixed columns and gaps: the cells' own widths are no measure, as a value wider than
+  // its share widens its column past the card's edge.
+  const row = rows.find((r) => !r.classList.contains("nightline")) ?? rows[0];
+  const room = () => {
+    const style = getComputedStyle(row);
+    const fixed = [...row.children].slice(0, 3).reduce((sum, c) => sum + c.getBoundingClientRect().width, 0);
+    return row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - fixed - (parseFloat(style.columnGap) || 0) * 8;
+  };
+  let fit = [1, 0.8].find((scale) => total * scale <= room());
+  // A narrow card (two columns beside the list at a 1000 px window, 276 px each): the gaps between the
+  // columns shrink before a value is cut at the card's edge (weekly app vs website comparison, 28 Dec 2026).
+  // A pixel more per value there, as fitHourTimes rounds a smaller font down to a tenth of a pixel.
+  let slack = 0;
+  if (!fit) {
+    table.classList.add("tight");
+    slack = 1;
+    if (total * 0.8 + need.length * slack <= room()) fit = 0.8;
+    else return;
+  }
+  table.style.setProperty("--hnums", need.map((w) => `minmax(${Math.ceil(w * fit) + slack}px, 1fr)`).join(" "));
 }
 
 /** Opens or folds one night of the 48 hours. */
@@ -2475,13 +2494,41 @@ function fitHourTimes(scope) {
   const cells = [...table.querySelectorAll(".hrow:not(.hhead) > span:first-child, .hrow:not(.hhead) > .num")];
   cells.forEach((el) => (el.style.fontSize = ""));
   fitHourColumns(table);
+  // Widths to the fraction of a pixel: clientWidth and scrollWidth are whole pixels, so a value 28.09 px wide in a
+  // 28.00 px column counted as fitting and ended in "…" (desktop at 1000 px, 28 Dec 2026).
+  const range = document.createRange();
+  const textWidth = (el) => (range.selectNodeContents(el), range.getBoundingClientRect().width);
   const sizes = cells.map((el) => {
-    if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 0.5) return null;
+    const box = el.getBoundingClientRect().width;
+    if (!box) return null;
+    const text = textWidth(el);
+    if (text <= box) return null;
     const size = parseFloat(getComputedStyle(el).fontSize);
     const least = el.classList.contains("range") ? 0.7 : 0.8;
-    return Math.max(least, el.clientWidth / el.scrollWidth) * size;
+    return Math.max(least, box / text) * size;
   });
   cells.forEach((el, i) => sizes[i] && (el.style.fontSize = `${Math.floor(sizes[i] * 10) / 10}px`));
+}
+
+/**
+ * The 48 hours fitted again when their width changes: the cards go into columns after the page is drawn, and
+ * a resize or the list sliding away changes a column's width (desktop at 1000 px, weekly comparison 28 Dec 2026:
+ * fitted while one column wide, the table ran past its card once it was one of two). Only the width counts, so
+ * a night opening (taller) does not fit it again.
+ */
+const hourWidths = new WeakMap();
+const hourWatch = new ResizeObserver((entries) => entries.forEach(({ target }) => {
+  const width = Math.round(target.clientWidth);
+  if (!width || hourWidths.get(target) === width) return;
+  hourWidths.set(target, width);
+  fitHourTimes(target);
+}));
+
+/** Watches the table's width from the one it was just fitted at. */
+function watchHourWidth(table) {
+  if (!table) return;
+  hourWidths.set(table, Math.round(table.clientWidth));
+  hourWatch.observe(table);
 }
 
 function toggleNight(button) {

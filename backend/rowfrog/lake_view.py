@@ -47,7 +47,7 @@ from .forecast import (
     weather_warning_topic,
 )
 from .outlines import Rings
-from .score import HAIL_CODES, HourConditions, Light, Thresholds, assess
+from .score import HAIL_CODES, HourConditions, Light, Thresholds, assess, ordered
 from .sources.dwd_warnings import Warning
 from .sources.open_meteo import ForecastHour
 from .sun import sun_days
@@ -716,8 +716,9 @@ def _zone_wide(lake_wide: list[tuple[str, Light]], lake_topic: str | None, zone_
     topics = [weather_warning_topic(list(ws), start, end) for ws in zone_warnings]
     whole = dict(lake_wide).get("weather_warning", Light.GREEN)
     if whole == Light.GREEN and all(light > Light.GREEN for light in lights) and len(set(topics)) == 1:
-        # Every part warned alike: that is a warning for the whole lake.
-        lake_wide = [*lake_wide, ("weather_warning", min(lights))]
+        # Every part warned alike: that is a warning for the whole lake, listed in the usual order
+        # (red first, the warning before daylight), as assess() lists the other reasons.
+        lake_wide = ordered([*lake_wide, ("weather_warning", min(lights))])
         lake_topic, whole = topics[0], min(lights)
     zone_wide = [[("weather_warning", light)] if light > whole else [] for light in lights]
     if not any(zone_wide):
