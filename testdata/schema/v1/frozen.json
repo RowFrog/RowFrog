@@ -396,6 +396,7 @@
     "string"
    ],
    "$.warnings.items[].expires": [
+    "null",
     "string"
    ],
    "$.warnings.items[].headline": [
@@ -418,6 +419,7 @@
     "string"
    ],
    "$.warnings.items[].onset": [
+    "null",
     "string"
    ],
    "$.warnings.items[].sample": [
@@ -515,6 +517,7 @@
     "number"
    ],
    "$.waterLevel.now": [
+    "null",
     "object"
    ],
    "$.waterLevel.now.belowFullM": [

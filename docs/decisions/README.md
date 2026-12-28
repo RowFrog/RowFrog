@@ -160,3 +160,4 @@ Day-to-day details (test steps, switches, workflows) belong in
 | 138 | 2026-12-26 | [DWD warn cell lookups use addresses of at most 5,000 characters](0138-dwd-lookup-addresses-at-most-5000-characters.md) |
 | 139 | 2026-12-26 | [TLS key log for the map server while the Pi records its traffic](0139-tls-key-log-for-the-map-server-during-the-capture.md) |
 | 140 | 2026-12-26 | [Lake warn cell lookups: several at once, every error caught](0140-lake-warn-cell-lookups-at-once-every-error-caught.md) |
+| 141 | 2026-12-28 | [Club forecast schema allows the nulls the app has always written](0141-club-forecast-nulls-the-app-already-writes.md) |

@@ -790,7 +790,10 @@
                 "type": "string"
               },
               "expires": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "headline": {
                 "type": "string"
@@ -821,7 +824,10 @@
                 ]
               },
               "onset": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "sample": {
                 "type": "boolean"
@@ -998,7 +1004,10 @@
           "type": "number"
         },
         "now": {
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "belowFullM": {
               "type": "number"
