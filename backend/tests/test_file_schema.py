@@ -195,16 +195,18 @@ def _leaves(value, path=()):
 
 
 def _broken_copies(body, count, seed):
-    """`count` copies of `body`, each with one value somewhere replaced by a wrong one or dropped."""
+    """`count` copies of `body`, each with one value somewhere replaced by a wrong one or dropped.
+    Only the containers on the way to that value are copied; the rest is shared with `body`, which
+    stays as it is (a deep copy of the lake view took about 15 ms, 300 times per run)."""
     import copy
     import random
     rng = random.Random(seed)
     places = list(_leaves(body))
     for _ in range(count):
-        broken = copy.deepcopy(body)
         *parents, last = rng.choice(places)
-        holder = broken
+        broken = holder = copy.copy(body)
         for k in parents:
+            holder[k] = copy.copy(holder[k])
             holder = holder[k]
         if isinstance(holder, dict) and rng.random() < 0.2:
             del holder[last]
@@ -224,12 +226,14 @@ def _summary(checker):
 
 @pytest.mark.parametrize(("relative", "body"), [("clubs/mrc-1880/forecast", SAMPLE), ("lakes/starnberger-see/view", LAKE)])
 def test_the_quick_check_gives_the_same_results_as_problems(relative, body, monkeypatch):
+    before = json.dumps(body)
     files = [body, *_broken_copies(body, 300, seed=len(relative))]
     quick = file_schema.Checker(file_schema.load())
     slow = _slow(file_schema.Checker(file_schema.load()), monkeypatch)
     assert [quick.check(relative, f) for f in files] == [slow.check(relative, f) for f in files]
     assert _summary(quick) == _summary(slow)
     assert 0 < quick.bad < len(files)
+    assert json.dumps(body) == before, "the broken copies share parts of body but never change it"
 
 
 def test_a_file_that_does_not_fit_counts_its_nulls_once():
