@@ -102,6 +102,18 @@ def test_a_warning_in_every_part_is_a_warning_for_the_whole_lake():
     assert h.zone_wide == [[], [], [("weather_warning", Light.RED)]]
 
 
+def test_a_warning_moved_to_the_whole_lake_is_listed_before_sun_down():
+    # 28 Dec 2026 shots: the website read "Whole lake: Sun down, Wind warning" with a sun icon, as the
+    # warning every part had was added after the night's daylight reason.
+    g = grid()
+    night = START + timedelta(hours=10)
+    gusts = Warning(kind="local", area="Test", event="WINDBÖEN", severity="Moderate", headline="Amtliche WARNUNG vor WINDBÖEN",
+                    description="", instruction=None, onset=START, expires=night + timedelta(hours=2))
+    weather = [[hour(speed=1.0, gust=2.0, at=night)] for _ in g.samples]
+    (h,) = lake_view.lake_hours(g, weather, lake_view.LakeWarnings([], [[gusts], [gusts], [gusts]]))
+    assert h.lake_wide == [("weather_warning", Light.RED), ("daylight", Light.RED)] and h.warning_topic == "wind"
+
+
 def test_the_lake_cells_warning_holds_for_the_whole_lake_and_frost_counts_nowhere():
     g = grid()
     weather = [[hour(speed=1.0, gust=2.0)] for _ in g.samples]

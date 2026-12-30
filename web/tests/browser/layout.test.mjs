@@ -351,6 +351,29 @@ test("48 hours: the table's last line stops the pinned header, and the two leave
   await context.close();
 });
 
+test("48 hours: at 1000 px, in one of two narrow columns beside the list, every value fits its card (weekly comparison, 28 Dec 2026)", async () => {
+  const { page, errors, context } = await openIn({ name: "computer 1000", viewport: { width: 1000, height: 800 }, wide: true });
+  await page.goto(`${base}/app/#/club/mrc-1880`);
+  await page.locator(".hourly .hrow:not(.hhead)").first().waitFor();
+  await page.locator("main.page.club .card:not(.loading)").first().waitFor();
+  await page.waitForLoadState("networkidle");
+  // The cards are laid into their columns after the page is drawn: the table is fitted again at its new width.
+  const cut = () => page.evaluate(() => {
+    const table = document.querySelector(".hourly");
+    const card = table.closest(".card").getBoundingClientRect();
+    const range = document.createRange();
+    return [...table.querySelectorAll(".hrow:not(.hhead) > .num, .hrow:not(.hhead) > span:first-child")].filter((el) => el.offsetParent).filter((el) => {
+      range.selectNodeContents(el);
+      const box = el.getBoundingClientRect();
+      return range.getBoundingClientRect().width > box.width + 0.01 || box.right > card.right;
+    }).map((el) => el.textContent).slice(0, 5).join(" | ");
+  });
+  await eventually(() => page.evaluate(() => document.querySelector(".hourly").closest(".card").getBoundingClientRect().width < 300), true, "the card is one of two narrow columns");
+  await eventually(cut, "", "no value runs past its column or the card");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test("tablet: a swipe on a short club list never scrolls the club page beside it (owner's iPad shots, 23 Nov 2026)", async () => {
   const { page, errors, context } = await openIn({ name: "tablet", viewport: { width: 1180, height: 820 } });
   await page.goto(`${base}/app/#/club/mrc-1880`);
