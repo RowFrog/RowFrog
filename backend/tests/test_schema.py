@@ -66,6 +66,20 @@ def test_sample_fits_schema(schema_file):
     assert problems(schema, sample) == []
 
 
+def test_values_the_app_writes_as_null_fit_the_club_schema():
+    """A warning without start or end (DWD may leave EXPIRES out) and a lake whose gauge reading is too
+    old are written as null by api.py and lake_level.py since October 2026, and the app and website
+    read them as optional. The Pi's schema check found such files on 24 and 27 Dec 2026."""
+    from rowfrog import lake_level
+
+    schema = json.loads((SCHEMAS / "club-forecast.schema.json").read_text())
+    forecast = json.loads((SAMPLES / schema["x-sample"]).read_text())
+    forecast["warnings"]["items"][0] |= {"onset": None, "expires": None}
+    forecast["waterLevel"] = lake_level.to_json(None, lake_level.for_lake("forggensee"))
+    assert forecast["waterLevel"]["now"] is None
+    assert problems(schema, forecast) == []
+
+
 def test_every_sample_has_a_schema():
     covered = {json.loads(f.read_text())["x-sample"] for f in SCHEMA_FILES}
     samples = {str(p.relative_to(SAMPLES)) for p in SAMPLES.rglob("*") if p.is_file()}
