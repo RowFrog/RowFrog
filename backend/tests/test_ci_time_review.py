@@ -91,3 +91,40 @@ def test_no_limits(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(review, "ROOT", tmp_path)
     assert review.main(["--workflow", "plain.yml"], fetch=fake_fetch) == 0
     assert "No time limits" in capsys.readouterr().out
+
+
+def test_named_jobs_and_includes_built_at_run_time():
+    """ci.yml names its iOS jobs "ios (${{ matrix.name }})", and the Intel
+    fallback job builds its matrix at run time from ios_fallback_legs.py."""
+    workflow = yaml.safe_load("""
+jobs:
+  ios-info:
+    name: ios (${{ matrix.name }})
+    strategy:
+      matrix:
+        include:
+          - name: Xcode 26
+            job_minutes: 50
+    timeout-minutes: ${{ matrix.job_minutes }}
+    steps: []
+  ios-intel:
+    name: ios (${{ matrix.name }})
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.ios-no-runner.outputs.legs) }}
+    timeout-minutes: ${{ matrix.job_minutes }}
+    steps:
+      - name: Run the UI tests (taps in the app)
+        timeout-minutes: ${{ matrix.ui_minutes }}
+        run: true
+""")
+    found = review.limits(workflow)
+    assert found[("ios (Xcode 26)", "")] == 50
+    assert found[("ios (Xcode 26 on Intel)", "")] == 75
+    assert found[("ios (Xcode 26 on Intel)", "Run the UI tests (taps in the app)")] == 40
+    assert found[("ios (iOS 18 on Intel)", "")] == 60
+
+
+def test_the_real_ci_workflow_reads():
+    workflow = yaml.safe_load((review.ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    assert review.limits(workflow)

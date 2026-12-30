@@ -17,6 +17,7 @@ Run: python3 scripts/ci_time_review.py [--workflow ci.yml] [--runs 40]
 (reads GitHub through `gh api`; tests pass their own fetch)."""
 
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
@@ -32,6 +33,11 @@ TIGHT = 0.75
 LOOSE = 3.0
 
 
+def fill_text(text: str, matrix: dict) -> str:
+    """A text with each ${{ matrix.x }} filled in."""
+    return re.sub(r"\$\{\{\s*matrix\.(\w+)\s*\}\}", lambda m: str(matrix.get(m.group(1), "")), text)
+
+
 def fill(value, matrix: dict):
     """A timeout-minutes value with ${{ matrix.x }} filled in, as a number."""
     if isinstance(value, str):
@@ -42,12 +48,27 @@ def fill(value, matrix: dict):
         return None
 
 
+def fallback_legs() -> list[dict]:
+    """The Intel legs that ci.yml builds at run time (ios-intel job, decision 0122),
+    read from scripts/ios_fallback_legs.py so their limits get reviewed too."""
+    spec = importlib.util.spec_from_file_location("ios_fallback_legs", ROOT / "scripts" / "ios_fallback_legs.py")
+    legs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(legs)
+    return [{"name": f"{name} on Intel", **values} for name, values in legs.INTEL.items()]
+
+
 def job_names(key: str, job: dict) -> list[tuple[str, dict]]:
-    """The names GitHub shows for a job, one per matrix entry, with its values."""
+    """The names GitHub shows for a job, one per matrix entry, with its values.
+    A job's own name (e.g. "ios (${{ matrix.name }})") wins over its key. An
+    include built at run time (a ${{ fromJSON(...) }} string) is taken from the
+    Intel fallback legs."""
     include = ((job.get("strategy") or {}).get("matrix") or {}).get("include") or []
+    if isinstance(include, str):
+        include = fallback_legs()
     if not include:
         return [(job.get("name") or key, {})]
-    return [(f"{key} ({entry.get('name', '')})", entry) for entry in include]
+    named = job.get("name")
+    return [(fill_text(named, entry) if named else f"{key} ({entry.get('name', '')})", entry) for entry in include]
 
 
 def limits(workflow: dict) -> dict[tuple[str, str], float]:
