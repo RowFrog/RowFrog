@@ -633,6 +633,7 @@ struct LakeMapScreen: View {
                 RouteBar(plan: plan).frame(height: 6)
             }
             if let shown {
+                LakeStaleLine(view: view).lineLimit(panelExpanded ? nil : 1)
                 LakeWarningBanners(hour: shown, zones: view.zones, water: view.water, alsoOfficial: view.ownRedCause(for: shown) != nil)
                     .lineLimit(panelExpanded ? nil : 1)
             }
@@ -786,6 +787,7 @@ struct LakeMapScreen: View {
                     if !routeMode { panelRouteButton }
                 }
             }
+            LakeStaleLine(view: view)
             LakeWarningBanners(hour: hour, zones: view.zones, water: view.water, alsoOfficial: view.ownRedCause(for: hour) != nil)
             coldWaterBadge
             if routeMode {
@@ -844,6 +846,7 @@ struct LakeMapScreen: View {
             }
             if !routeMode { panelRouteButton }
         }
+        LakeStaleLine(view: view).lineLimit(1)
         LakeWarningBanners(hour: hour, zones: view.zones, water: view.water, alsoOfficial: view.ownRedCause(for: hour) != nil).lineLimit(1)
         coldWaterBadge
         Group {

@@ -52,14 +52,7 @@ struct RouteSummary: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            if view.isStale {
-                Label(
-                    tr("Forecast out of date: from %@. Check the conditions yourself.", Format.dayTime(view.dataTime)),
-                    systemImage: "clock.badge.exclamationmark"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.orange)
-            }
+            LakeStaleLine(view: view)
             AdviceOnlyNote()
         }
         .accessibilityElement(children: .combine)

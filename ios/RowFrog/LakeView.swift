@@ -85,9 +85,17 @@ struct LakeView: Decodable, Hashable {
 
     /// Older than a club forecast may be, or weather older than a lake nobody opened lately
     /// keeps (ClubForecast.slowWeatherStaleAfter): the lights then turn grey instead of green.
-    var isStale: Bool {
-        UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || Date.now.timeIntervalSince(generatedAt) > ClubForecast.staleAfter
-            || weatherAt.map { Date.now.timeIntervalSince($0) > ClubForecast.slowWeatherStaleAfter } ?? false
+    var isStale: Bool { isStale(at: .now) }
+
+    func isStale(at date: Date) -> Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.staleForecast) || date.timeIntervalSince(generatedAt) > ClubForecast.staleAfter
+            || weatherAt.map { date.timeIntervalSince($0) > ClubForecast.slowWeatherStaleAfter } ?? false
+    }
+
+    /// The out-of-date line for the tile, the map's panel and the route summary, as on the
+    /// website; nil while the view is fresh.
+    func staleNote(at date: Date = .now) -> String? {
+        isStale(at: date) ? tr("Forecast out of date: from %@. Check the conditions yourself.", Format.dayTime(dataTime)) : nil
     }
 
     /// When the shown data is from: the weather's time when it is older than the file.
