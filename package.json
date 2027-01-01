@@ -8,9 +8,9 @@
     "after-install": "npm rebuild --ignore-scripts=false esbuild workerd"
   },
   "devDependencies": {
-    "eslint": "10.15.0",
-    "playwright": "1.65.1",
-    "wrangler": "4.168.0"
+    "eslint": "10.17.0",
+    "playwright": "1.66.1",
+    "wrangler": "4.177.0"
   },
   "overrides": {
     "ws": "8.23.1"
